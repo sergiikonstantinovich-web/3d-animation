@@ -1,1 +1,1 @@
-# magic-arena-3d-first
+# 3d-animation
