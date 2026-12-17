@@ -56,14 +56,49 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Copy native files into Capacitor android
+      - name: Copy native files and patch manifest
         run: |
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
           cp MainActivity.kt "$TARGET/"
           cp LauncherBridge.kt "$TARGET/"
-          cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          echo "Native files copied!"
+
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+
+          python3 - <<'PY'
+          path = "android/app/src/main/AndroidManifest.xml"
+          xml = open(path).read()
+
+          if "android.intent.category.LAUNCHER" not in xml.split("<application")[0] if "<application" in xml else "":
+              pass
+
+          queries = '''    <queries>
+              <intent>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+              </intent>
+          </queries>
+
+          '''
+          if "<queries>" not in xml:
+              xml = xml.replace("<application", queries + "<application", 1)
+
+          home_filter = '''            <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.HOME" />
+                  <category android:name="android.intent.category.DEFAULT" />
+              </intent-filter>
+          '''
+          if "android.intent.category.HOME" not in xml:
+              idx = xml.rfind("</activity>")
+              if idx != -1:
+                  xml = xml[:idx] + home_filter + xml[idx:]
+
+          open(path, "w").write(xml)
+          PY
+
+          echo "===== PATCHED MANIFEST ====="
+          cat "$MANIFEST"
 
       - name: Generate Android launcher icons from resources/icon.png
         run: |
@@ -97,7 +132,7 @@ jobs:
           sed -i "s/versionName \"[^\"]*\"/versionName \"${NEW_NAME}\"/" "$BUILD_GRADLE"
           echo "Updated versionCode=${NEW_CODE}, versionName=${NEW_NAME}"
 
-      - name: Build AAB and APK
+      - name: Build APK
         run: |
           cd android
           chmod +x gradlew
