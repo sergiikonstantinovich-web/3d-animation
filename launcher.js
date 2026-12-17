@@ -307,44 +307,83 @@ const DEFAULT_PAGES = [
   }
 ];
 
+function applyStoredTheme() {
+  try {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.getAppliedTheme !== "function") {
+      return;
+    }
+    const themeJson = window.AndroidBridge.getAppliedTheme();
+    if (!themeJson) return;
+
+    const theme = JSON.parse(themeJson);
+    const root = document.documentElement;
+    if (theme && theme.colors) {
+      root.style.setProperty("--bg", theme.colors.bg || "#090b10");
+      root.style.setProperty("--accent", theme.colors.accent || "#38bdf8");
+      root.style.setProperty("--text", theme.colors.text || "#f9fafb");
+      root.style.setProperty("--card", theme.colors.card || "rgba(56, 189, 248, 0.15)");
+    }
+  } catch (e) {
+    console.error("applyStoredTheme error:", e);
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  const controller = new FlipPrismController({
-    viewport: document.getElementById("viewport"),
-    prism: document.getElementById("prism"),
-    pageDots: document.getElementById("pageDots"),
-    parallaxArt: document.getElementById("parallaxArt"),
-    pages: DEFAULT_PAGES,
-    onLaunchApp: ({ packageName, label }) => {
-      if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
-        window.AndroidBridge.launchApp(packageName || "", label || "");
-      } else {
-        console.log("Запуск в браузере/ПК:", { packageName, label });
+  console.log("DOMContentLoaded, initializing launcher...");
+  try {
+    applyStoredTheme();
+
+    const controller = new FlipPrismController({
+      viewport: document.getElementById("viewport"),
+      prism: document.getElementById("prism"),
+      pageDots: document.getElementById("pageDots"),
+      parallaxArt: document.getElementById("parallaxArt"),
+      pages: DEFAULT_PAGES,
+      onLaunchApp: ({ packageName, label }) => {
+        if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
+          window.AndroidBridge.launchApp(packageName || "", label || "");
+        } else {
+          console.log("Запуск в браузере/ПК:", { packageName, label });
+        }
       }
+    });
+
+    const themesBtn = document.getElementById("themesBtn");
+    if (themesBtn) {
+      themesBtn.addEventListener("click", () => {
+        if (window.AndroidBridge && window.AndroidBridge.openThemes) {
+          window.AndroidBridge.openThemes();
+        }
+      });
     }
-  });
 
-  window.LauncherAPI = {
-    setPages(customPages) {
-      if (!Array.isArray(customPages) || customPages.length === 0) return;
+    window.LauncherAPI = {
+      setPages(customPages) {
+        if (!Array.isArray(customPages) || customPages.length === 0) return;
 
-      const pages = customPages.slice(0, 4);
-      while (pages.length < 4) {
-        pages.push({ name: "", apps: [] });
+        const pages = customPages.slice(0, 4);
+        while (pages.length < 4) {
+          pages.push({ name: "", apps: [] });
+        }
+
+        controller.pages = pages;
+        controller.parallax.totalPages = pages.length;
+
+        controller.dots = new PageDotsController(
+          document.getElementById("pageDots"),
+          pages.length,
+          (idx) => { controller.targetIndex = idx; }
+        );
+
+        controller.faces = controller.renderFaces();
+        controller.progress = 0;
+        controller.targetIndex = 0;
+        controller.layout();
       }
+    };
 
-      controller.pages = pages;
-      controller.parallax.totalPages = pages.length;
-
-      controller.dots = new PageDotsController(
-        document.getElementById("pageDots"),
-        pages.length,
-        (idx) => { controller.targetIndex = idx; }
-      );
-
-      controller.faces = controller.renderFaces();
-      controller.progress = 0;
-      controller.targetIndex = 0;
-      controller.layout();
-    }
-  };
+    console.log("Launcher initialized successfully");
+  } catch (e) {
+    console.error("Launcher init error:", e);
+  }
 });

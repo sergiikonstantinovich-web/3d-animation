@@ -1,9 +1,11 @@
 package com.example.flip3dlauncher
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -29,7 +31,10 @@ data class LauncherAppItem(
 
 class LauncherBridge(
     context: Context,
-    private val onAppLaunched: ((String) -> Unit)? = null
+    private val onAppLaunched: ((String) -> Unit)? = null,
+    private val onOpenThemes: (() -> Unit)? = null,
+    private val onCloseThemes: (() -> Unit)? = null,
+    private val onReloadRequested: (() -> Unit)? = null
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -101,6 +106,81 @@ class LauncherBridge(
             }
         }
     }
+
+    // ---------- Темы ----------
+
+    @JavascriptInterface
+    fun getAppliedThemeId(): String {
+        return appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+            .getString("theme_id", "default") ?: "default"
+    }
+
+    @JavascriptInterface
+    fun getAppliedTheme(): String {
+        return appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+            .getString("theme_json", "") ?: ""
+    }
+
+    @JavascriptInterface
+    fun applyTheme(themeJson: String) {
+        mainHandler.post {
+            try {
+                val theme = JSONObject(themeJson)
+                val id = theme.optString("id", "default")
+
+                appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("theme_id", id)
+                    .putString("theme_json", themeJson)
+                    .apply()
+
+                val wallpaperPath = theme.optString("wallpaper", "")
+                if (wallpaperPath.isNotBlank()) {
+                    applyWallpaperFromAssets(wallpaperPath)
+                }
+
+                Toast.makeText(
+                    appContext,
+                    "Тема «${theme.optString("name", id)}» применена",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                onReloadRequested?.invoke()
+            } catch (e: Exception) {
+                Toast.makeText(appContext, "Ошибка темы: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun applyWallpaperFromAssets(relativePath: String) {
+        try {
+            val input = appContext.assets.open(relativePath)
+            val bitmap = BitmapFactory.decodeStream(input)
+            input.close()
+
+            val wm = WallpaperManager.getInstance(appContext)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM)
+                wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_LOCK)
+            } else {
+                wm.setBitmap(bitmap)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(appContext, "Не удалось установить обои: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @JavascriptInterface
+    fun openThemes() {
+        mainHandler.post { onOpenThemes?.invoke() }
+    }
+
+    @JavascriptInterface
+    fun closeThemes() {
+        mainHandler.post { onCloseThemes?.invoke() }
+    }
+
+    // ---------- Иконки ----------
 
     private fun getCachedIconBase64(packageName: String, drawable: Drawable): String {
         val dir = File(appContext.filesDir, "icon_cache").apply { mkdirs() }

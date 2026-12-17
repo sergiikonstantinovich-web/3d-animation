@@ -1,0 +1,409 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100dvh;
+  background: #090b10;
+  color: #f9fafb;
+  font-family: system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+.themes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(16px + env(safe-area-inset-top)) 20px 14px;
+  position: sticky;
+  top: 0;
+  background: rgba(9, 11, 16, 0.92);
+  backdrop-filter: blur(12px);
+  z-index: 10;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.themes-header h1 {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.themes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  padding: 8px 20px calc(24px + env(safe-area-inset-bottom));
+  transition: opacity 0.35s ease, transform 0.35s ease, filter 0.35s ease;
+}
+
+body.fs-open .themes-header,
+body.fs-open .themes-grid {
+  opacity: 0;
+  transform: scale(0.94);
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.theme-card {
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s, opacity 0.3s ease;
+  position: relative;
+}
+
+.theme-card:active {
+  transform: scale(0.97);
+}
+
+.theme-card.selected {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+}
+
+.theme-preview {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  background-size: cover;
+  background-position: center;
+  position: relative;
+}
+
+.theme-preview-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+}
+
+.preview-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+  max-width: 110px;
+}
+
+.preview-icon {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.preview-emoji {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.preview-dots {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.preview-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.preview-dot.active {
+  background: #fff;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.6);
+}
+
+.theme-name {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.expand-btn {
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: 10px;
+  background: #3b82f6;
+  border: none;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.45);
+  z-index: 5;
+  transition: transform 0.12s, background 0.12s;
+  white-space: nowrap;
+}
+
+.expand-btn:active {
+  transform: translateX(-50%) scale(0.94);
+  background: #2563eb;
+}
+
+/* ===== Fullscreen preview ===== */
+.fullscreen-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #090b10;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(1.1);
+  filter: blur(14px);
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fullscreen-preview.open {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+}
+
+.fullscreen-preview[hidden] {
+  display: block;
+}
+
+.back-btn {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #fff;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  z-index: 10;
+  transition: transform 0.12s;
+}
+
+.back-btn:active {
+  transform: scale(0.92);
+}
+
+.fs-viewport {
+  width: 100vw;
+  height: 100dvh;
+  perspective: 1100px;
+  perspective-origin: 50% 50%;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  position: relative;
+}
+
+.fs-parallax-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 240vw;
+  background-image:
+    radial-gradient(circle at 18% 35%, rgba(56, 189, 248, 0.28), transparent 32%),
+    radial-gradient(circle at 48% 65%, rgba(168, 85, 247, 0.28), transparent 36%),
+    radial-gradient(circle at 76% 28%, rgba(244, 63, 94, 0.25), transparent 34%),
+    linear-gradient(115deg, #0b1020 0%, #171530 35%, #102428 70%, #1f1124 100%);
+  will-change: transform;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.fs-art-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(9, 11, 16, 0.15) 0%, rgba(9, 11, 16, 0.65) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.fs-prism {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  z-index: 2;
+}
+
+.fs-screen-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: transparent;
+  overflow: visible;
+}
+
+.fs-app-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px 16px;
+  align-items: center;
+  justify-items: center;
+  margin: auto 0;
+  max-width: 420px;
+  width: 100%;
+  align-self: center;
+  will-change: transform;
+}
+
+.fs-app-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.fs-app-icon {
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  font-weight: 700;
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.fs-app-name {
+  font-size: 12px;
+  color: #f9fafb;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 84px;
+}
+
+.fs-shade-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fs-page-dots {
+  position: absolute;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 10;
+}
+
+.fs-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+  transition: background-color 0.25s ease, transform 0.25s ease;
+}
+
+.fs-dot.active {
+  background: #ffffff;
+  transform: scale(1.2);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+}
+
+.fs-theme-name {
+  position: absolute;
+  top: calc(20px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* Скан-луч и импульс */
+.fs-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  pointer-events: none;
+  background: linear-gradient(120deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.0) 40%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0.0) 60%,
+    transparent 100%);
+  background-size: 250% 100%;
+  background-position: 120% 0;
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+
+.fs-scan.play {
+  animation: scanSweep 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes scanSweep {
+  0% { opacity: 0; background-position: 120% 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; background-position: -40% 0; }
+}
+
+.fs-pulse {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.45), transparent 60%);
+  opacity: 0;
+}
+
+.fs-pulse.play {
+  animation: pulseFlash 0.5s ease-out forwards;
+}
+
+@keyframes pulseFlash {
+  0% { opacity: 0; transform: scale(0.6); }
+  35% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.4); }
+}

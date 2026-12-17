@@ -23,7 +23,18 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this)
         setContentView(webView)
 
-        bridge = LauncherBridge(this)
+        bridge = LauncherBridge(
+            context = this,
+            onOpenThemes = {
+                webView.loadUrl("file:///android_asset/public/themes.html")
+            },
+            onCloseThemes = {
+                webView.loadUrl("file:///android_asset/public/index.html")
+            },
+            onReloadRequested = {
+                webView.loadUrl("file:///android_asset/public/index.html")
+            }
+        )
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -37,11 +48,13 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                loadRealApps(view)
+                if (url?.endsWith("index.html") == true) {
+                    loadRealApps(view)
+                }
             }
         }
 
-        webView.loadUrl("file:///android_asset/index.html")
+        webView.loadUrl("file:///android_asset/public/index.html")
     }
 
     private fun loadRealApps(view: WebView?) {

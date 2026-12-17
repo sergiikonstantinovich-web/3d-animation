@@ -1,0 +1,74 @@
+[
+  {
+    "id": "cube3d",
+    "name": "3D Cube",
+    "previewGradient": "linear-gradient(135deg, #0b1020 0%, #171530 35%, #102428 70%, #1f1124 100%)",
+    "wallpaper": "",
+    "colors": {
+      "bg": "#090b10",
+      "accent": "#38bdf8",
+      "text": "#f9fafb",
+      "card": "rgba(56, 189, 248, 0.15)"
+    }
+  },
+  {
+    "id": "neon",
+    "name": "Neon Cyber",
+    "previewGradient": "linear-gradient(135deg, #0a0e1a 0%, #0f1f3a 50%, #00f0ff 100%)",
+    "wallpaper": "",
+    "colors": {
+      "bg": "#0a0e1a",
+      "accent": "#00f0ff",
+      "text": "#e0f7ff",
+      "card": "rgba(0, 240, 255, 0.12)"
+    }
+  },
+  {
+    "id": "sunset",
+    "name": "Sunset",
+    "previewGradient": "linear-gradient(135deg, #1a0f0a 0%, #3d1a0a 50%, #ff7a45 100%)",
+    "wallpaper": "",
+    "colors": {
+      "bg": "#1a0f0a",
+      "accent": "#ff7a45",
+      "text": "#fff5ed",
+      "card": "rgba(255, 122, 69, 0.15)"
+    }
+  },
+  {
+    "id": "mint",
+    "name": "Mint Light",
+    "previewGradient": "linear-gradient(135deg, #f0fdf4 0%, #d1fae5 50%, #10b981 100%)",
+    "wallpaper": "",
+    "colors": {
+      "bg": "#f0fdf4",
+      "accent": "#10b981",
+      "text": "#052e16",
+      "card": "rgba(16, 185, 129, 0.15)"
+    }
+  },
+  {
+    "id": "purple",
+    "name": "Purple Haze",
+    "previewGradient": "linear-gradient(135deg, #12081f 0%, #2d1152 50%, #a855f7 100%)",
+    "wallpaper": "",
+    "colors": {
+      "bg": "#12081f",
+      "accent": "#a855f7",
+      "text": "#f3e8ff",
+      "card": "rgba(168, 85, 247, 0.15)"
+    }
+  },
+  {
+    "id": "midnight",
+    "name": "Midnight Blue",
+    "previewGradient": "linear-gradient(135deg, #05070f 0%, #0f172a 50%, #3b82f6 100%)",
+    "wallpaper": "",
+    "colors": {
+      "bg": "#05070f",
+      "accent": "#3b82f6",
+      "text": "#e2e8f0",
+      "card": "rgba(59, 130, 246, 0.15)"
+    }
+  }
+]
