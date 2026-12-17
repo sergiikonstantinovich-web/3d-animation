@@ -1,0 +1,155 @@
+name: 3D animation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'zulu'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install ImageMagick for icons
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y imagemagick
+
+      - name: Restore keystore from secret
+        run: |
+          if [ -z "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is empty!"
+            exit 1
+          fi
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > release.keystore
+          keytool -list -v \
+            -keystore release.keystore \
+            -alias taptest \
+            -storepass 123456 \
+            -keypass 123456 > /dev/null
+          echo "Keystore restored and verified!"
+
+      - name: Prepare web assets and Capacitor
+        run: |
+          rm -rf www
+          mkdir -p www
+
+          [ -f index.html ] && cp index.html www/
+          [ -f style.css ] && cp style.css www/
+          [ -f main.js ] && cp main.js www/
+          [ -f scene.js ] && cp scene.js www/
+          [ -f player.js ] && cp player.js www/
+          [ -f joystick.js ] && cp joystick.js www/
+          [ -f attackButton.js ] && cp attackButton.js www/
+          [ -f healthBar.js ] && cp healthBar.js www/
+          [ -f heroes.js ] && cp heroes.js www/
+          [ -f menu.js ] && cp menu.js www/
+          [ -f pauseManager.js ] && cp pauseManager.js www/
+          [ -f rightCombatHud.js ] && cp rightCombatHud.js www/
+          [ -f squadManager.js ] && cp squadManager.js www/
+
+          [ -d assets ] && cp -r assets www/
+          [ -d audio ] && cp -r audio www/
+          [ -d src ] && cp -r src www/
+
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+
+      - name: Set landscape orientation in AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if grep -q "android:screenOrientation=" "$MANIFEST"; then
+            sed -i 's/android:screenOrientation="[^"]*"/android:screenOrientation="landscape"/g' "$MANIFEST"
+          else
+            sed -i 's/<activity /<activity android:screenOrientation="landscape" /' "$MANIFEST"
+          fi
+          grep -n "screenOrientation" "$MANIFEST" || true
+
+      - name: Generate Android launcher icons from resources/icon.png
+        run: |
+          if [ -f "resources/icon.png" ]; then
+            RES="android/app/src/main/res"
+            # Удаляем адаптивные XML-иконки Capacitor, чтобы сработали наши PNG
+            rm -rf "$RES/mipmap-anydpi-v26"
+
+            convert "resources/icon.png" -resize 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
+            convert "resources/icon.png" -resize 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
+            convert "resources/icon.png" -resize 96x96   "$RES/mipmap-xhdpi/ic_launcher.png"
+            convert "resources/icon.png" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
+            convert "resources/icon.png" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
+
+            cp "$RES/mipmap-mdpi/ic_launcher.png"   "$RES/mipmap-mdpi/ic_launcher_round.png"
+            cp "$RES/mipmap-hdpi/ic_launcher.png"   "$RES/mipmap-hdpi/ic_launcher_round.png"
+            cp "$RES/mipmap-xhdpi/ic_launcher.png"  "$RES/mipmap-xhdpi/ic_launcher_round.png"
+            cp "$RES/mipmap-xxhdpi/ic_launcher.png" "$RES/mipmap-xxhdpi/ic_launcher_round.png"
+            cp "$RES/mipmap-xxxhdpi/ic_launcher.png" "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
+            echo "Launcher icons generated successfully!"
+          else
+            echo "ERROR: resources/icon.png not found!"
+            ls -la resources/ || true
+            exit 1
+          fi
+
+      - name: Bump versionCode for updates
+        run: |
+          BUILD_GRADLE="android/app/build.gradle"
+          NEW_CODE="${{ github.run_number }}"
+          NEW_NAME="1.0.${{ github.run_number }}"
+          sed -i "s/versionCode [0-9]*/versionCode ${NEW_CODE}/" "$BUILD_GRADLE"
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${NEW_NAME}\"/" "$BUILD_GRADLE"
+          echo "Updated versionCode=${NEW_CODE}, versionName=${NEW_NAME}"
+
+      - name: Build AAB and APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - name: Sign AAB and APK
+        run: |
+          AAB_PATH=$(find android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          jarsigner -verbose \
+            -sigalg SHA256withRSA \
+            -digestalg SHA-256 \
+            -keystore release.keystore \
+            -storepass 123456 \
+            -keypass 123456 \
+            "$AAB_PATH" \
+            taptest
+
+          jarsigner -verify -verbose -certs "$AAB_PATH"
+
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias taptest \
+            --ks-pass pass:123456 \
+            --key-pass pass:123456 \
+            --out android/app/build/outputs/apk/release/app-release-signed.apk \
+            "$APK_PATH"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose android/app/build/outputs/apk/release/app-release-signed.apk
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-3d-release
+          path: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/apk/release/app-release-signed.apk

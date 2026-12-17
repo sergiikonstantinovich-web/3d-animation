@@ -1,0 +1,84 @@
+package com.example.flip3dlauncher
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private lateinit var bridge: LauncherBridge
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableImmersiveFullscreen()
+
+        webView = WebView(this)
+        setContentView(webView)
+
+        bridge = LauncherBridge(this)
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+        }
+
+        webView.webChromeClient = WebChromeClient()
+        webView.addJavascriptInterface(bridge, "AndroidBridge")
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                loadRealApps(view)
+            }
+        }
+
+        webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    private fun loadRealApps(view: WebView?) {
+        Thread {
+            val pagesJson = bridge.buildPagesJson(appsPerPage = 9, maxPages = 4)
+            view?.post {
+                view.evaluateJavascript(
+                    "window.LauncherAPI && window.LauncherAPI.setPages($pagesJson);",
+                    null
+                )
+            }
+        }.start()
+    }
+
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(
+            WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+        )
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        webView.removeJavascriptInterface("AndroidBridge")
+        webView.destroy()
+        super.onDestroy()
+    }
+}
