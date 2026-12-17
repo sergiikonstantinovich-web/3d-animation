@@ -19,11 +19,6 @@ jobs:
           java-version: '21'
           distribution: 'zulu'
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Install ImageMagick for icons
         run: |
           sudo apt-get update -y
@@ -43,22 +38,18 @@ jobs:
             -keypass 123456 > /dev/null
           echo "Keystore restored and verified!"
 
-      - name: Prepare web assets and Capacitor
+      - name: Copy web assets into Android project
         run: |
-          rm -rf www
-          mkdir -p www
-
-          [ -f index.html ] && cp index.html www/
-          [ -f styles.css ] && cp styles.css www/
-          [ -f launcher.js ] && cp launcher.js www/
-
-          [ -d assets ] && cp -r assets www/
-          [ -d audio ] && cp -r audio www/
-          [ -d src ] && cp -r src www/
-
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap add android
-          npx cap sync android
+          ASSETS="android/app/src/main/assets"
+          mkdir -p "$ASSETS"
+          cp index.html "$ASSETS/"
+          cp styles.css "$ASSETS/"
+          cp launcher.js "$ASSETS/"
+          # Если есть дополнительные папки/файлы — добавь:
+          # [ -d assets ] && cp -r assets "$ASSETS/"
+          # [ -d audio ] && cp -r audio "$ASSETS/"
+          # [ -d src ] && cp -r src "$ASSETS/"
+          ls -la "$ASSETS"
 
       - name: Generate Android launcher icons from resources/icon.png
         run: |
