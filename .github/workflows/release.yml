@@ -19,6 +19,11 @@ jobs:
           java-version: '21'
           distribution: 'zulu'
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install ImageMagick for icons
         run: |
           sudo apt-get update -y
@@ -38,134 +43,33 @@ jobs:
             -keypass 123456 > /dev/null
           echo "Keystore restored and verified!"
 
-      - name: Bootstrap Android Gradle project
+      - name: Prepare web assets and Capacitor
         run: |
-          mkdir -p android/app/src/main/java/com/example/flip3dlauncher
-          mkdir -p android/app/src/main/assets
-          mkdir -p android/app/src/main/res/values
-          mkdir -p android/gradle/wrapper
+          rm -rf www
+          mkdir -p www
 
-          # 1. Манифест и Kotlin-исходники
+          [ -f index.html ] && cp index.html www/
+          [ -f styles.css ] && cp styles.css www/
+          [ -f launcher.js ] && cp launcher.js www/
+
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+
+      - name: Copy native files into Capacitor android
+        run: |
+          TARGET="android/app/src/main/java/com/example/flip3dlauncher"
+          mkdir -p "$TARGET"
+          cp MainActivity.kt "$TARGET/"
+          cp LauncherBridge.kt "$TARGET/"
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp MainActivity.kt android/app/src/main/java/com/example/flip3dlauncher/
-          cp LauncherBridge.kt android/app/src/main/java/com/example/flip3dlauncher/
-
-          # 2. Web-ассеты
-          cp index.html android/app/src/main/assets/
-          cp styles.css android/app/src/main/assets/
-          cp launcher.js android/app/src/main/assets/
-
-          # 3. Ресурсы
-          cat > android/app/src/main/res/values/strings.xml <<'EOF'
-          <resources>
-              <string name="app_name">3D Screen Flip Launcher</string>
-          </resources>
-          EOF
-
-          cat > android/app/src/main/res/values/themes.xml <<'EOF'
-          <resources>
-              <style name="Theme.AppCompat.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar" />
-          </resources>
-          EOF
-
-          # 4. Gradle wrapper
-          cd android
-          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
-          unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-8.7/bin/gradle wrapper --gradle-version 8.7
-          chmod +x gradlew
-
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "3d-animation"
-          include ':app'
-          EOF
-
-          cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.5.2' apply false
-              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
-          }
-          EOF
-
-          cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          kotlin.code.style=official
-          android.nonTransitiveRClass=true
-          EOF
-
-          cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application'
-              id 'org.jetbrains.kotlin.android'
-          }
-
-          android {
-              namespace 'com.example.flip3dlauncher'
-              compileSdk 34
-
-              defaultConfig {
-                  applicationId "com.example.flip3dlauncher"
-                  minSdk 24
-                  targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
-              }
-
-              buildTypes {
-                  release {
-                      minifyEnabled false
-                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-                  }
-              }
-
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-
-              kotlinOptions {
-                  jvmTarget = '17'
-              }
-          }
-
-          dependencies {
-              implementation 'androidx.appcompat:appcompat:1.7.0'
-              implementation 'androidx.core:core-ktx:1.13.1'
-          }
-          EOF
-
-          cat > app/proguard-rules.pro <<'EOF'
-          # no-op
-          EOF
-          echo "Android project bootstrapped!"
+          echo "Native files copied!"
 
       - name: Generate Android launcher icons from resources/icon.png
         run: |
           if [ -f "resources/icon.png" ]; then
             RES="android/app/src/main/res"
             rm -rf "$RES/mipmap-anydpi-v26"
-
-            mkdir -p \
-              "$RES/mipmap-mdpi" \
-              "$RES/mipmap-hdpi" \
-              "$RES/mipmap-xhdpi" \
-              "$RES/mipmap-xxhdpi" \
-              "$RES/mipmap-xxxhdpi"
 
             convert "resources/icon.png" -resize 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
             convert "resources/icon.png" -resize 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
@@ -196,22 +100,11 @@ jobs:
       - name: Build AAB and APK
         run: |
           cd android
-          ./gradlew bundleRelease assembleRelease --no-daemon
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Sign AAB and APK
+      - name: Sign APK
         run: |
-          AAB_PATH=$(find android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
-          jarsigner -verbose \
-            -sigalg SHA256withRSA \
-            -digestalg SHA-256 \
-            -keystore release.keystore \
-            -storepass 123456 \
-            -keypass 123456 \
-            "$AAB_PATH" \
-            taptest
-
-          jarsigner -verify -verbose -certs "$AAB_PATH"
-
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           "$BUILD_TOOLS/apksigner" sign \
@@ -221,13 +114,10 @@ jobs:
             --key-pass pass:123456 \
             --out android/app/build/outputs/apk/release/app-release-signed.apk \
             "$APK_PATH"
-
           "$BUILD_TOOLS/apksigner" verify --verbose android/app/build/outputs/apk/release/app-release-signed.apk
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: 3d-animation-release
-          path: |
-            android/app/build/outputs/bundle/release/*.aab
-            android/app/build/outputs/apk/release/app-release-signed.apk
+          path: android/app/build/outputs/apk/release/app-release-signed.apk

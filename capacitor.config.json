@@ -1,0 +1,6 @@
+{
+  "appId": "com.example.flip3dlauncher",
+  "appName": "3D Screen Flip Launcher",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
