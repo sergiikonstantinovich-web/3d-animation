@@ -105,6 +105,23 @@ jobs:
           echo "===== PATCHED MANIFEST ====="
           cat "$MANIFEST"
 
+      - name: Verify native files copied
+        run: |
+          TARGET="android/app/src/main/java/com/example/flip3dlauncher"
+          echo "=== TARGET contents ==="
+          ls -la "$TARGET/"
+          echo "=== applyTheme in LauncherBridge ==="
+          grep -n "applyTheme" "$TARGET/LauncherBridge.kt" || echo "NOT FOUND!"
+          echo "=== @JavascriptInterface count ==="
+          grep -c "@JavascriptInterface" "$TARGET/LauncherBridge.kt" || echo "0"
+
+      - name: Disable minify (R8) to keep JavascriptInterface
+        run: |
+          BUILD_GRADLE="android/app/build.gradle"
+          sed -i "s/minifyEnabled true/minifyEnabled false/g" "$BUILD_GRADLE"
+          echo "=== build.gradle buildTypes ==="
+          grep -n -A 10 "buildTypes" "$BUILD_GRADLE"
+
       - name: Generate Android launcher icons from resources/icon.png
         run: |
           if [ -f "resources/icon.png" ]; then
