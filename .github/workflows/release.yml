@@ -71,56 +71,47 @@ jobs:
           cp MainActivity.kt "$TARGET/"
           cp LauncherBridge.kt "$TARGET/"
 
-          # 🔥 Перезаписываем манифест Capacitor-а своим
+          # 🔥 ПЕРЕЗАПИСЫВАЕМ манифест Capacitor-а своим
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
-          # 🔥 Ресурсы (стили, строки)
+          # 🔥 Ресурсы
           mkdir -p android/app/src/main/res/values
-          [ -f styles.xml ] && cp styles.xml android/app/src/main/res/values/styles.xml
-          [ -f strings.xml ] && cp strings.xml android/app/src/main/res/values/strings.xml
+          cp styles.xml android/app/src/main/res/values/styles.xml
 
-          echo "=== TARGET contents ==="
+          echo "=== TARGET ==="
           ls -la "$TARGET/"
-          echo "=== Manifest ==="
-          cat android/app/src/main/AndroidManifest.xml
-          echo "=== MainActivity.kt (first 30 lines) ==="
-          head -n 30 "$TARGET/MainActivity.kt"
-          echo "=== addJavascriptInterface check ==="
-          grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND!"
-          echo "=== BridgeActivity check (should be empty) ==="
-          grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK - not Capacitor"
+          echo "=== addJavascriptInterface ==="
+          grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND"
+          echo "=== BridgeActivity (should be empty) ==="
+          grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK"
 
-      - name: Disable minify (R8) to keep JavascriptInterface
+      - name: Disable minify
         run: |
           BUILD_GRADLE="android/app/build.gradle"
           sed -i "s/minifyEnabled true/minifyEnabled false/g" "$BUILD_GRADLE"
-          echo "=== build.gradle buildTypes ==="
           grep -n -A 10 "buildTypes" "$BUILD_GRADLE"
 
-      - name: Generate Android launcher icons from resources/icon.png
+      - name: Generate Android launcher icons
         run: |
           if [ -f "resources/icon.png" ]; then
             RES="android/app/src/main/res"
             rm -rf "$RES/mipmap-anydpi-v26"
-
             convert "resources/icon.png" -resize 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
             convert "resources/icon.png" -resize 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
             convert "resources/icon.png" -resize 96x96   "$RES/mipmap-xhdpi/ic_launcher.png"
             convert "resources/icon.png" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
             convert "resources/icon.png" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
-
             cp "$RES/mipmap-mdpi/ic_launcher.png"    "$RES/mipmap-mdpi/ic_launcher_round.png"
             cp "$RES/mipmap-hdpi/ic_launcher.png"    "$RES/mipmap-hdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xhdpi/ic_launcher.png"   "$RES/mipmap-xhdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xxhdpi/ic_launcher.png"  "$RES/mipmap-xxhdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xxxhdpi/ic_launcher.png" "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
-            echo "Launcher icons generated successfully!"
           else
             echo "ERROR: resources/icon.png not found!"
             exit 1
           fi
 
-      - name: Bump versionCode for updates
+      - name: Bump versionCode
         run: |
           BUILD_GRADLE="android/app/build.gradle"
           NEW_CODE="${{ github.run_number }}"
