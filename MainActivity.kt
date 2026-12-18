@@ -1,6 +1,7 @@
 package com.example.flip3dlauncher
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.Bundle
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -18,6 +19,11 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+
         enableImmersiveFullscreen()
 
         webView = WebView(this)
@@ -32,7 +38,6 @@ class MainActivity : AppCompatActivity() {
                 webView.loadUrl("file:///android_asset/public/launcher.html")
             },
             onReloadRequested = {
-                // после применения темы — переходим на рабочий стол
                 webView.loadUrl("file:///android_asset/public/launcher.html")
             }
         )
@@ -55,7 +60,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Стартовый экран — темы
         webView.loadUrl("file:///android_asset/public/index.html")
     }
 
@@ -64,7 +68,19 @@ class MainActivity : AppCompatActivity() {
             val pagesJson = bridge.buildPagesJson(appsPerPage = 9, maxPages = 4)
             view?.post {
                 view.evaluateJavascript(
-                    "window.LauncherAPI && window.LauncherAPI.setPages($pagesJson);",
+                    """
+                    (function() {
+                        if (window.LauncherAPI && window.LauncherAPI.setPages) {
+                            window.LauncherAPI.setPages($pagesJson);
+                        } else {
+                            setTimeout(function() {
+                                if (window.LauncherAPI && window.LauncherAPI.setPages) {
+                                    window.LauncherAPI.setPages($pagesJson);
+                                }
+                            }, 200);
+                        }
+                    })();
+                    """.trimIndent(),
                     null
                 )
             }
@@ -93,6 +109,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         webView.removeJavascriptInterface("AndroidBridge")
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }

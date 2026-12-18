@@ -35,7 +35,7 @@ class LauncherController {
     this.onLaunchApp = onLaunchApp;
 
     this.pages = [];
-    this.inner = null; // контроллер из animations.js
+    this.inner = null;
     this.type = "cube";
   }
 
@@ -49,7 +49,6 @@ class LauncherController {
 
     this.pages = normalized;
 
-    // Создаём/пересоздаём внутренний контроллер
     if (this.inner) {
       this.inner.stop();
       this.inner = null;
@@ -96,10 +95,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const viewport = document.getElementById("viewport");
     const pageDots = document.getElementById("pageDots");
-
-    // Убираем лишние элементы из HTML (parallax-art, art-vignette, prism) —
-    // контроллеры из animations.js сами создают нужную структуру
-    // Но если они есть — не мешает, контроллер перезапишет viewport.innerHTML
 
     const launcher = new LauncherController({
       viewport: viewport,
