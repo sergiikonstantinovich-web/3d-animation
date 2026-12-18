@@ -68,10 +68,15 @@ jobs:
         run: |
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
-          cp MainActivity.kt "$TARGET/"
-          cp LauncherBridge.kt "$TARGET/"
 
-          # 🔥 ПЕРЕЗАПИСЫВАЕМ манифест Capacitor-а своим
+          # 🔥 Удаляем Capacitor-овский MainActivity и кладём свой
+          rm -f "$TARGET/MainActivity.kt"
+          cp MainActivity.kt "$TARGET/MainActivity.kt"
+          rm -f "$TARGET/LauncherBridge.kt"
+          cp LauncherBridge.kt "$TARGET/LauncherBridge.kt"
+
+          # 🔥 Удаляем Capacitor-овский манифест и кладём свой
+          rm -f android/app/src/main/AndroidManifest.xml
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
           # 🔥 Ресурсы
