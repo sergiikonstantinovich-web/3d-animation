@@ -49,14 +49,13 @@ jobs:
           mkdir -p www
 
           [ -f index.html ] && cp index.html www/
+          [ -f launcher.html ] && cp launcher.html www/
           [ -f styles.css ] && cp styles.css www/
           [ -f launcher.js ] && cp launcher.js www/
-          [ -f themes.html ] && cp themes.html www/
           [ -f themes.css ] && cp themes.css www/
           [ -f themes.js ] && cp themes.js www/
-          [ -f themes-base.js ] && cp themes-base.js www/
           [ -f themes.json ] && cp themes.json www/
-          [ -d themes ] && cp -r themes www/
+          [ -f animations.js ] && cp animations.js www/
 
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap add android
