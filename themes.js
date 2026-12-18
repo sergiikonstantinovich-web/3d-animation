@@ -1019,7 +1019,13 @@ class ThemesScreen {
 
     if (this.applyBtn) {
       this.applyBtn.addEventListener("click", () => {
-        console.log("Применить тему (пока заглушка)");
+        const theme = this.themes.find((t) => t.id === this.currentId);
+        if (!theme) {
+          console.warn("Тема не выбрана");
+          return;
+        }
+        this.applyTheme(theme);
+        console.log("Тема применена:", theme.id);
       });
     }
 
@@ -1068,7 +1074,12 @@ class ThemesScreen {
         this.openFullscreen(theme, card);
       });
 
-      card.addEventListener("click", () => this.applyTheme(theme));
+      // Клик по карточке — только выбор
+      card.addEventListener("click", () => {
+        this.currentId = theme.id;
+        this.render();
+      });
+
       this.grid.appendChild(card);
     });
   }
