@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Темы</title>
   <link rel="stylesheet" href="themes.css" />
 </head>
@@ -22,16 +22,15 @@
       </svg>
     </button>
 
-    <div class="fs-viewport" id="fsViewport">
-      <div class="fs-parallax-art" id="fsParallaxArt"></div>
-      <div class="fs-art-vignette"></div>
-      <div class="fs-prism" id="fsPrism"></div>
-      <div class="fs-page-dots" id="fsPageDots"></div>
-    </div>
-
+    <div class="fs-viewport" id="fsViewport"></div>
+    <div class="fs-page-dots" id="fsPageDots"></div>
     <div class="fs-theme-name" id="fsThemeName"></div>
   </div>
 
+  <!-- Кнопка «Применить» -->
+  <button class="apply-bottom-btn" id="applyBtn">Применить</button>
+
+  <script src="themes-base.js"></script>
   <script src="themes.js"></script>
 </body>
 </html>
