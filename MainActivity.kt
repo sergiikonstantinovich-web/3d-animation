@@ -26,13 +26,14 @@ class MainActivity : AppCompatActivity() {
         bridge = LauncherBridge(
             context = this,
             onOpenThemes = {
-                webView.loadUrl("file:///android_asset/public/themes.html")
+                webView.loadUrl("file:///android_asset/public/index.html")
             },
             onCloseThemes = {
-                webView.loadUrl("file:///android_asset/public/index.html")
+                webView.loadUrl("file:///android_asset/public/launcher.html")
             },
             onReloadRequested = {
-                webView.loadUrl("file:///android_asset/public/index.html")
+                // после применения темы — переходим на рабочий стол
+                webView.loadUrl("file:///android_asset/public/launcher.html")
             }
         )
 
@@ -48,12 +49,13 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url?.endsWith("index.html") == true) {
+                if (url?.endsWith("launcher.html") == true) {
                     loadRealApps(view)
                 }
             }
         }
 
+        // Стартовый экран — темы
         webView.loadUrl("file:///android_asset/public/index.html")
     }
 

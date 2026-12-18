@@ -119,24 +119,6 @@ body.fs-open .themes-grid {
   line-height: 1;
 }
 
-.preview-dots {
-  display: flex;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.preview-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.3);
-}
-
-.preview-dot.active {
-  background: #fff;
-  box-shadow: 0 0 4px rgba(255, 255, 255, 0.6);
-}
-
 .theme-name {
   padding: 10px 12px;
   font-size: 13px;
@@ -212,6 +194,114 @@ body.fs-open .themes-grid {
   transform: scale(0.92);
 }
 
+.fs-theme-name {
+  position: absolute;
+  top: calc(20px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* ===== Скан-луч и импульс ===== */
+.fs-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  pointer-events: none;
+  background: linear-gradient(120deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.0) 40%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0.0) 60%,
+    transparent 100%);
+  background-size: 250% 100%;
+  background-position: 120% 0;
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+
+.fs-scan.play {
+  animation: scanSweep 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes scanSweep {
+  0% { opacity: 0; background-position: 120% 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; background-position: -40% 0; }
+}
+
+.fs-pulse {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.45), transparent 60%);
+  opacity: 0;
+}
+
+.fs-pulse.play {
+  animation: pulseFlash 0.5s ease-out forwards;
+}
+
+@keyframes pulseFlash {
+  0% { opacity: 0; transform: scale(0.6); }
+  35% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+
+/* ===== Общие точки пагинации (все типы) ===== */
+.fs-page-dots,
+.depth-page-dots,
+.platforms-page-dots,
+.stack-page-dots,
+.arc-page-dots,
+.flip-page-dots,
+.zoom-page-dots,
+.fan-page-dots {
+  position: absolute;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 100;
+}
+
+.fs-dot,
+.depth-dot,
+.platforms-dot,
+.stack-dot,
+.arc-dot,
+.flip-dot,
+.zoom-dot,
+.fan-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+  transition: background-color 0.25s ease, transform 0.25s ease;
+}
+
+.fs-dot.active,
+.depth-dot.active,
+.platforms-dot.active,
+.stack-dot.active,
+.arc-dot.active,
+.flip-dot.active,
+.zoom-dot.active,
+.fan-dot.active {
+  background: #ffffff;
+  transform: scale(1.2);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+}
+
+/* ===== КуБ (CUBE) ===== */
 .fs-viewport {
   width: 100vw;
   height: 100dvh;
@@ -303,6 +393,13 @@ body.fs-open .themes-grid {
   overflow: hidden;
 }
 
+.fs-app-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .fs-app-name {
   font-size: 12px;
   color: #f9fafb;
@@ -320,676 +417,113 @@ body.fs-open .themes-grid {
   pointer-events: none;
 }
 
-.fs-page-dots {
-  position: absolute;
-  bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  z-index: 100;
-}
-
-.fs-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-}
-
-.fs-dot.active {
-  background: #ffffff;
-  transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
-}
-
-.fs-theme-name {
-  position: absolute;
-  top: calc(20px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 15px;
-  font-weight: 600;
-  color: #fff;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
-  z-index: 10;
-  pointer-events: none;
-}
-
-/* ===== Скан-луч и импульс ===== */
-.fs-scan {
-  position: fixed;
-  inset: 0;
-  z-index: 250;
-  pointer-events: none;
-  background: linear-gradient(120deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.0) 40%,
-    rgba(255, 255, 255, 0.55) 50%,
-    rgba(255, 255, 255, 0.0) 60%,
-    transparent 100%);
-  background-size: 250% 100%;
-  background-position: 120% 0;
-  mix-blend-mode: screen;
-  opacity: 0;
-}
-
-.fs-scan.play {
-  animation: scanSweep 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes scanSweep {
-  0% { opacity: 0; background-position: 120% 0; }
-  20% { opacity: 1; }
-  100% { opacity: 0; background-position: -40% 0; }
-}
-
-.fs-pulse {
-  position: fixed;
-  inset: 0;
-  z-index: 240;
-  pointer-events: none;
-  background: radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.45), transparent 60%);
-  opacity: 0;
-}
-
-.fs-pulse.play {
-  animation: pulseFlash 0.5s ease-out forwards;
-}
-
-@keyframes pulseFlash {
-  0% { opacity: 0; transform: scale(0.6); }
-  35% { opacity: 1; transform: scale(1.05); }
-  100% { opacity: 0; transform: scale(1.4); }
-}
-
-/* ===== Общие точки пагинации (все типы) ===== */
-.vortex-page-dots,
-.platforms-page-dots,
-.stack-page-dots {
-  position: absolute;
-  bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  z-index: 100;
-}
-
-.vortex-dot,
-.platforms-dot,
-.stack-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-}
-
-.vortex-dot.active,
-.platforms-dot.active,
-.stack-dot.active {
-  background: #ffffff;
-  transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
-}
-
-/* ===== Водоворот (Vortex) ===== */
-.vortex-viewport {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  perspective: 1200px;
-  perspective-origin: 50% 50%;
-  touch-action: none;
-  user-select: none;
-}
-
-.vortex-track {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-
-.vortex-screen {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
-  will-change: transform, opacity;
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
-}
-
-.vortex-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px 16px;
-  align-items: center;
-  justify-items: center;
-  margin: auto 0;
-  max-width: 420px;
-  width: 100%;
-  align-self: center;
-}
-
-.vortex-app-item {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%;
-}
-
-.vortex-app-icon {
-  width: 62px; height: 62px; border-radius: 18px;
-  display: grid; place-items: center;
-  font-size: 26px; font-weight: 700; color: #fff;
-  box-shadow: 0 10px 24px rgba(0,0,0,0.4);
-  border: 1px solid rgba(255,255,255,0.2);
-  overflow: hidden;
-}
-
-.vortex-app-name {
-  font-size: 12px; color: #f9fafb;
-  text-shadow: 0 1px 6px rgba(0,0,0,0.75);
-  text-align: center; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 84px;
-}
-
-/* ===== Платформы ===== */
-.platforms-viewport {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  perspective: 1200px;
-  perspective-origin: 50% 40%;
-  touch-action: none;
-  user-select: none;
-}
-
-.platforms-track {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-
-.platforms-screen {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
-  will-change: transform, opacity, filter;
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
-}
-
-.platforms-grid {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px 16px;
-  align-items: center;
-  justify-items: center;
-  margin: auto 0;
-  max-width: 420px;
-  width: 100%;
-  align-self: center;
-}
-
-.platforms-app-item {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%;
-}
-
-.platforms-app-icon {
-  width: 62px; height: 62px; border-radius: 18px;
-  display: grid; place-items: center;
-  font-size: 26px; font-weight: 700; color: #fff;
-  box-shadow: 0 10px 24px rgba(0,0,0,0.4);
-  border: 1px solid rgba(255,255,255,0.2);
-  overflow: hidden;
-}
-
-.platforms-app-name {
-  font-size: 12px; color: #f9fafb;
-  text-shadow: 0 1px 6px rgba(0,0,0,0.75);
-  text-align: center; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 84px;
-}
-
-/* ===== Стек ===== */
-.stack-viewport {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  perspective: 1200px;
-  perspective-origin: 50% 50%;
-  touch-action: none;
-  user-select: none;
-}
-
-.stack-track {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-
-.stack-screen {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
-  will-change: transform, opacity;
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
-}
-
-.stack-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px 16px;
-  align-items: center;
-  justify-items: center;
-  margin: auto 0;
-  max-width: 420px;
-  width: 100%;
-  align-self: center;
-}
-
-.stack-app-item {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%;
-}
-
-.stack-app-icon {
-  width: 62px; height: 62px; border-radius: 18px;
-  display: grid; place-items: center;
-  font-size: 26px; font-weight: 700; color: #fff;
-  box-shadow: 0 10px 24px rgba(0,0,0,0.4);
-  border: 1px solid rgba(255,255,255,0.2);
-  overflow: hidden;
-}
-
-.stack-app-name {
-  font-size: 12px; color: #f9fafb;
-  text-shadow: 0 1px 6px rgba(0,0,0,0.75);
-  text-align: center; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 84px;
-}
-
-/* ===== Превью в карточках ===== */
-
-/* Куб */
-.theme-preview-cube { position: relative; overflow: hidden; }
-
-.cube-preview-stage {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 900px;
-}
-
-.cube-preview-face {
-  position: absolute;
-  width: 62%;
-  aspect-ratio: 9 / 14;
-  border-radius: 12px;
-  border: 1.5px solid;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-  backface-visibility: hidden;
-}
-
-.cube-preview-face.face-front {
-  transform: translateX(-18%) rotateY(-18deg);
-  opacity: 1;
-}
-
-.cube-preview-face.face-right {
-  transform: translateX(22%) rotateY(38deg) scale(0.92);
-  opacity: 0.75;
-}
-
-/* Водоворот */
-.theme-preview-vortex { position: relative; overflow: hidden; }
-
-.vortex-preview-stage {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 900px;
-}
-
-.vortex-preview-layer {
-  position: absolute;
-  width: 58%;
-  aspect-ratio: 9 / 14;
-  border-radius: 12px;
-  border: 1.5px solid;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-}
-
-.vortex-preview-layer.layer-back {
-  transform: translateZ(-60px) rotateZ(-24deg) rotateY(-30deg) scale(0.78);
-  opacity: 0.55;
-}
-.vortex-preview-layer.layer-mid {
-  transform: translateZ(-25px) rotateZ(-12deg) rotateY(-15deg) scale(0.9);
-  opacity: 0.8;
-}
-.vortex-preview-layer.layer-front {
-  transform: translateZ(0) rotateZ(0) rotateY(0) scale(1);
-  opacity: 1;
-}
-
-/* Платформы (превью) */
-.theme-preview-platforms { position: relative; overflow: hidden; }
-
-.platforms-preview-stage {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 700px;
-  perspective-origin: 50% 30%;
-}
-
-.platforms-preview-layer {
-  position: absolute;
-  width: 56%;
-  aspect-ratio: 9 / 15;
-  border-radius: 12px;
-  border: 1.5px solid;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-  transform-origin: 50% 100%;
-}
-
-.platforms-preview-layer.layer-back {
-  transform: translateY(-34%) rotateX(72deg) scale(0.8);
-  opacity: 0.45;
-  filter: blur(1.5px);
-}
-.platforms-preview-layer.layer-mid {
-  transform: translateY(-22%) rotateX(66deg) scale(0.9);
-  opacity: 0.7;
-  filter: blur(0.6px);
-}
-.platforms-preview-layer.layer-front {
-  transform: translateY(-4%) rotateX(52deg);
-  opacity: 1;
-}
-
-/* Стек (превью) */
-.theme-preview-stack { position: relative; overflow: hidden; }
-
-.stack-preview-stack {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 900px;
-}
-
-.stack-preview-layer {
-  position: absolute;
-  width: 62%;
-  aspect-ratio: 9 / 14;
-  border-radius: 12px;
-  border: 1.5px solid;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-}
-
-.stack-preview-layer.layer-3 {
-  transform: translate(6%, 6%) scale(0.84);
-  opacity: 0.5;
-}
-.stack-preview-layer.layer-2 {
-  transform: translate(3%, 3%) scale(0.92);
-  opacity: 0.8;
-}
-.stack-preview-layer.layer-1 {
-  transform: translate(-4%, -4%);
-  opacity: 1;
-}
-
-/* Общая сетка мини-иконок */
-.rp-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  width: 70%;
-}
-
-.rp-grid span {
-  aspect-ratio: 1;
-  border-radius: 4px;
-  display: block;
-}
-
-/* Точки на превью-карточках */
-.ribbon-preview-dots {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  z-index: 5;
-}
-
-.ribbon-preview-dots span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.3);
-}
-
-.ribbon-preview-dots span.active {
-  background: #fff;
-}
-
-/* ===== Кнопка «Применить» внизу ===== */
-.apply-bottom-btn {
-  position: fixed;
-  left: 50%;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  padding: 14px 40px;
-  border-radius: 14px;
-  background: #3b82f6;
-  border: none;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.45);
-  z-index: 50;
-  transition: transform 0.12s, background 0.12s;
-}
-
-.apply-bottom-btn:active {
-  transform: translateX(-50%) scale(0.96);
-  background: #2563eb;
-}
-
-body.fs-open .apply-bottom-btn {
-  opacity: 0;
-  pointer-events: none;
-}
-/* ===== Погружение: превью ===== */
-.theme-preview-depth { position: relative; overflow: hidden; }
-
-.depth-preview-stage {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 900px;
-}
-
-.depth-preview-layer {
-  position: absolute;
-  width: 58%;
-  aspect-ratio: 9 / 14;
-  border-radius: 12px;
-  border: 1.5px solid;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-}
-
-.depth-preview-layer.layer-back {
-  transform: translateZ(-90px) scale(0.7);
-  opacity: 0.35;
-  filter: blur(3px);
-}
-.depth-preview-layer.layer-mid {
-  transform: translateZ(-45px) scale(0.85);
-  opacity: 0.65;
-  filter: blur(1.2px);
-}
-.depth-preview-layer.layer-front {
-  transform: translateZ(0) scale(1);
-  opacity: 1;
-}
-
-/* ===== Погружение: полноэкранный ===== */
+/* ===== DEPTH ===== */
 .depth-viewport {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  perspective: 1200px;
+  position: absolute; inset: 0;
+  overflow: hidden; perspective: 1200px;
   perspective-origin: 50% 50%;
-  touch-action: none;
-  user-select: none;
+  touch-action: none; user-select: none;
 }
-
-.depth-track {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-
+.depth-track { position: absolute; inset: 0; transform-style: preserve-3d; }
 .depth-screen {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; justify-content: center;
   padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
   will-change: transform, opacity, filter;
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
+  transform-style: preserve-3d; backface-visibility: hidden;
 }
-
 .depth-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px 16px;
-  align-items: center;
-  justify-items: center;
-  margin: auto 0;
-  max-width: 420px;
-  width: 100%;
-  align-self: center;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 22px 16px; align-items: center; justify-items: center;
+  margin: auto 0; max-width: 420px; width: 100%; align-self: center;
 }
-
-.depth-app-item {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%;
-}
-
+.depth-app-item { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
 .depth-app-icon {
   width: 62px; height: 62px; border-radius: 18px;
   display: grid; place-items: center;
   font-size: 26px; font-weight: 700; color: #fff;
   box-shadow: 0 10px 24px rgba(0,0,0,0.4);
-  border: 1px solid rgba(255,255,255,0.2);
-  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
 }
-
+.depth-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .depth-app-name {
-  font-size: 12px; color: #f9fafb;
-  text-shadow: 0 1px 6px rgba(0,0,0,0.75);
-  text-align: center; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 84px;
+  font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
+  text-align: center; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 84px;
 }
 
-.depth-page-dots {
-  position: absolute;
-  bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  z-index: 100;
-}
-
-.depth-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-}
-
-.depth-dot.active {
-  background: #ffffff;
-  transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
-}
-
-/* ===== Полукруг (ARC) ===== */
-.theme-preview-arc { position: relative; overflow: hidden; }
-
-.arc-preview-stage {
+/* ===== PLATFORMS ===== */
+.platforms-viewport {
   position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  perspective: 900px;
+  overflow: hidden; perspective: 1200px;
+  perspective-origin: 50% 40%;
+  touch-action: none; user-select: none;
 }
-
-.arc-preview-layer {
-  position: absolute;
-  width: 52%;
-  aspect-ratio: 9 / 14;
-  border-radius: 12px;
-  border: 1.5px solid;
+.platforms-track { position: absolute; inset: 0; transform-style: preserve-3d; }
+.platforms-screen {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; justify-content: center;
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
+  will-change: transform, opacity, filter;
+  transform-style: preserve-3d; backface-visibility: hidden;
+}
+.platforms-grid {
+  position: relative; z-index: 2;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 22px 16px; align-items: center; justify-items: center;
+  margin: auto 0; max-width: 420px; width: 100%; align-self: center;
+}
+.platforms-app-item { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.platforms-app-icon {
+  width: 62px; height: 62px; border-radius: 18px;
   display: grid; place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-  transform-origin: 50% 100%;
+  font-size: 26px; font-weight: 700; color: #fff;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.4);
+  border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
 }
-.arc-preview-layer.layer-left {
-  transform: translateX(-38%) translateY(12%) rotateZ(-14deg) scale(0.82);
-  opacity: 0.55;
-}
-.arc-preview-layer.layer-center {
-  transform: translateX(0) translateY(0) rotateZ(0) scale(1);
-  opacity: 1;
-}
-.arc-preview-layer.layer-right {
-  transform: translateX(38%) translateY(12%) rotateZ(14deg) scale(0.82);
-  opacity: 0.55;
+.platforms-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.platforms-app-name {
+  font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
+  text-align: center; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 84px;
 }
 
+/* ===== STACK ===== */
+.stack-viewport {
+  position: absolute; inset: 0;
+  overflow: hidden; perspective: 1200px;
+  perspective-origin: 50% 50%;
+  touch-action: none; user-select: none;
+}
+.stack-track { position: absolute; inset: 0; transform-style: preserve-3d; }
+.stack-screen {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; justify-content: center;
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
+  will-change: transform, opacity;
+  transform-style: preserve-3d; backface-visibility: hidden;
+}
+.stack-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 22px 16px; align-items: center; justify-items: center;
+  margin: auto 0; max-width: 420px; width: 100%; align-self: center;
+}
+.stack-app-item { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.stack-app-icon {
+  width: 62px; height: 62px; border-radius: 18px;
+  display: grid; place-items: center;
+  font-size: 26px; font-weight: 700; color: #fff;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.4);
+  border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
+}
+.stack-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stack-app-name {
+  font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
+  text-align: center; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 84px;
+}
+
+/* ===== ARC ===== */
 .arc-viewport {
   position: absolute; inset: 0;
   overflow: hidden; perspective: 1200px;
@@ -1016,50 +550,14 @@ body.fs-open .apply-bottom-btn {
   box-shadow: 0 10px 24px rgba(0,0,0,0.4);
   border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
 }
+.arc-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .arc-app-name {
   font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
   text-align: center; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 84px;
 }
-.arc-page-dots {
-  position: absolute; bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; z-index: 100;
-}
-.arc-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: rgba(255,255,255,0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-}
-.arc-dot.active {
-  background: #ffffff; transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255,255,255,0.6);
-}
 
-/* ===== Переворот (FLIP) ===== */
-.theme-preview-flip { position: relative; overflow: hidden; }
-.flip-preview-stage {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  perspective: 900px;
-}
-.flip-preview-layer {
-  position: absolute;
-  width: 58%; aspect-ratio: 9 / 14;
-  border-radius: 12px; border: 1.5px solid;
-  display: grid; place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-  backface-visibility: hidden;
-}
-.flip-preview-layer.layer-back {
-  transform: translateY(22%) rotateX(-62deg) scale(0.92);
-  opacity: 0.5;
-  transform-origin: 50% 0%;
-}
-.flip-preview-layer.layer-front {
-  transform: translateY(-8%) rotateX(0deg);
-  opacity: 1;
-}
+/* ===== FLIP ===== */
 .flip-viewport {
   position: absolute; inset: 0;
   overflow: hidden; perspective: 1200px;
@@ -1086,49 +584,14 @@ body.fs-open .apply-bottom-btn {
   box-shadow: 0 10px 24px rgba(0,0,0,0.4);
   border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
 }
+.flip-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .flip-app-name {
   font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
   text-align: center; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 84px;
 }
-.flip-page-dots {
-  position: absolute; bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; z-index: 100;
-}
-.flip-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: rgba(255,255,255,0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-}
-.flip-dot.active {
-  background: #ffffff; transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255,255,255,0.6);
-}
 
-/* ===== Приближение (ZOOM) ===== */
-.theme-preview-zoom { position: relative; overflow: hidden; }
-.zoom-preview-stage {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  perspective: 900px;
-}
-.zoom-preview-layer {
-  position: absolute;
-  width: 56%; aspect-ratio: 9 / 14;
-  border-radius: 12px; border: 1.5px solid;
-  display: grid; place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-}
-.zoom-preview-layer.layer-small {
-  transform: translateZ(-80px) scale(0.72);
-  opacity: 0.55;
-  filter: blur(1.5px);
-}
-.zoom-preview-layer.layer-big {
-  transform: translateZ(0) scale(1);
-  opacity: 1;
-}
+/* ===== ZOOM ===== */
 .zoom-viewport {
   position: absolute; inset: 0;
   overflow: hidden; perspective: 1200px;
@@ -1155,53 +618,14 @@ body.fs-open .apply-bottom-btn {
   box-shadow: 0 10px 24px rgba(0,0,0,0.4);
   border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
 }
+.zoom-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .zoom-app-name {
   font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
   text-align: center; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 84px;
 }
-.zoom-page-dots {
-  position: absolute; bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; z-index: 100;
-}
-.zoom-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: rgba(255,255,255,0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-}
-.zoom-dot.active {
-  background: #ffffff; transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255,255,255,0.6);
-}
 
-/* ===== Веер (FAN) ===== */
-.theme-preview-fan { position: relative; overflow: hidden; }
-.fan-preview-stage {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  perspective: 900px;
-}
-.fan-preview-layer {
-  position: absolute;
-  width: 52%; aspect-ratio: 9 / 14;
-  border-radius: 12px; border: 1.5px solid;
-  display: grid; place-items: center;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-  transform-origin: 50% 100%;
-}
-.fan-preview-layer.layer-left {
-  transform: translateX(-28%) translateY(4%) rotateZ(-10deg) scale(0.86);
-  opacity: 0.55;
-}
-.fan-preview-layer.layer-center {
-  transform: translateX(0) translateY(0) rotateZ(0) scale(1);
-  opacity: 1;
-}
-.fan-preview-layer.layer-right {
-  transform: translateX(28%) translateY(4%) rotateZ(10deg) scale(0.86);
-  opacity: 0.55;
-}
+/* ===== FAN ===== */
 .fan-viewport {
   position: absolute; inset: 0;
   overflow: hidden; perspective: 1200px;
@@ -1228,22 +652,233 @@ body.fs-open .apply-bottom-btn {
   box-shadow: 0 10px 24px rgba(0,0,0,0.4);
   border: 1px solid rgba(255,255,255,0.2); overflow: hidden;
 }
+.fan-app-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fan-app-name {
   font-size: 12px; color: #f9fafb; text-shadow: 0 1px 6px rgba(0,0,0,0.75);
   text-align: center; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 84px;
 }
-.fan-page-dots {
-  position: absolute; bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; z-index: 100;
+
+/* ===== Превью в карточках ===== */
+
+/* Куб */
+.theme-preview-cube { position: relative; overflow: hidden; }
+.cube-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
 }
-.fan-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: rgba(255,255,255,0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
+.cube-preview-face {
+  position: absolute;
+  width: 62%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  backface-visibility: hidden;
 }
-.fan-dot.active {
-  background: #ffffff; transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255,255,255,0.6);
+.cube-preview-face.face-front {
+  transform: translateX(-18%) rotateY(-18deg);
+  opacity: 1;
+}
+.cube-preview-face.face-right {
+  transform: translateX(22%) rotateY(38deg) scale(0.92);
+  opacity: 0.75;
+}
+
+/* Платформы (превью) */
+.theme-preview-platforms { position: relative; overflow: hidden; }
+.platforms-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 700px;
+  perspective-origin: 50% 30%;
+}
+.platforms-preview-layer {
+  position: absolute;
+  width: 56%; aspect-ratio: 9 / 15;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  transform-origin: 50% 100%;
+}
+.platforms-preview-layer.layer-back {
+  transform: translateY(-34%) rotateX(72deg) scale(0.8);
+  opacity: 0.45; filter: blur(1.5px);
+}
+.platforms-preview-layer.layer-mid {
+  transform: translateY(-22%) rotateX(66deg) scale(0.9);
+  opacity: 0.7; filter: blur(0.6px);
+}
+.platforms-preview-layer.layer-front {
+  transform: translateY(-4%) rotateX(52deg);
+  opacity: 1;
+}
+
+/* Стек (превью) */
+.theme-preview-stack { position: relative; overflow: hidden; }
+.stack-preview-stack {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
+}
+.stack-preview-layer {
+  position: absolute;
+  width: 62%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+.stack-preview-layer.layer-3 { transform: translate(6%, 6%) scale(0.84); opacity: 0.5; }
+.stack-preview-layer.layer-2 { transform: translate(3%, 3%) scale(0.92); opacity: 0.8; }
+.stack-preview-layer.layer-1 { transform: translate(-4%, -4%); opacity: 1; }
+
+/* Погружение (превью) */
+.theme-preview-depth { position: relative; overflow: hidden; }
+.depth-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
+}
+.depth-preview-layer {
+  position: absolute;
+  width: 58%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+.depth-preview-layer.layer-back { transform: translateZ(-90px) scale(0.7); opacity: 0.35; filter: blur(3px); }
+.depth-preview-layer.layer-mid { transform: translateZ(-45px) scale(0.85); opacity: 0.65; filter: blur(1.2px); }
+.depth-preview-layer.layer-front { transform: translateZ(0) scale(1); opacity: 1; }
+
+/* Полукруг (превью) */
+.theme-preview-arc { position: relative; overflow: hidden; }
+.arc-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
+}
+.arc-preview-layer {
+  position: absolute;
+  width: 52%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  transform-origin: 50% 100%;
+}
+.arc-preview-layer.layer-left { transform: translateX(-38%) translateY(12%) rotateZ(-14deg) scale(0.82); opacity: 0.55; }
+.arc-preview-layer.layer-center { transform: translateX(0) translateY(0) rotateZ(0) scale(1); opacity: 1; }
+.arc-preview-layer.layer-right { transform: translateX(38%) translateY(12%) rotateZ(14deg) scale(0.82); opacity: 0.55; }
+
+/* Переворот (превью) */
+.theme-preview-flip { position: relative; overflow: hidden; }
+.flip-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
+}
+.flip-preview-layer {
+  position: absolute;
+  width: 58%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  backface-visibility: hidden;
+}
+.flip-preview-layer.layer-back { transform: translateY(22%) rotateX(-62deg) scale(0.92); opacity: 0.5; transform-origin: 50% 0%; }
+.flip-preview-layer.layer-front { transform: translateY(-8%) rotateX(0deg); opacity: 1; }
+
+/* Приближение (превью) */
+.theme-preview-zoom { position: relative; overflow: hidden; }
+.zoom-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
+}
+.zoom-preview-layer {
+  position: absolute;
+  width: 56%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+.zoom-preview-layer.layer-small { transform: translateZ(-80px) scale(0.72); opacity: 0.55; filter: blur(1.5px); }
+.zoom-preview-layer.layer-big { transform: translateZ(0) scale(1); opacity: 1; }
+
+/* Веер (превью) */
+.theme-preview-fan { position: relative; overflow: hidden; }
+.fan-preview-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 900px;
+}
+.fan-preview-layer {
+  position: absolute;
+  width: 52%; aspect-ratio: 9 / 14;
+  border-radius: 12px; border: 1.5px solid;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  transform-origin: 50% 100%;
+}
+.fan-preview-layer.layer-left { transform: translateX(-28%) translateY(4%) rotateZ(-10deg) scale(0.86); opacity: 0.55; }
+.fan-preview-layer.layer-center { transform: translateX(0) translateY(0) rotateZ(0) scale(1); opacity: 1; }
+.fan-preview-layer.layer-right { transform: translateX(28%) translateY(4%) rotateZ(10deg) scale(0.86); opacity: 0.55; }
+
+/* Общая сетка мини-иконок */
+.rp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 70%;
+}
+.rp-grid span {
+  aspect-ratio: 1;
+  border-radius: 4px;
+  display: block;
+}
+
+/* Точки на превью-карточках */
+.ribbon-preview-dots {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  z-index: 5;
+}
+.ribbon-preview-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.3);
+}
+.ribbon-preview-dots span.active {
+  background: #fff;
+}
+
+/* ===== Кнопка «Применить» внизу ===== */
+.apply-bottom-btn {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 14px 40px;
+  border-radius: 14px;
+  background: #3b82f6;
+  border: none;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.45);
+  z-index: 50;
+  transition: transform 0.12s, background 0.12s;
+}
+.apply-bottom-btn:active {
+  transform: translateX(-50%) scale(0.96);
+  background: #2563eb;
+}
+body.fs-open .apply-bottom-btn {
+  opacity: 0;
+  pointer-events: none;
 }
