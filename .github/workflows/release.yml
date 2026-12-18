@@ -64,56 +64,31 @@ jobs:
           echo "=== www contents ==="
           ls -la www/
 
-      - name: Copy native files and patch manifest
+      - name: Copy native files, manifest, resources (OVERRIDE Capacitor)
         run: |
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
           cp MainActivity.kt "$TARGET/"
           cp LauncherBridge.kt "$TARGET/"
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          # 🔥 Перезаписываем манифест Capacitor-а своим
+          cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
-          python3 - <<'PY'
-          path = "android/app/src/main/AndroidManifest.xml"
-          xml = open(path).read()
+          # 🔥 Ресурсы (стили, строки)
+          mkdir -p android/app/src/main/res/values
+          [ -f styles.xml ] && cp styles.xml android/app/src/main/res/values/styles.xml
+          [ -f strings.xml ] && cp strings.xml android/app/src/main/res/values/strings.xml
 
-          queries = '''    <queries>
-              <intent>
-                  <action android:name="android.intent.action.MAIN" />
-                  <category android:name="android.intent.category.LAUNCHER" />
-              </intent>
-          </queries>
-
-          '''
-          if "<queries>" not in xml:
-              xml = xml.replace("<application", queries + "<application", 1)
-
-          home_filter = '''            <intent-filter>
-                  <action android:name="android.intent.action.MAIN" />
-                  <category android:name="android.intent.category.HOME" />
-                  <category android:name="android.intent.category.DEFAULT" />
-              </intent-filter>
-          '''
-          if "android.intent.category.HOME" not in xml:
-              idx = xml.rfind("</activity>")
-              if idx != -1:
-                  xml = xml[:idx] + home_filter + xml[idx:]
-
-          open(path, "w").write(xml)
-          PY
-
-          echo "===== PATCHED MANIFEST ====="
-          cat "$MANIFEST"
-
-      - name: Verify native files copied
-        run: |
-          TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           echo "=== TARGET contents ==="
           ls -la "$TARGET/"
-          echo "=== applyTheme in LauncherBridge ==="
-          grep -n "applyTheme" "$TARGET/LauncherBridge.kt" || echo "NOT FOUND!"
-          echo "=== @JavascriptInterface count ==="
-          grep -c "@JavascriptInterface" "$TARGET/LauncherBridge.kt" || echo "0"
+          echo "=== Manifest ==="
+          cat android/app/src/main/AndroidManifest.xml
+          echo "=== MainActivity.kt (first 30 lines) ==="
+          head -n 30 "$TARGET/MainActivity.kt"
+          echo "=== addJavascriptInterface check ==="
+          grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND!"
+          echo "=== BridgeActivity check (should be empty) ==="
+          grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK - not Capacitor"
 
       - name: Disable minify (R8) to keep JavascriptInterface
         run: |
