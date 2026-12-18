@@ -51,10 +51,19 @@ jobs:
           [ -f index.html ] && cp index.html www/
           [ -f styles.css ] && cp styles.css www/
           [ -f launcher.js ] && cp launcher.js www/
+          [ -f themes.html ] && cp themes.html www/
+          [ -f themes.css ] && cp themes.css www/
+          [ -f themes.js ] && cp themes.js www/
+          [ -f themes-base.js ] && cp themes-base.js www/
+          [ -f themes.json ] && cp themes.json www/
+          [ -d themes ] && cp -r themes www/
 
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap add android
           npx cap sync android
+
+          echo "=== www contents ==="
+          ls -la www/
 
       - name: Copy native files and patch manifest
         run: |
@@ -68,9 +77,6 @@ jobs:
           python3 - <<'PY'
           path = "android/app/src/main/AndroidManifest.xml"
           xml = open(path).read()
-
-          if "android.intent.category.LAUNCHER" not in xml.split("<application")[0] if "<application" in xml else "":
-              pass
 
           queries = '''    <queries>
               <intent>
