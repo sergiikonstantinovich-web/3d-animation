@@ -260,10 +260,32 @@ class ThemesScreen {
     this.load();
   }
 
+  // 🔥 Загрузка themes.json через XMLHttpRequest (работает на file:// в WebView)
+  loadThemesJson() {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", "themes.json", true);
+      xhr.onreadystatechange = () => {
+        if (xhr.readyState === 4) {
+          if (xhr.status === 200 || xhr.status === 0) {
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch (e) {
+              reject(e);
+            }
+          } else {
+            reject(new Error("HTTP " + xhr.status));
+          }
+        }
+      };
+      xhr.onerror = () => reject(new Error("XHR error"));
+      xhr.send();
+    });
+  }
+
   async load() {
     try {
-      const res = await fetch("themes.json");
-      this.themes = await res.json();
+      this.themes = await this.loadThemesJson();
     } catch (e) {
       console.error("Не удалось загрузить темы:", e);
       this.themes = [];
