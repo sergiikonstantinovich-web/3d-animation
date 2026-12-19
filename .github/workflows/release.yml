@@ -64,12 +64,12 @@ jobs:
           echo "=== www contents ==="
           ls -la www/
 
-      - name: Remove Capacitor classes and dependencies
+      - name: Remove Capacitor and install native
         run: |
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
 
-          # 🔥 Удаляем ВСЁ Capacitor-овское (Java + Kotlin)
+          # 🔥 Удаляем всё Capacitor-овское
           rm -f "$TARGET/MainActivity.kt"
           rm -f "$TARGET/MainActivity.java"
           rm -f "$TARGET/BridgeActivity.kt"
@@ -98,6 +98,16 @@ jobs:
           rm -f android/app/src/main/assets/capacitor.config.json
           rm -f android/app/src/main/assets/capacitor.plugins.json
 
+          # 🔥 Убираем ВСЕ capacitor-строки из build.gradle (любые)
+          BUILD_GRADLE="android/app/build.gradle"
+          sed -i '/capacitor/d' "$BUILD_GRADLE"
+          sed -i '/com\.getcapacitor/d' "$BUILD_GRADLE"
+
+          # 🔥 Добавляем appcompat и core-ktx (если удалились)
+          if ! grep -q "androidx.appcompat:appcompat" "$BUILD_GRADLE"; then
+            sed -i "s|dependencies {|dependencies {\n    implementation \"androidx.appcompat:appcompat:1.6.1\"\n    implementation \"androidx.core:core-ktx:1.12.0\"|" "$BUILD_GRADLE"
+          fi
+
           echo "=== TARGET ==="
           ls -la "$TARGET/"
           echo "=== addJavascriptInterface ==="
@@ -106,15 +116,6 @@ jobs:
           grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK"
           echo "=== MainActivity.java should NOT exist ==="
           [ -f "$TARGET/MainActivity.java" ] && echo "FOUND - PROBLEM!" || echo "OK - deleted"
-          echo "=== BridgeActivity files (should be empty) ==="
-          ls "$TARGET/" | grep -i "bridge" || echo "OK - none"
-
-      - name: Remove Capacitor from build.gradle
-        run: |
-          BUILD_GRADLE="android/app/build.gradle"
-          sed -i '/com.getcapacitor/d' "$BUILD_GRADLE"
-          sed -i '/capacitor-android/d' "$BUILD_GRADLE"
-          sed -i '/capacitor:/d' "$BUILD_GRADLE"
           echo "=== build.gradle dependencies ==="
           grep -A 20 "dependencies" "$BUILD_GRADLE"
 
