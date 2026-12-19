@@ -69,12 +69,17 @@ jobs:
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
 
-          # 🔥 Удаляем всё Capacitor-овское из исходников
+          # 🔥 Удаляем ВСЁ Capacitor-овское (Java + Kotlin)
           rm -f "$TARGET/MainActivity.kt"
+          rm -f "$TARGET/MainActivity.java"
           rm -f "$TARGET/BridgeActivity.kt"
-          rm -f "$TARGET/Capacitor*.kt"
+          rm -f "$TARGET/BridgeActivity.java"
+          rm -f "$TARGET/Capacitor"*.kt
+          rm -f "$TARGET/Capacitor"*.java
           rm -f "$TARGET/MyPlugin.kt"
+          rm -f "$TARGET/MyPlugin.java"
           rm -f "$TARGET/ExamplePlugin.kt"
+          rm -f "$TARGET/ExamplePlugin.java"
 
           # 🔥 Копируем наши файлы
           cp MainActivity.kt "$TARGET/MainActivity.kt"
@@ -95,16 +100,18 @@ jobs:
 
           echo "=== TARGET ==="
           ls -la "$TARGET/"
-          echo "=== addJavascriptInterface in MainActivity ==="
+          echo "=== addJavascriptInterface ==="
           grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND"
-          echo "=== BridgeActivity in MainActivity (should be empty) ==="
+          echo "=== BridgeActivity in MainActivity.kt (should be empty) ==="
           grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK"
-          echo "=== applyTheme in LauncherBridge ==="
+          echo "=== MainActivity.java should NOT exist ==="
+          [ -f "$TARGET/MainActivity.java" ] && echo "FOUND - PROBLEM!" || echo "OK - deleted"
+          echo "=== BridgeActivity files (should be empty) ==="
+          ls "$TARGET/" | grep -i "bridge" || echo "OK - none"
+          echo "=== applyTheme ==="
           grep -n "applyTheme" "$TARGET/LauncherBridge.kt" || echo "NOT FOUND"
           echo "=== @JavascriptInterface count ==="
           grep -c "@JavascriptInterface" "$TARGET/LauncherBridge.kt" || echo "0"
-          echo "=== PATCHED MANIFEST ==="
-          cat android/app/src/main/AndroidManifest.xml
 
       - name: Disable minify (R8) to keep JavascriptInterface
         run: |
