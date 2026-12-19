@@ -64,74 +64,50 @@ jobs:
           echo "=== www contents ==="
           ls -la www/
 
-      - name: Remove Capacitor and install native
+      - name: Replace Capacitor MainActivity with native
         run: |
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
 
-          # 🔥 Удаляем всё Capacitor-овское
+          # Удаляем Capacitor-овские MainActivity (Java + Kotlin)
           rm -f "$TARGET/MainActivity.kt"
           rm -f "$TARGET/MainActivity.java"
-          rm -f "$TARGET/BridgeActivity.kt"
-          rm -f "$TARGET/BridgeActivity.java"
-          rm -f "$TARGET/Capacitor"*.kt
-          rm -f "$TARGET/Capacitor"*.java
-          rm -f "$TARGET/MyPlugin.kt"
-          rm -f "$TARGET/MyPlugin.java"
-          rm -f "$TARGET/ExamplePlugin.kt"
-          rm -f "$TARGET/ExamplePlugin.java"
 
-          # 🔥 Копируем наши файлы
+          # Копируем наши файлы
           cp MainActivity.kt "$TARGET/MainActivity.kt"
           cp LauncherBridge.kt "$TARGET/LauncherBridge.kt"
 
-          # 🔥 Перезаписываем манифест своим
+          # Перезаписываем манифест своим
           rm -f android/app/src/main/AndroidManifest.xml
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
-          # 🔥 Стили + строки
+          # Стили + строки
           mkdir -p android/app/src/main/res/values
           cp styles.xml android/app/src/main/res/values/styles.xml
           [ -f strings.xml ] && cp strings.xml android/app/src/main/res/values/strings.xml
 
-          # 🔥 Удаляем capacitor.config.json из assets
+          # Удаляем capacitor.config.json из assets
           rm -f android/app/src/main/assets/capacitor.config.json
           rm -f android/app/src/main/assets/capacitor.plugins.json
 
-          # 🔥 Убираем capacitor-строки из build.gradle
-          BUILD_GRADLE="android/app/build.gradle"
-          sed -i '/capacitor/d' "$BUILD_GRADLE"
-          sed -i '/com\.getcapacitor/d' "$BUILD_GRADLE"
-
-          # 🔥 Убираем пустой flatDir и repositories (они вызывали ошибку сборки)
-          sed -i '/flatDir/d' "$BUILD_GRADLE"
-          sed -i '/capacitor-cordova-android-plugins/d' "$BUILD_GRADLE"
-          sed -i '/repositories {/,/}/d' "$BUILD_GRADLE"
-
-          # 🔥 Добавляем appcompat и core-ktx, если удалились
-          if ! grep -q "androidx.appcompat:appcompat" "$BUILD_GRADLE"; then
-            sed -i "s|dependencies {|dependencies {\n    implementation \"androidx.appcompat:appcompat:1.6.1\"\n    implementation \"androidx.core:core-ktx:1.12.0\"|" "$BUILD_GRADLE"
-          fi
-
           echo "=== TARGET ==="
           ls -la "$TARGET/"
+          echo "=== MainActivity.java ==="
+          [ -f "$TARGET/MainActivity.java" ] && echo "FOUND - PROBLEM" || echo "OK - deleted"
+          echo "=== MainActivity.kt ==="
+          cat "$TARGET/MainActivity.kt" | head -n 5
           echo "=== addJavascriptInterface ==="
           grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND"
-          echo "=== BridgeActivity in MainActivity.kt (should be empty) ==="
-          grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK"
-          echo "=== MainActivity.java should NOT exist ==="
-          [ -f "$TARGET/MainActivity.java" ] && echo "FOUND - PROBLEM!" || echo "OK - deleted"
-          echo "=== build.gradle dependencies ==="
-          grep -A 20 "dependencies" "$BUILD_GRADLE"
+          echo "=== BridgeActivity ==="
+          grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK - not found"
 
-      - name: Disable minify (R8) to keep JavascriptInterface
+      - name: Disable minify (R8)
         run: |
-          BUILD_GRADLE="android/app/build.gradle"
-          sed -i "s/minifyEnabled true/minifyEnabled false/g" "$BUILD_GRADLE"
-          echo "=== build.gradle buildTypes ==="
-          grep -n -A 10 "buildTypes" "$BUILD_GRADLE"
+          sed -i "s/minifyEnabled true/minifyEnabled false/g" android/app/build.gradle
+          echo "=== buildTypes ==="
+          grep -n -A 10 "buildTypes" android/app/build.gradle
 
-      - name: Generate Android launcher icons from resources/icon.png
+      - name: Generate Android launcher icons
         run: |
           if [ -f "resources/icon.png" ]; then
             RES="android/app/src/main/res"
@@ -148,13 +124,12 @@ jobs:
             cp "$RES/mipmap-xhdpi/ic_launcher.png"   "$RES/mipmap-xhdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xxhdpi/ic_launcher.png"  "$RES/mipmap-xxhdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xxxhdpi/ic_launcher.png" "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
-            echo "Launcher icons generated successfully!"
           else
             echo "ERROR: resources/icon.png not found!"
             exit 1
           fi
 
-      - name: Bump versionCode for updates
+      - name: Bump versionCode
         run: |
           BUILD_GRADLE="android/app/build.gradle"
           NEW_CODE="${{ github.run_number }}"
