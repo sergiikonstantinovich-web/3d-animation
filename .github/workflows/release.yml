@@ -40,20 +40,20 @@ jobs:
 
       - name: Prepare web assets
         run: |
-          rm -rf assets/public
-          mkdir -p assets/public
+          rm -rf app/src/main/assets/public
+          mkdir -p app/src/main/assets/public
 
-          [ -f index.html ] && cp index.html assets/public/
-          [ -f launcher.html ] && cp launcher.html assets/public/
-          [ -f styles.css ] && cp styles.css assets/public/
-          [ -f launcher.js ] && cp launcher.js assets/public/
-          [ -f themes.css ] && cp themes.css assets/public/
-          [ -f themes.js ] && cp themes.js assets/public/
-          [ -f themes.json ] && cp themes.json assets/public/
-          [ -f animations.js ] && cp animations.js assets/public/
+          [ -f index.html ] && cp index.html app/src/main/assets/public/
+          [ -f launcher.html ] && cp launcher.html app/src/main/assets/public/
+          [ -f styles.css ] && cp styles.css app/src/main/assets/public/
+          [ -f launcher.js ] && cp launcher.js app/src/main/assets/public/
+          [ -f themes.css ] && cp themes.css app/src/main/assets/public/
+          [ -f themes.js ] && cp themes.js app/src/main/assets/public/
+          [ -f themes.json ] && cp themes.json app/src/main/assets/public/
+          [ -f animations.js ] && cp animations.js app/src/main/assets/public/
 
-          echo "=== assets/public contents ==="
-          ls -la assets/public/
+          echo "=== assets contents ==="
+          ls -la app/src/main/assets/public/
 
       - name: Setup Gradle wrapper
         run: |
