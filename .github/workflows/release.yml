@@ -19,11 +19,6 @@ jobs:
           java-version: '21'
           distribution: 'zulu'
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Install ImageMagick for icons
         run: |
           sudo apt-get update -y
@@ -43,68 +38,35 @@ jobs:
             -keypass 123456 > /dev/null
           echo "Keystore restored and verified!"
 
-      - name: Prepare web assets and Capacitor
+      - name: Prepare web assets
         run: |
-          rm -rf www
-          mkdir -p www
+          rm -rf assets/public
+          mkdir -p assets/public
 
-          [ -f index.html ] && cp index.html www/
-          [ -f launcher.html ] && cp launcher.html www/
-          [ -f styles.css ] && cp styles.css www/
-          [ -f launcher.js ] && cp launcher.js www/
-          [ -f themes.css ] && cp themes.css www/
-          [ -f themes.js ] && cp themes.js www/
-          [ -f themes.json ] && cp themes.json www/
-          [ -f animations.js ] && cp animations.js www/
+          [ -f index.html ] && cp index.html assets/public/
+          [ -f launcher.html ] && cp launcher.html assets/public/
+          [ -f styles.css ] && cp styles.css assets/public/
+          [ -f launcher.js ] && cp launcher.js assets/public/
+          [ -f themes.css ] && cp themes.css assets/public/
+          [ -f themes.js ] && cp themes.js assets/public/
+          [ -f themes.json ] && cp themes.json assets/public/
+          [ -f animations.js ] && cp animations.js assets/public/
 
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap add android
-          npx cap sync android
-
-          echo "=== www contents ==="
-          ls -la www/
-
-      - name: Replace Capacitor MainActivity with native
-        run: |
-          TARGET="android/app/src/main/java/com/example/flip3dlauncher"
-          mkdir -p "$TARGET"
-
-          rm -f "$TARGET/MainActivity.kt"
-          rm -f "$TARGET/MainActivity.java"
-
-          cp MainActivity.kt "$TARGET/MainActivity.kt"
-          cp LauncherBridge.kt "$TARGET/LauncherBridge.kt"
-
-          rm -f android/app/src/main/AndroidManifest.xml
-          cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-
-          mkdir -p android/app/src/main/res/values
-          cp styles.xml android/app/src/main/res/values/styles.xml
-          [ -f strings.xml ] && cp strings.xml android/app/src/main/res/values/strings.xml
-
-          rm -f android/app/src/main/assets/capacitor.config.json
-          rm -f android/app/src/main/assets/capacitor.plugins.json
-
-          echo "=== TARGET ==="
-          ls -la "$TARGET/"
-          echo "=== MainActivity.java ==="
-          [ -f "$TARGET/MainActivity.java" ] && echo "FOUND - PROBLEM" || echo "OK - deleted"
-          echo "=== addJavascriptInterface ==="
-          grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND"
-          echo "=== BridgeActivity ==="
-          grep -n "BridgeActivity" "$TARGET/MainActivity.kt" || echo "OK - not found"
-
-      - name: Disable minify (R8)
-        run: |
-          sed -i "s/minifyEnabled true/minifyEnabled false/g" android/app/build.gradle
-          echo "=== buildTypes ==="
-          grep -n -A 10 "buildTypes" android/app/build.gradle
+          echo "=== assets/public contents ==="
+          ls -la assets/public/
 
       - name: Generate Android launcher icons
         run: |
           if [ -f "resources/icon.png" ]; then
-            RES="android/app/src/main/res"
+            RES="app/src/main/res"
             rm -rf "$RES/mipmap-anydpi-v26"
+
+            mkdir -p \
+              "$RES/mipmap-mdpi" \
+              "$RES/mipmap-hdpi" \
+              "$RES/mipmap-xhdpi" \
+              "$RES/mipmap-xxhdpi" \
+              "$RES/mipmap-xxxhdpi"
 
             convert "resources/icon.png" -resize 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
             convert "resources/icon.png" -resize 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
@@ -124,7 +86,7 @@ jobs:
 
       - name: Bump versionCode
         run: |
-          BUILD_GRADLE="android/app/build.gradle"
+          BUILD_GRADLE="app/build.gradle"
           NEW_CODE="${{ github.run_number }}"
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode [0-9]*/versionCode ${NEW_CODE}/" "$BUILD_GRADLE"
@@ -133,38 +95,24 @@ jobs:
 
       - name: Build APK
         run: |
-          cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
       - name: Sign APK
         run: |
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           "$BUILD_TOOLS/apksigner" sign \
             --ks release.keystore \
             --ks-key-alias taptest \
             --ks-pass pass:123456 \
             --key-pass pass:123456 \
-            --out android/app/build/outputs/apk/release/app-release-signed.apk \
+            --out app/build/outputs/apk/release/app-release-signed.apk \
             "$APK_PATH"
-          "$BUILD_TOOLS/apksigner" verify --verbose android/app/build/outputs/apk/release/app-release-signed.apk
-
-      - name: Verify APK contents
-        run: |
-          APK_PATH="android/app/build/outputs/apk/release/app-release-signed.apk"
-          echo "=== APK: $APK_PATH ==="
-          echo "=== BridgeActivity in dex ==="
-          unzip -p "$APK_PATH" classes.dex | strings | grep -i "BridgeActivity" | head -n 3 || echo "NOT FOUND"
-          echo "=== addJavascriptInterface in dex ==="
-          unzip -p "$APK_PATH" classes.dex | strings | grep -i "addJavascriptInterface" | head -n 3 || echo "NOT FOUND"
-          echo "=== AndroidBridge in dex ==="
-          unzip -p "$APK_PATH" classes.dex | strings | grep -i "AndroidBridge" | head -n 3 || echo "NOT FOUND"
-          echo "=== Capacitor in dex ==="
-          unzip -p "$APK_PATH" classes.dex | strings | grep -i "com/getcapacitor" | head -n 3 || echo "NOT FOUND"
+          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/release/app-release-signed.apk
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: 3d-animation-release
-          path: android/app/build/outputs/apk/release/app-release-signed.apk
+          path: app/build/outputs/apk/release/app-release-signed.apk
