@@ -56,6 +56,7 @@ jobs:
           [ -f themes.js ] && cp themes.js www/
           [ -f themes.json ] && cp themes.json www/
           [ -f animations.js ] && cp animations.js www/
+          [ -f Animation.js ] && [ ! -f animations.js ] && cp Animation.js www/animations.js
 
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap add android
@@ -67,32 +68,39 @@ jobs:
       - name: Remove Capacitor bridge and replace with native
         run: |
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
+          ASSETS_PUBLIC="android/app/src/main/assets/public"
           mkdir -p "$TARGET"
+          mkdir -p "$ASSETS_PUBLIC"
 
-          # 🔥 Удаляем Capacitor-овский MainActivity и BridgeActivity
+          # Синхронизируем ассеты в public/, чтобы совпадали с file:///android_asset/public/*
+          cp -r www/* "$ASSETS_PUBLIC/"
+
+          # Удаляем Capacitor-овский MainActivity и BridgeActivity
           rm -f "$TARGET/MainActivity.kt"
           rm -f "$TARGET/BridgeActivity.kt"
           rm -f "$TARGET/Capacitor*.kt"
           rm -f "$TARGET/MyPlugin.kt"
 
-          # 🔥 Копируем наш MainActivity и LauncherBridge
+          # Копируем наш MainActivity и LauncherBridge
           cp MainActivity.kt "$TARGET/MainActivity.kt"
           cp LauncherBridge.kt "$TARGET/LauncherBridge.kt"
 
-          # 🔥 Перезаписываем манифест
+          # Перезаписываем манифест
           rm -f android/app/src/main/AndroidManifest.xml
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
-          # 🔥 Стили
+          # Стили
           mkdir -p android/app/src/main/res/values
-          cp styles.xml android/app/src/main/res/values/styles.xml
+          [ -f styles.xml ] && cp styles.xml android/app/src/main/res/values/styles.xml
 
-          # 🔥 Удаляем capacitor.config.json, чтобы Capacitor не вмешивался
+          # Убираем конфиги Capacitor, чтобы не вмешивались
           rm -f android/app/src/main/assets/capacitor.config.json
           rm -f android/app/src/main/assets/capacitor.plugins.json
 
           echo "=== TARGET ==="
           ls -la "$TARGET/"
+          echo "=== ASSETS PUBLIC ==="
+          ls -la "$ASSETS_PUBLIC/"
           echo "=== addJavascriptInterface ==="
           grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND"
           echo "=== BridgeActivity (should be empty) ==="

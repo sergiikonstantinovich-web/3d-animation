@@ -11,19 +11,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-class MainActivity : AppCompatActivity() package com.example.flip3dlauncher
-
-import android.annotation.SuppressLint
-import android.os.Build
-import android.os.Bundle
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
@@ -68,12 +55,36 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url?.endsWith("launcher.html") == true) {
+                    applyStoredThemeToPage(view)
                     loadRealApps(view)
                 }
             }
         }
 
         webView.loadUrl("file:///android_asset/public/index.html")
+    }
+
+    private fun applyStoredThemeToPage(view: WebView?) {
+        val themeJson = bridge.getAppliedTheme()
+        if (themeJson.isBlank()) return
+
+        view?.post {
+            view.evaluateJavascript(
+                """
+                (function() {
+                    try {
+                        var theme = $themeJson;
+                        if (window.LauncherAPI && window.LauncherAPI.setTheme) {
+                            window.LauncherAPI.setTheme(theme);
+                        }
+                    } catch (e) {
+                        console.error("applyStoredThemeToPage error:", e);
+                    }
+                })();
+                """.trimIndent(),
+                null
+            )
+        }
     }
 
     private fun loadRealApps(view: WebView?) {
