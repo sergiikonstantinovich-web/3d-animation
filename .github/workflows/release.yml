@@ -55,6 +55,15 @@ jobs:
           echo "=== assets/public contents ==="
           ls -la assets/public/
 
+      - name: Setup Gradle wrapper
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.7/bin/gradle wrapper --gradle-version 8.7
+          chmod +x gradlew
+          echo "=== gradlew ==="
+          ls -la gradlew
+
       - name: Generate Android launcher icons
         run: |
           if [ -f "resources/icon.png" ]; then
