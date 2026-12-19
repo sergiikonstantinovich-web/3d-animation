@@ -98,12 +98,17 @@ jobs:
           rm -f android/app/src/main/assets/capacitor.config.json
           rm -f android/app/src/main/assets/capacitor.plugins.json
 
-          # 🔥 Убираем ВСЕ capacitor-строки из build.gradle (любые)
+          # 🔥 Убираем capacitor-строки из build.gradle
           BUILD_GRADLE="android/app/build.gradle"
           sed -i '/capacitor/d' "$BUILD_GRADLE"
           sed -i '/com\.getcapacitor/d' "$BUILD_GRADLE"
 
-          # 🔥 Добавляем appcompat и core-ktx (если удалились)
+          # 🔥 Убираем пустой flatDir и repositories (они вызывали ошибку сборки)
+          sed -i '/flatDir/d' "$BUILD_GRADLE"
+          sed -i '/capacitor-cordova-android-plugins/d' "$BUILD_GRADLE"
+          sed -i '/repositories {/,/}/d' "$BUILD_GRADLE"
+
+          # 🔥 Добавляем appcompat и core-ktx, если удалились
           if ! grep -q "androidx.appcompat:appcompat" "$BUILD_GRADLE"; then
             sed -i "s|dependencies {|dependencies {\n    implementation \"androidx.appcompat:appcompat:1.6.1\"\n    implementation \"androidx.core:core-ktx:1.12.0\"|" "$BUILD_GRADLE"
           fi
