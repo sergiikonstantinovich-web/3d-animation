@@ -69,24 +69,19 @@ jobs:
           TARGET="android/app/src/main/java/com/example/flip3dlauncher"
           mkdir -p "$TARGET"
 
-          # Удаляем Capacitor-овские MainActivity (Java + Kotlin)
           rm -f "$TARGET/MainActivity.kt"
           rm -f "$TARGET/MainActivity.java"
 
-          # Копируем наши файлы
           cp MainActivity.kt "$TARGET/MainActivity.kt"
           cp LauncherBridge.kt "$TARGET/LauncherBridge.kt"
 
-          # Перезаписываем манифест своим
           rm -f android/app/src/main/AndroidManifest.xml
           cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
-          # Стили + строки
           mkdir -p android/app/src/main/res/values
           cp styles.xml android/app/src/main/res/values/styles.xml
           [ -f strings.xml ] && cp strings.xml android/app/src/main/res/values/strings.xml
 
-          # Удаляем capacitor.config.json из assets
           rm -f android/app/src/main/assets/capacitor.config.json
           rm -f android/app/src/main/assets/capacitor.plugins.json
 
@@ -94,8 +89,6 @@ jobs:
           ls -la "$TARGET/"
           echo "=== MainActivity.java ==="
           [ -f "$TARGET/MainActivity.java" ] && echo "FOUND - PROBLEM" || echo "OK - deleted"
-          echo "=== MainActivity.kt ==="
-          cat "$TARGET/MainActivity.kt" | head -n 5
           echo "=== addJavascriptInterface ==="
           grep -n "addJavascriptInterface" "$TARGET/MainActivity.kt" || echo "NOT FOUND"
           echo "=== BridgeActivity ==="
@@ -156,6 +149,19 @@ jobs:
             --out android/app/build/outputs/apk/release/app-release-signed.apk \
             "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --verbose android/app/build/outputs/apk/release/app-release-signed.apk
+
+      - name: Verify APK contents
+        run: |
+          APK_PATH="android/app/build/outputs/apk/release/app-release-signed.apk"
+          echo "=== APK: $APK_PATH ==="
+          echo "=== BridgeActivity in dex ==="
+          unzip -p "$APK_PATH" classes.dex | strings | grep -i "BridgeActivity" | head -n 3 || echo "NOT FOUND"
+          echo "=== addJavascriptInterface in dex ==="
+          unzip -p "$APK_PATH" classes.dex | strings | grep -i "addJavascriptInterface" | head -n 3 || echo "NOT FOUND"
+          echo "=== AndroidBridge in dex ==="
+          unzip -p "$APK_PATH" classes.dex | strings | grep -i "AndroidBridge" | head -n 3 || echo "NOT FOUND"
+          echo "=== Capacitor in dex ==="
+          unzip -p "$APK_PATH" classes.dex | strings | grep -i "com/getcapacitor" | head -n 3 || echo "NOT FOUND"
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
