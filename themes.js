@@ -253,19 +253,45 @@ class ThemesScreen {
           return;
         }
 
-        // 🔥 Подтверждение применения
-        const confirmed = confirm(`Применить тему «${theme.name}» к рабочему столу?`);
-        if (!confirmed) {
-          console.log("Применение отменено");
-          return;
-        }
-
-        this.applyTheme(theme);
-        console.log("Тема применена:", theme.id);
+        // 🔥 Кастомный диалог подтверждения
+        this.showConfirmDialog(
+          `Применить тему «${theme.name}» к рабочему столу?`,
+          () => {
+            this.applyTheme(theme);
+            console.log("Тема применена:", theme.id);
+          }
+        );
       });
     }
 
     this.load();
+  }
+
+  // 🔥 Кастомный диалог (вместо confirm)
+  showConfirmDialog(message, onConfirm) {
+    const overlay = document.createElement("div");
+    overlay.className = "confirm-overlay";
+    overlay.innerHTML = `
+      <div class="confirm-dialog">
+        <div class="confirm-text">${message}</div>
+        <div class="confirm-buttons">
+          <button class="confirm-btn confirm-cancel">Отмена</button>
+          <button class="confirm-btn confirm-ok">Применить</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const close = () => overlay.remove();
+
+    overlay.querySelector(".confirm-cancel").addEventListener("click", close);
+    overlay.querySelector(".confirm-ok").addEventListener("click", () => {
+      close();
+      onConfirm();
+    });
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close();
+    });
   }
 
   // 🔥 Загрузка themes.json через XMLHttpRequest (работает на file:// в WebView)

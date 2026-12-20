@@ -39,7 +39,31 @@ class LauncherBridge(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun getInstalledApps(limit: Int = 96): List<LauncherAppItem> {
+    // 🔥 Категория приложения: 0 — системные, 1 — Google, 2 — игры, 3 — остальные
+    private fun categorize(pkg: String, label: String): Int {
+        val lower = pkg.lowercase()
+        val labelLower = label.lowercase()
+        return when {
+            lower.startsWith("com.android.") ||
+                lower.startsWith("com.samsung.") ||
+                lower.startsWith("com.sec.") ||
+                lower.startsWith("com.miui.") ||
+                lower.startsWith("com.xiaomi.") ||
+                lower.startsWith("com.oneplus.") ||
+                lower.startsWith("com.oplus.") ||
+                lower.startsWith("com.coloros.") ||
+                lower.startsWith("com.huawei.") ||
+                lower.startsWith("com.honor.") -> 0
+
+            lower.startsWith("com.google.") -> 1
+
+            labelLower.contains("game") || labelLower.contains("игр") -> 2
+
+            else -> 3
+        }
+    }
+
+    fun getInstalledApps(limit: Int = 144): List<LauncherAppItem> {
         val pm = appContext.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -57,13 +81,21 @@ class LauncherBridge(
 
                 LauncherAppItem(label = label, packageName = pkgName, iconBase64 = base64)
             }
-            .sortedBy { it.label.lowercase() }
+            // 🔥 Сортировка: категория → алфавит
+            .sortedWith(compareBy({ categorize(it.packageName, it.label) }, { it.label.lowercase() }))
             .take(limit)
     }
 
-    fun buildPagesJson(appsPerPage: Int = 24, maxPages: Int = 4): String {
+    fun buildPagesJson(appsPerPage: Int = 24, maxPages: Int = 6): String {
         val allApps = getInstalledApps(limit = appsPerPage * maxPages)
-        val pageTitles = listOf("Главная", "Игры и 3D", "Утилиты", "Медиа")
+        val pageTitles = listOf(
+            "Системные",
+            "Google",
+            "Игры",
+            "Приложения",
+            "Разное",
+            "Ещё"
+        )
         val pagesArray = JSONArray()
 
         for (pageIndex in 0 until maxPages) {
@@ -89,26 +121,54 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    // 🔥 Dock — до 5 приложений (звонки, SMS, камера + запасные)
+    // 🔥 Dock — до 5 приложений (звонки, SMS, камера, браузер, контакты)
     fun buildDockJson(): String {
         val pm = appContext.packageManager
 
-        // Приоритетный список пакетов: звонки, SMS, камера, браузер, контакты
         val dockPackages = listOf(
+            // Звонки
             "com.android.dialer",
             "com.google.android.dialer",
             "com.samsung.android.dialer",
-            "com.android.contacts",
+            "com.miui.dialer",
+            "com.oneplus.dialer",
+            "com.coloros.dialer",
+            "com.oplus.dialer",
+            "com.huawei.contacts",
+            "com.hihonor.contacts",
+            // SMS
             "com.android.mms",
             "com.google.android.apps.messaging",
             "com.samsung.android.messaging",
+            "com.miui.smsextra",
+            "com.oneplus.mms",
+            "com.coloros.mms",
+            "com.oplus.mms",
+            "com.huawei.message",
+            // Камера
             "com.android.camera",
             "com.android.camera2",
             "com.google.android.GoogleCamera",
             "com.sec.android.app.camera",
+            "com.miui.camera",
+            "com.oneplus.camera",
+            "com.oplus.camera",
+            "com.coloros.camera",
+            "com.huawei.camera",
+            // Браузер
             "com.android.chrome",
             "org.chromium.chrome",
-            "com.android.browser"
+            "com.android.browser",
+            "com.miui.browser",
+            "com.oneplus.browser",
+            "com.oplus.browser",
+            "com.huawei.browser",
+            // Контакты
+            "com.android.contacts",
+            "com.google.android.contacts",
+            "com.samsung.android.app.contacts",
+            "com.miui.contacts",
+            "com.oneplus.contacts"
         )
 
         val dock = JSONArray()

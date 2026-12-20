@@ -83,12 +83,8 @@ class LauncherController {
   setPages(pages) {
     if (!Array.isArray(pages) || pages.length === 0) return;
 
-    const normalized = pages.slice(0, 4);
-    while (normalized.length < 4) {
-      normalized.push({ name: "", apps: [] });
-    }
-
-    this.pages = normalized;
+    // 🔥 Без slice(0, 4) — теперь 6 страниц
+    this.pages = pages;
 
     if (this.inner) {
       this.inner.stop();

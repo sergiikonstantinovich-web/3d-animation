@@ -94,7 +94,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadRealApps(view: WebView?) {
         Thread {
-            val pagesJson = bridge.buildPagesJson(appsPerPage = 24, maxPages = 4)
+            // 🔥 24 приложения на страницу × 6 страниц = 144
+            val pagesJson = bridge.buildPagesJson(appsPerPage = 24, maxPages = 6)
             val dockJson = bridge.buildDockJson()
             view?.post {
                 view.evaluateJavascript(
