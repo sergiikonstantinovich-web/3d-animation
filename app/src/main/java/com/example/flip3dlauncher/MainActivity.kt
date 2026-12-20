@@ -94,7 +94,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadRealApps(view: WebView?) {
         Thread {
-            val pagesJson = bridge.buildPagesJson(appsPerPage = 9, maxPages = 4)
+            val pagesJson = bridge.buildPagesJson(appsPerPage = 24, maxPages = 4)
+            val dockJson = bridge.buildDockJson()
             view?.post {
                 view.evaluateJavascript(
                     """
@@ -105,6 +106,15 @@ class MainActivity : AppCompatActivity() {
                             setTimeout(function() {
                                 if (window.LauncherAPI && window.LauncherAPI.setPages) {
                                     window.LauncherAPI.setPages($pagesJson);
+                                }
+                            }, 200);
+                        }
+                        if (window.LauncherAPI && window.LauncherAPI.setDock) {
+                            window.LauncherAPI.setDock($dockJson);
+                        } else {
+                            setTimeout(function() {
+                                if (window.LauncherAPI && window.LauncherAPI.setDock) {
+                                    window.LauncherAPI.setDock($dockJson);
                                 }
                             }, 200);
                         }

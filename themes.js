@@ -252,6 +252,14 @@ class ThemesScreen {
           console.warn("Тема не выбрана");
           return;
         }
+
+        // 🔥 Подтверждение применения
+        const confirmed = confirm(`Применить тему «${theme.name}» к рабочему столу?`);
+        if (!confirmed) {
+          console.log("Применение отменено");
+          return;
+        }
+
         this.applyTheme(theme);
         console.log("Тема применена:", theme.id);
       });

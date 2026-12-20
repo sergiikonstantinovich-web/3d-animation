@@ -301,7 +301,7 @@ body.fs-open .themes-grid {
   box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
 }
 
-/* ===== КуБ (CUBE) ===== */
+/* ===== КУБ (CUBE) ===== */
 .fs-viewport {
   width: 100vw;
   height: 100dvh;
@@ -881,4 +881,90 @@ body.fs-open .themes-grid {
 body.fs-open .apply-bottom-btn {
   opacity: 0;
   pointer-events: none;
+}
+
+/* ===== СЕТКА 6×4 (ПЕРЕОПРЕДЕЛЕНИЕ) ===== */
+.fs-app-grid,
+.depth-grid,
+.platforms-grid,
+.stack-grid,
+.arc-grid,
+.flip-grid,
+.zoom-grid,
+.fan-grid {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px 6px;
+  max-width: 100%;
+  padding: 0 8px;
+}
+
+.fs-app-icon,
+.depth-app-icon,
+.platforms-app-icon,
+.stack-app-icon,
+.arc-app-icon,
+.flip-app-icon,
+.zoom-app-icon,
+.fan-app-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 18px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.fs-app-item,
+.depth-app-item,
+.platforms-app-item,
+.stack-app-item,
+.arc-app-item,
+.flip-app-item,
+.zoom-app-item,
+.fan-app-item {
+  gap: 4px;
+}
+
+.fs-app-name,
+.depth-app-name,
+.platforms-app-name,
+.stack-app-name,
+.arc-app-name,
+.flip-app-name,
+.zoom-app-name,
+.fan-app-name {
+  font-size: 9px;
+  max-width: 52px;
+  line-height: 1.1;
+  text-overflow: clip;
+  white-space: normal;
+  overflow: visible;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* На узких экранах — 5 колонок */
+@media (max-width: 360px) {
+  .fs-app-grid,
+  .depth-grid,
+  .platforms-grid,
+  .stack-grid,
+  .arc-grid,
+  .flip-grid,
+  .zoom-grid,
+  .fan-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .fs-app-icon,
+  .depth-app-icon,
+  .platforms-app-icon,
+  .stack-app-icon,
+  .arc-app-icon,
+  .flip-app-icon,
+  .zoom-app-icon,
+  .fan-app-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
 }

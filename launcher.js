@@ -26,6 +26,47 @@ function applyStoredTheme(theme) {
   }
 }
 
+// ==================== DOCK ====================
+function renderDock(apps) {
+  const dock = document.getElementById("dock");
+  if (!dock) return;
+
+  dock.innerHTML = "";
+
+  if (!Array.isArray(apps) || apps.length === 0) {
+    dock.classList.remove("visible");
+    return;
+  }
+
+  apps.slice(0, 5).forEach((app) => {
+    const item = document.createElement("div");
+    item.className = "dock-item";
+
+    const iconInner = app.iconBase64
+      ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label}" />`
+      : (app.icon || "📱");
+
+    item.innerHTML = `
+      <div class="dock-icon" style="background:${app.color || "var(--card)"}">
+        ${iconInner}
+      </div>
+      <span class="dock-name">${app.label || ""}</span>
+    `;
+
+    item.addEventListener("click", () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
+        window.AndroidBridge.launchApp(app.packageName || "", app.label || "");
+      } else {
+        console.log("Запуск (dock):", app);
+      }
+    });
+
+    dock.appendChild(item);
+  });
+
+  dock.classList.add("visible");
+}
+
 // ==================== ОБЁРТКА ДЛЯ РАБОЧЕГО СТОЛА ====================
 class LauncherController {
   constructor({ viewport, pageDots, theme, onLaunchApp }) {
@@ -83,6 +124,95 @@ class LauncherController {
   }
 }
 
+// ==================== ДОЛГИЙ ТАП ПО ФОНУ (возврат в темы) ====================
+function setupLongPressForThemes(viewport) {
+  let timer = null;
+  let triggered = false;
+  let startX = 0;
+  let startY = 0;
+  const LONG_PRESS_MS = 700;
+  const MOVE_THRESHOLD = 12;
+
+  const isOnIcon = (target) => {
+    if (!target || !target.closest) return false;
+    return !!(
+      target.closest(".fs-app-item") ||
+      target.closest(".depth-app-item") ||
+      target.closest(".platforms-app-item") ||
+      target.closest(".stack-app-item") ||
+      target.closest(".arc-app-item") ||
+      target.closest(".flip-app-item") ||
+      target.closest(".zoom-app-item") ||
+      target.closest(".fan-app-item") ||
+      target.closest(".dock-item")
+    );
+  };
+
+  viewport.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 0) return;
+    if (isOnIcon(e.target)) return;
+
+    triggered = false;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+
+    timer = setTimeout(() => {
+      triggered = true;
+      if (window.AndroidBridge && typeof window.AndroidBridge.openThemes === "function") {
+        window.AndroidBridge.openThemes();
+      } else {
+        console.log("Долгий тап — открыть темы (браузер)");
+      }
+    }, LONG_PRESS_MS);
+  }, { passive: true });
+
+  viewport.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 0) return;
+    const dx = Math.abs(e.touches[0].clientX - startX);
+    const dy = Math.abs(e.touches[0].clientY - startY);
+    if (dx > MOVE_THRESHOLD || dy > MOVE_THRESHOLD) {
+      clearTimeout(timer);
+    }
+  }, { passive: true });
+
+  viewport.addEventListener("touchend", () => {
+    clearTimeout(timer);
+  }, { passive: true });
+
+  viewport.addEventListener("touchcancel", () => {
+    clearTimeout(timer);
+  }, { passive: true });
+
+  // Для мыши (десктоп / отладка)
+  viewport.addEventListener("mousedown", (e) => {
+    if (isOnIcon(e.target)) return;
+    triggered = false;
+    startX = e.clientX;
+    startY = e.clientY;
+
+    timer = setTimeout(() => {
+      triggered = true;
+      if (window.AndroidBridge && typeof window.AndroidBridge.openThemes === "function") {
+        window.AndroidBridge.openThemes();
+      } else {
+        console.log("Долгий тап (мышь) — открыть темы");
+      }
+    }, LONG_PRESS_MS);
+  });
+
+  viewport.addEventListener("mousemove", (e) => {
+    const dx = Math.abs(e.clientX - startX);
+    const dy = Math.abs(e.clientY - startY);
+    if (dx > MOVE_THRESHOLD || dy > MOVE_THRESHOLD) {
+      clearTimeout(timer);
+    }
+  });
+
+  viewport.addEventListener("mouseup", () => {
+    clearTimeout(timer);
+  });
+}
+
 // ==================== ЗАПУСК ====================
 document.addEventListener("DOMContentLoaded", () => {
   console.log("DOMContentLoaded, initializing launcher...");
@@ -112,6 +242,12 @@ document.addEventListener("DOMContentLoaded", () => {
     launcher.type = type;
     launcher.setPages(DEFAULT_PAGES);
 
+    // Долгий тап по фону → темы
+    setupLongPressForThemes(viewport);
+
+    // Пустой dock при старте
+    renderDock([]);
+
     window.LauncherAPI = {
       setPages(customPages) {
         if (!Array.isArray(customPages) || customPages.length === 0) return;
@@ -121,6 +257,18 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!customTheme) return;
         launcher.setTheme(customTheme);
         applyStoredTheme(customTheme);
+      },
+      setDock(dockApps) {
+        if (typeof dockApps === "string") {
+          try {
+            dockApps = JSON.parse(dockApps);
+          } catch (e) {
+            console.error("setDock parse error:", e);
+            return;
+          }
+        }
+        if (!Array.isArray(dockApps)) return;
+        renderDock(dockApps);
       }
     };
 

@@ -39,7 +39,7 @@ class LauncherBridge(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun getInstalledApps(limit: Int = 36): List<LauncherAppItem> {
+    fun getInstalledApps(limit: Int = 96): List<LauncherAppItem> {
         val pm = appContext.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -61,7 +61,7 @@ class LauncherBridge(
             .take(limit)
     }
 
-    fun buildPagesJson(appsPerPage: Int = 9, maxPages: Int = 4): String {
+    fun buildPagesJson(appsPerPage: Int = 24, maxPages: Int = 4): String {
         val allApps = getInstalledApps(limit = appsPerPage * maxPages)
         val pageTitles = listOf("Главная", "Игры и 3D", "Утилиты", "Медиа")
         val pagesArray = JSONArray()
@@ -87,6 +87,63 @@ class LauncherBridge(
             })
         }
         return pagesArray.toString()
+    }
+
+    // 🔥 Dock — до 5 приложений (звонки, SMS, камера + запасные)
+    fun buildDockJson(): String {
+        val pm = appContext.packageManager
+
+        // Приоритетный список пакетов: звонки, SMS, камера, браузер, контакты
+        val dockPackages = listOf(
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.android.contacts",
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.android.camera",
+            "com.android.camera2",
+            "com.google.android.GoogleCamera",
+            "com.sec.android.app.camera",
+            "com.android.chrome",
+            "org.chromium.chrome",
+            "com.android.browser"
+        )
+
+        val dock = JSONArray()
+        val addedPackages = mutableSetOf<String>()
+
+        for (pkg in dockPackages) {
+            if (dock.length() >= 5) break
+            if (addedPackages.contains(pkg)) continue
+
+            val resolveInfo = pm.resolveActivity(
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setPackage(pkg),
+                PackageManager.MATCH_DEFAULT_ONLY
+            ) ?: continue
+
+            val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
+            val drawable = resolveInfo.loadIcon(pm)
+            val base64 = getCachedIconBase64(pkg, drawable)
+
+            dock.put(JSONObject().apply {
+                put("label", label)
+                put("packageName", pkg)
+                put("iconBase64", base64)
+                put("color", "#1f2937")
+            })
+            addedPackages.add(pkg)
+        }
+
+        return dock.toString()
+    }
+
+    @JavascriptInterface
+    fun getDockApps(): String {
+        return buildDockJson()
     }
 
     @JavascriptInterface
