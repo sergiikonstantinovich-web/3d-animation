@@ -51,7 +51,7 @@ jobs:
           [ -f themes.js ] && cp themes.js app/src/main/assets/public/
           [ -f themes.json ] && cp themes.json app/src/main/assets/public/
           [ -f animations.js ] && cp animations.js app/src/main/assets/public/
-
+          [ -f eruda.min.js ] && cp eruda.min.js app/src/main/assets/public/
           echo "=== assets contents ==="
           ls -la app/src/main/assets/public/
 
