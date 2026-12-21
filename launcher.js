@@ -1040,6 +1040,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const STORAGE_KEY = "flip3d_launcher_state_v1";
     const state = { pages: [], dock: [], folderCounter: 1 };
 
+    const hasAnyAppsOnExtraPages = (pages) =>
+      Array.isArray(pages) &&
+      pages.slice(1).some((p) => Array.isArray(p?.apps) && p.apps.some((a) => a && !a.__placeholder));
+
     const loadSaved = () => {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -1103,10 +1107,12 @@ document.addEventListener("DOMContentLoaded", () => {
     window.addEventListener("resize", syncDockReserve, { passive: true });
     window.addEventListener("orientationchange", () => setTimeout(syncDockReserve, 120), { passive: true });
 
+    const hadSaved = loadSaved();
+
     if (window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
       try {
         const nativeDock = JSON.parse(window.AndroidBridge.getDockApps() || "[]");
-        if (!loadSaved() && Array.isArray(nativeDock)) {
+        if (!hadSaved && Array.isArray(nativeDock)) {
           state.dock = pickDefaultDock(nativeDock);
         }
         renderDock(state.dock);
@@ -1120,10 +1126,25 @@ document.addEventListener("DOMContentLoaded", () => {
     window.LauncherAPI = {
       setPages(customPages) {
         if (!Array.isArray(customPages) || customPages.length === 0) return;
-        const hasSaved = loadSaved();
-        if (!hasSaved || state.pages.length === 0) {
-          state.pages = customPages;
+
+        // Если сохранённого состояния нет или на доп. страницах пусто — берём свежий список из Kotlin
+        if (!hadSaved || state.pages.length === 0 || (!hasAnyAppsOnExtraPages(state.pages) && hasAnyAppsOnExtraPages(customPages))) {
+          state.pages = customPages.map((page) => ({
+            ...page,
+            apps: Array.isArray(page.apps) ? page.apps.slice() : []
+          }));
+          saveState();
+        } else if (customPages.length > state.pages.length) {
+          // Дописываем новые страницы, если в localStorage их было меньше
+          for (let i = state.pages.length; i < customPages.length; i++) {
+            state.pages.push({
+              ...customPages[i],
+              apps: Array.isArray(customPages[i].apps) ? customPages[i].apps.slice() : []
+            });
+          }
+          saveState();
         }
+
         launcher.setPages(state.pages);
         dnd.decorateGrid();
       },
@@ -1140,7 +1161,7 @@ document.addEventListener("DOMContentLoaded", () => {
           try { parsed = JSON.parse(dockApps || "[]"); } catch (_) { return; }
         }
         if (!Array.isArray(parsed)) return;
-        if (loadSaved() && state.dock.length > 0) {
+        if (hadSaved && state.dock.length > 0) {
           renderDock(state.dock);
           return;
         }
