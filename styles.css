@@ -152,3 +152,147 @@ body {
     max-width: 54px;
   }
 }
+/* ==================== DRAG-AND-DROP, DOCK И АНИМАЦИЯ ПАПОК ==================== */
+/* Подсветка цели при перетаскивании и объединении в папку */
+.dnd-drop-target {
+  outline: 2px solid var(--accent, #38bdf8);
+  outline-offset: 3px;
+  border-radius: 18px;
+  transform: scale(1.06);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), outline-color 0.18s ease;
+}
+
+/* Плавающая иконка (ghost) во время drag-and-drop */
+.dnd-ghost {
+  position: fixed;
+  z-index: 9999;
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  background: var(--card, rgba(56, 189, 248, 0.22));
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1.14);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+}
+
+.dnd-ghost img {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+/* Мини-сетка превью внутри папки (на рабочем столе и в dock) */
+.folder-mini-grid {
+  width: 100%;
+  height: 100%;
+  padding: 5px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 3px;
+  box-sizing: border-box;
+}
+
+.folder-mini-grid img {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+/* Модалка папки: плавное открытие/закрытие и масштабирование */
+.folder-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+.folder-modal.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.folder-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 8, 15, 0.55);
+  backdrop-filter: blur(10px);
+  transition: backdrop-filter 0.22s ease;
+}
+
+.folder-card {
+  position: relative;
+  z-index: 1;
+  width: min(88vw, 360px);
+  padding: 18px;
+  border-radius: 24px;
+  background: var(--bg, #0d1320);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.folder-modal.hidden .folder-card {
+  transform: translate3d(0, 12px, 0) scale(0.86);
+}
+
+.folder-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.folder-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  animation: folderItemIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes folderItemIn {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Пикер «+ Добавить» внутри папки */
+.folder-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+}
+
+.folder-picker-card {
+  width: min(90vw, 360px);
+  max-height: 70vh;
+  overflow: auto;
+  border-radius: 20px;
+  background: var(--bg, #0d1320);
+  padding: 14px;
+}
+/* ==================== КОНЕЦ DRAG-AND-DROP И АНИМАЦИИ ПАПОК ==================== */

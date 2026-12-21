@@ -26,7 +26,42 @@ function applyStoredTheme(theme) {
   }
 }
 
-// ==================== DOCK ====================
+// ==================== DOCK (ПО УМОЛЧАНИЮ 3: ЗВОНКИ, SMS, КАМЕРА; ДО 5 В РЯД) ====================
+const DOCK_MAX = 5;
+
+function pickDefaultDock(apps) {
+  if (!Array.isArray(apps) || apps.length === 0) return [];
+
+  const matchers = [
+    (pkg, label) =>
+      /dialer|phone|telecom|call|звон|телефон/i.test(pkg) || /звон|телефон/i.test(label),
+    (pkg, label) =>
+      /mms|messaging|sms|messages|сообщ|смс/i.test(pkg) || /смс|сообщ/i.test(label),
+    (pkg, label) =>
+      /camera|камер/i.test(pkg) || /камер/i.test(label)
+  ];
+
+  const picked = [];
+  const used = new Set();
+
+  for (const match of matchers) {
+    const found = apps.find((a, idx) => {
+      if (used.has(idx)) return false;
+      const pkg = String(a?.packageName || "");
+      const lbl = String(a?.label || "");
+      return match(pkg, lbl);
+    });
+    if (found) {
+      const idx = apps.indexOf(found);
+      used.add(idx);
+      picked.push(found);
+    }
+  }
+
+  if (picked.length > 0) return picked.slice(0, 3);
+  return apps.slice(0, 3);
+}
+
 function renderDock(apps) {
   const dock = document.getElementById("dock");
   if (!dock) return;
@@ -38,7 +73,13 @@ function renderDock(apps) {
     return;
   }
 
-  apps.slice(0, 5).forEach((app, idx) => {
+  const list = apps.slice(0, DOCK_MAX);
+  dock.style.display = "flex";
+  dock.style.flexDirection = "row";
+  dock.style.alignItems = "center";
+  dock.style.justifyContent = "center";
+
+  list.forEach((app, idx) => {
     const item = document.createElement("div");
     item.className = "dock-item";
     item.dataset.dndZone = "dock";
@@ -46,7 +87,9 @@ function renderDock(apps) {
 
     const iconInner = app.isFolder
       ? `<div class="folder-mini-grid">${(app.children || []).slice(0, 4).map((c) =>
-          c.iconBase64 ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />` : `<span>${c.icon || "•"}</span>`
+          c.iconBase64
+            ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />`
+            : `<span>${c.icon || "•"}</span>`
         ).join("")}</div>`
       : (app.iconBase64
           ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
@@ -59,7 +102,8 @@ function renderDock(apps) {
       <span class="dock-name">${app.label || ""}</span>
     `;
 
-    item.addEventListener("click", () => {
+    item.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (window.__launcherDnD && window.__launcherDnD.suppressClick) return;
       if (app.isFolder) {
         window.__launcherDnD?.openFolder(app.id);
@@ -109,7 +153,10 @@ class LauncherController {
     });
 
     this.inner.start();
-    requestAnimationFrame(() => window.__launcherDnD?.decorateGrid());
+    requestAnimationFrame(() => {
+      window.__launcherDnD?.decorateGrid();
+      window.__launcherDnD?.decorateDock();
+    });
   }
 
   setPages(pages) {
@@ -136,12 +183,13 @@ class LauncherController {
 
 // ==================== DRAG-AND-DROP И ПАПКИ ====================
 function initLauncherDnD(getState, onStateChange) {
-  const DOCK_MAX = 5;
-  const LONG_PRESS_MS = 380;
-  const FOLDER_HOVER_MS = 450;
+  const LONG_PRESS_MS = 360;
+  const FOLDER_HOVER_MS = 420;
+  const MODAL_CLOSE_MS = 240;
 
   let drag = null;
   let folderHoverTimer = null;
+  let folderCloseTimer = null;
   let activeFolderId = null;
   let suppressClick = false;
   let suppressTimer = null;
@@ -153,6 +201,7 @@ function initLauncherDnD(getState, onStateChange) {
       return suppressClick;
     },
     openFolder,
+    closeFolder,
     decorateGrid,
     decorateDock
   };
@@ -216,13 +265,32 @@ function initLauncherDnD(getState, onStateChange) {
 
   function openFolder(folderId) {
     activeFolderId = folderId;
+    clearTimeout(folderCloseTimer);
+    folderCloseTimer = null;
+
+    const modal = ensureModal();
     renderFolderModal();
-    ensureModal().classList.remove("hidden");
+
+    modal.classList.add("hidden");
+    modal.classList.remove("closing");
+    void modal.offsetWidth;
+    requestAnimationFrame(() => {
+      modal.classList.remove("hidden");
+      modal.classList.add("open");
+    });
   }
 
   function closeFolder() {
     activeFolderId = null;
-    ensureModal().classList.add("hidden");
+    const modal = ensureModal();
+    modal.classList.remove("open");
+    modal.classList.add("closing");
+
+    clearTimeout(folderCloseTimer);
+    folderCloseTimer = setTimeout(() => {
+      modal.classList.remove("closing");
+      modal.classList.add("hidden");
+    }, MODAL_CLOSE_MS);
   }
 
   function renderFolderModal() {
@@ -237,6 +305,7 @@ function initLauncherDnD(getState, onStateChange) {
     (folder.children || []).forEach((app, idx) => {
       const el = document.createElement("div");
       el.className = "folder-item";
+      el.style.animationDelay = `${Math.min(idx * 35, 210)}ms`;
       el.innerHTML = `
         <div class="folder-icon">${app.iconBase64 ? `<img src="data:image/png;base64,${app.iconBase64}" alt="" />` : (app.icon || "📱")}</div>
         <span>${app.label || ""}</span>
@@ -304,11 +373,23 @@ function initLauncherDnD(getState, onStateChange) {
     return idx >= 0 ? idx : 0;
   }
 
+  function buildFolderThumbHtml(item) {
+    if (!item.isFolder) {
+      return item.iconBase64
+        ? `<img src="data:image/png;base64,${item.iconBase64}" alt="" />`
+        : `<span>${item.icon || "📱"}</span>`;
+    }
+    const thumbs = (item.children || []).slice(0, 4).map((c) =>
+      c.iconBase64 ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />` : `<span>${c.icon || "•"}</span>`
+    );
+    return `<div class="folder-mini-grid">${thumbs.join("")}</div>`;
+  }
+
   function resolveDropTarget(x, y) {
     const dockEl = document.getElementById("dock");
     if (dockEl && dockEl.classList.contains("visible")) {
       const rect = dockEl.getBoundingClientRect();
-      if (x >= rect.left && x <= rect.right && y >= rect.top - 12 && y <= rect.bottom + 12) {
+      if (x >= rect.left - 8 && x <= rect.right + 8 && y >= rect.top - 18 && y <= rect.bottom + 14) {
         const dockItem = document.elementFromPoint(x, y)?.closest?.("#dock .dock-item");
         const idx = dockItem ? Number(dockItem.dataset.dndIndex) : getState().dock.length;
         return { zone: "dock", index: Number.isFinite(idx) ? idx : 0, pageIndex: currentPageIndex() };
@@ -329,13 +410,15 @@ function initLauncherDnD(getState, onStateChange) {
     window.__launcherDragging = true;
     const ghost = document.createElement("div");
     ghost.className = "dnd-ghost";
-    ghost.innerHTML = item.iconBase64
-      ? `<img src="data:image/png;base64,${item.iconBase64}" alt="" />`
-      : `<span>${item.icon || "📁"}</span>`;
-    ghost.style.left = `${x}px`;
-    ghost.style.top = `${y}px`;
+    ghost.innerHTML = buildFolderThumbHtml(item);
+    ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(0.92)`;
+    ghost.style.opacity = "0";
     document.body.appendChild(ghost);
-    drag = { item, loc, ghost, x, y, target: null };
+    requestAnimationFrame(() => {
+      ghost.style.opacity = "1";
+      ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.14)`;
+    });
+    drag = { item, loc, ghost, x, y, target: null, hoverKey: null };
   }
 
   function mergeIntoFolder(pageIndex, targetIndex) {
@@ -345,13 +428,15 @@ function initLauncherDnD(getState, onStateChange) {
     const target = page?.apps[targetIndex];
     if (!target) return;
 
-    const folder = {
-      id: `folder_${Date.now()}`,
-      isFolder: true,
-      label: `Папка ${st.folderCounter++}`,
-      color: "rgba(255,255,255,0.14)",
-      children: [target, drag.item]
-    };
+    const folder = target.isFolder
+      ? { ...target, children: [...(target.children || []), drag.item] }
+      : {
+          id: `folder_${Date.now()}`,
+          isFolder: true,
+          label: `Папка ${st.folderCounter++}`,
+          color: "rgba(255,255,255,0.14)",
+          children: [target, drag.item]
+        };
 
     const samePageBeforeTarget =
       drag.loc.zone === "page" &&
@@ -371,8 +456,7 @@ function initLauncherDnD(getState, onStateChange) {
     if (!drag) return;
     drag.x = x;
     drag.y = y;
-    drag.ghost.style.left = `${x}px`;
-    drag.ghost.style.top = `${y}px`;
+    drag.ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.14)`;
 
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
     const target = resolveDropTarget(x, y);
@@ -381,6 +465,7 @@ function initLauncherDnD(getState, onStateChange) {
     if (!target) {
       clearTimeout(folderHoverTimer);
       folderHoverTimer = null;
+      drag.hoverKey = null;
       return;
     }
 
@@ -388,6 +473,7 @@ function initLauncherDnD(getState, onStateChange) {
       document.getElementById("dock")?.classList.add("dnd-drop-target");
       clearTimeout(folderHoverTimer);
       folderHoverTimer = null;
+      drag.hoverKey = null;
       return;
     }
 
@@ -401,11 +487,21 @@ function initLauncherDnD(getState, onStateChange) {
       drag.loc.pageIndex === target.pageIndex &&
       drag.loc.index === target.index;
 
-    if (!drag.item.isFolder && !isSelf && !folderHoverTimer) {
-      folderHoverTimer = setTimeout(() => {
-        const curTarget = getState().pages[target.pageIndex]?.apps[target.index];
-        if (curTarget && !curTarget.isFolder) mergeIntoFolder(target.pageIndex, target.index);
-      }, FOLDER_HOVER_MS);
+    const hoverKey = `${target.pageIndex}:${target.index}`;
+    if (!drag.item.isFolder && !isSelf) {
+      if (drag.hoverKey !== hoverKey) {
+        clearTimeout(folderHoverTimer);
+        folderHoverTimer = null;
+        drag.hoverKey = hoverKey;
+        folderHoverTimer = setTimeout(() => {
+          const curTarget = getState().pages[target.pageIndex]?.apps[target.index];
+          if (curTarget) mergeIntoFolder(target.pageIndex, target.index);
+        }, FOLDER_HOVER_MS);
+      }
+    } else {
+      clearTimeout(folderHoverTimer);
+      folderHoverTimer = null;
+      drag.hoverKey = null;
     }
   }
 
@@ -457,7 +553,13 @@ function initLauncherDnD(getState, onStateChange) {
     folderHoverTimer = null;
     window.__launcherDragging = false;
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
-    drag?.ghost?.remove();
+
+    const ghost = drag?.ghost;
+    if (ghost) {
+      ghost.style.opacity = "0";
+      ghost.style.transform = `${ghost.style.transform} scale(0.85)`;
+      setTimeout(() => ghost.remove(), 180);
+    }
     drag = null;
 
     clearTimeout(suppressTimer);
@@ -529,10 +631,7 @@ function initLauncherDnD(getState, onStateChange) {
       if (app.isFolder) {
         const iconBox = el.querySelector("[class$='-app-icon']");
         if (iconBox) {
-          const thumbs = (app.children || []).slice(0, 4).map((c) =>
-            c.iconBase64 ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />` : `<span>${c.icon || "•"}</span>`
-          );
-          iconBox.innerHTML = `<div class="folder-mini-grid">${thumbs.join("")}</div>`;
+          iconBox.innerHTML = buildFolderThumbHtml(app);
         }
       }
       attachPress(el, app, { zone: "page", pageIndex: pageIdx, index: idx });
@@ -615,7 +714,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const p = JSON.parse(raw);
         if (Array.isArray(p.pages) && p.pages.length) {
           state.pages = p.pages;
-          state.dock = Array.isArray(p.dock) ? p.dock.slice(0, 5) : [];
+          state.dock = Array.isArray(p.dock) ? p.dock.slice(0, DOCK_MAX) : [];
           state.folderCounter = p.folderCounter || 1;
           return true;
         }
@@ -669,7 +768,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
       try {
         const nativeDock = JSON.parse(window.AndroidBridge.getDockApps() || "[]");
-        if (!loadSaved() && Array.isArray(nativeDock)) state.dock = nativeDock.slice(0, 5);
+        if (!loadSaved() && Array.isArray(nativeDock)) {
+          state.dock = pickDefaultDock(nativeDock);
+        }
         renderDock(state.dock);
       } catch (_) {
         renderDock([]);
@@ -690,6 +791,9 @@ document.addEventListener("DOMContentLoaded", () => {
       setTheme(customTheme) {
         if (!customTheme) return;
         launcher.setTheme(customTheme);
+        if (state.dock.length > 0) {
+          renderDock(state.dock);
+        }
       },
       setDock(dockApps) {
         let parsed = dockApps;
@@ -697,7 +801,11 @@ document.addEventListener("DOMContentLoaded", () => {
           try { parsed = JSON.parse(dockApps || "[]"); } catch (_) { return; }
         }
         if (!Array.isArray(parsed)) return;
-        if (!state.dock.length) state.dock = parsed.slice(0, 5);
+        if (loadSaved() && state.dock.length > 0) {
+          renderDock(state.dock);
+          return;
+        }
+        state.dock = pickDefaultDock(parsed);
         renderDock(state.dock);
       }
     };
