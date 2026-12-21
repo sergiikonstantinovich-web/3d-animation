@@ -101,6 +101,7 @@ class BasePreview {
 
   bindEvents() {
     this._bound.start = (x) => {
+      if (window.__launcherDragging) return;
       this.isDragging = true;
       this.startX = x;
       this.lastX = x;
@@ -110,6 +111,10 @@ class BasePreview {
     };
 
     this._bound.move = (x) => {
+      if (window.__launcherDragging) {
+        this.isDragging = false;
+        return;
+      }
       if (!this.isDragging) return;
       const now = performance.now();
       const dt = Math.max(now - this.lastTime, 1);
@@ -131,6 +136,11 @@ class BasePreview {
       if (!this.isDragging) return;
       this.isDragging = false;
 
+      if (window.__launcherDragging) {
+        this.targetIndex = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
+        return;
+      }
+
       const moved = this.progress - this.startProgress;
       const baseIndex = Math.round(this.startProgress);
       const max = this.pages.length - 1;
@@ -145,10 +155,15 @@ class BasePreview {
     };
 
     this.viewport.addEventListener("touchstart", (e) => {
+      if (window.__launcherDragging) return;
       if (e.touches.length > 0) this._bound.start(e.touches[0].clientX);
     }, { passive: true });
 
     this.viewport.addEventListener("touchmove", (e) => {
+      if (window.__launcherDragging) {
+        this.isDragging = false;
+        return;
+      }
       e.preventDefault();
       if (e.touches.length > 0) this._bound.move(e.touches[0].clientX);
     }, { passive: false });
@@ -156,14 +171,17 @@ class BasePreview {
     this.viewport.addEventListener("touchend", () => this._bound.end());
     this.viewport.addEventListener("touchcancel", () => this._bound.end());
 
-    this.viewport.addEventListener("mousedown", (e) => this._bound.start(e.clientX));
+    this.viewport.addEventListener("mousedown", (e) => {
+      if (window.__launcherDragging) return;
+      this._bound.start(e.clientX);
+    });
     window.addEventListener("mousemove", (e) => this._bound.move(e.clientX));
     window.addEventListener("mouseup", () => this._bound.end());
   }
 
   loop() {
     if (!this.running) return;
-    if (!this.isDragging) {
+    if (!this.isDragging && !window.__launcherDragging) {
       this.progress += (this.targetIndex - this.progress) * 0.11;
       if (Math.abs(this.targetIndex - this.progress) < 0.001) {
         this.progress = this.targetIndex;

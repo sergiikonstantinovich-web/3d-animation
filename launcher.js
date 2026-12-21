@@ -183,7 +183,7 @@ class LauncherController {
 
 // ==================== DRAG-AND-DROP И ПАПКИ ====================
 function initLauncherDnD(getState, onStateChange) {
-  const LONG_PRESS_MS = 360;
+  const LONG_PRESS_MS = 340;
   const FOLDER_HOVER_MS = 420;
   const MODAL_CLOSE_MS = 240;
 
@@ -234,6 +234,13 @@ function initLauncherDnD(getState, onStateChange) {
     return null;
   }
 
+  function clearSourceOpacity() {
+    document.querySelectorAll(".dnd-source-dragging").forEach((el) => {
+      el.classList.remove("dnd-source-dragging");
+      el.style.opacity = "";
+    });
+  }
+
   function ensureModal() {
     let modal = document.getElementById("folderModal");
     if (modal) return modal;
@@ -264,6 +271,7 @@ function initLauncherDnD(getState, onStateChange) {
   }
 
   function openFolder(folderId) {
+    if (!folderId) return;
     activeFolderId = folderId;
     clearTimeout(folderCloseTimer);
     folderCloseTimer = null;
@@ -310,7 +318,8 @@ function initLauncherDnD(getState, onStateChange) {
         <div class="folder-icon">${app.iconBase64 ? `<img src="data:image/png;base64,${app.iconBase64}" alt="" />` : (app.icon || "📱")}</div>
         <span>${app.label || ""}</span>
       `;
-      el.addEventListener("click", () => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
         if (suppressClick) return;
         closeFolder();
         if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
@@ -385,6 +394,15 @@ function initLauncherDnD(getState, onStateChange) {
     return `<div class="folder-mini-grid">${thumbs.join("")}</div>`;
   }
 
+  function isOutsideFolderCard(x, y) {
+    const modal = document.getElementById("folderModal");
+    if (!modal || modal.classList.contains("hidden")) return false;
+    const card = modal.querySelector(".folder-card");
+    if (!card) return false;
+    const r = card.getBoundingClientRect();
+    return x < r.left - 12 || x > r.right + 12 || y < r.top - 12 || y > r.bottom + 12;
+  }
+
   function resolveDropTarget(x, y) {
     const dockEl = document.getElementById("dock");
     if (dockEl && dockEl.classList.contains("visible")) {
@@ -406,8 +424,14 @@ function initLauncherDnD(getState, onStateChange) {
     };
   }
 
-  function startDrag(item, loc, x, y) {
+  function startDrag(item, loc, x, y, sourceEl) {
     window.__launcherDragging = true;
+    clearSourceOpacity();
+    if (sourceEl) {
+      sourceEl.classList.add("dnd-source-dragging");
+      sourceEl.style.opacity = "0.42";
+    }
+
     const ghost = document.createElement("div");
     ghost.className = "dnd-ghost";
     ghost.innerHTML = buildFolderThumbHtml(item);
@@ -415,10 +439,10 @@ function initLauncherDnD(getState, onStateChange) {
     ghost.style.opacity = "0";
     document.body.appendChild(ghost);
     requestAnimationFrame(() => {
-      ghost.style.opacity = "1";
-      ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.14)`;
+      ghost.style.opacity = "0.85";
+      ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.12)`;
     });
-    drag = { item, loc, ghost, x, y, target: null, hoverKey: null };
+    drag = { item, loc, ghost, x, y, target: null, hoverKey: null, sourceEl };
   }
 
   function mergeIntoFolder(pageIndex, targetIndex) {
@@ -454,9 +478,14 @@ function initLauncherDnD(getState, onStateChange) {
 
   function moveDrag(x, y) {
     if (!drag) return;
+    window.__launcherDragging = true;
     drag.x = x;
     drag.y = y;
-    drag.ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.14)`;
+    drag.ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.12)`;
+
+    if (drag.loc.zone === "folder" && isOutsideFolderCard(x, y)) {
+      closeFolder();
+    }
 
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
     const target = resolveDropTarget(x, y);
@@ -543,6 +572,15 @@ function initLauncherDnD(getState, onStateChange) {
           onStateChange(true);
         }
       }
+    } else if (drag.loc.zone === "folder") {
+      // Вытащили приложение из папки на текущий рабочий стол
+      const movedItem = removeAt(drag.loc) || drag.item;
+      const curPage = st.pages[currentPageIndex()];
+      if (curPage && movedItem) {
+        curPage.apps.push(movedItem);
+        closeFolder();
+        onStateChange(true);
+      }
     }
 
     cleanupDrag();
@@ -552,6 +590,7 @@ function initLauncherDnD(getState, onStateChange) {
     clearTimeout(folderHoverTimer);
     folderHoverTimer = null;
     window.__launcherDragging = false;
+    clearSourceOpacity();
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
 
     const ghost = drag?.ghost;
@@ -565,12 +604,18 @@ function initLauncherDnD(getState, onStateChange) {
     clearTimeout(suppressTimer);
     suppressTimer = setTimeout(() => {
       suppressClick = false;
-    }, 180);
+    }, 200);
   }
 
   function attachPress(el, item, loc) {
-    if (el.__dndBound) return;
+    if (el.__dndBound) {
+      el.__dndItem = item;
+      el.__dndLoc = loc;
+      return;
+    }
     el.__dndBound = true;
+    el.__dndItem = item;
+    el.__dndLoc = loc;
 
     let timer = null;
     let sx = 0;
@@ -587,7 +632,8 @@ function initLauncherDnD(getState, onStateChange) {
       timer = setTimeout(() => {
         active = true;
         suppressClick = true;
-        startDrag(item, loc, sx, sy);
+        window.__launcherDragging = true;
+        startDrag(el.__dndItem, el.__dndLoc, sx, sy, el);
       }, LONG_PRESS_MS);
     }, { passive: true });
 
@@ -598,13 +644,15 @@ function initLauncherDnD(getState, onStateChange) {
         if (Math.hypot(t.clientX - sx, t.clientY - sy) > 10) clearTimeout(timer);
         return;
       }
+      e.stopPropagation();
       if (e.cancelable) e.preventDefault();
       moveDrag(t.clientX, t.clientY);
     }, { passive: false });
 
-    const finish = () => {
+    const finish = (e) => {
       clearTimeout(timer);
       if (active) {
+        e?.stopPropagation?.();
         active = false;
         endDrag();
       }
@@ -632,6 +680,18 @@ function initLauncherDnD(getState, onStateChange) {
         const iconBox = el.querySelector("[class$='-app-icon']");
         if (iconBox) {
           iconBox.innerHTML = buildFolderThumbHtml(app);
+        }
+        if (!el.__folderClickBound) {
+          el.__folderClickBound = true;
+          el.addEventListener("click", (e) => {
+            if (suppressClick || window.__launcherDragging) return;
+            const curApp = el.__dndItem;
+            if (curApp && curApp.isFolder) {
+              e.stopPropagation();
+              e.stopImmediatePropagation?.();
+              openFolder(curApp.id);
+            }
+          }, true);
         }
       }
       attachPress(el, app, { zone: "page", pageIndex: pageIdx, index: idx });
