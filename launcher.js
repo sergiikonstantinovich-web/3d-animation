@@ -6,7 +6,8 @@ function getAppliedTheme() {
     }
     const json = window.AndroidBridge.getAppliedTheme();
     if (!json) return null;
-    return JSON.parse(json);
+    const parsed = JSON.parse(json);
+    return typeof parsed === "string" ? JSON.parse(parsed) : parsed;
   } catch (e) {
     console.error("getAppliedTheme error:", e);
     return null;
@@ -128,9 +129,9 @@ function renderDock(apps) {
 
     const iconInner = app.isFolder
       ? `<div class="folder-mini-grid">${(app.children || []).slice(0, 4).map((c) =>
-          c.iconBase64
+          c && c.iconBase64
             ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />`
-            : `<span>${c.icon || "•"}</span>`
+            : `<span>${(c && c.icon) || "•"}</span>`
         ).join("")}</div>`
       : (app.iconBase64
           ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
@@ -186,19 +187,25 @@ class LauncherController {
     }
 
     const renderPages = this.pages.map((page) => ({
-      ...page,
-      apps: (page.apps || []).filter(Boolean)
+      ...(page && typeof page === "object" ? page : {}),
+      apps: Array.isArray(page?.apps) ? page.apps.filter(Boolean) : []
     }));
 
-    this.inner = createAnimationController(this.type, {
-      viewport: this.viewport,
-      pageDots: this.pageDots,
-      pages: renderPages,
-      theme: this.theme,
-      onLaunchApp: this.onLaunchApp
-    });
+    if (typeof createAnimationController !== "function") return;
 
-    this.inner.start();
+    try {
+      this.inner = createAnimationController(this.type, {
+        viewport: this.viewport,
+        pageDots: this.pageDots,
+        pages: renderPages,
+        theme: this.theme,
+        onLaunchApp: this.onLaunchApp
+      });
+      this.inner.start();
+    } catch (e) {
+      console.error("Animation rebuild error:", e);
+    }
+
     requestAnimationFrame(() => {
       window.__launcherDnD?.decorateGrid();
       window.__launcherDnD?.decorateDock();
@@ -208,8 +215,8 @@ class LauncherController {
   setPages(pages) {
     if (!Array.isArray(pages) || pages.length === 0) return;
     this.pages = pages.map((page) => ({
-      ...page,
-      apps: Array.isArray(page.apps) ? page.apps.slice() : []
+      ...(page && typeof page === "object" ? page : {}),
+      apps: Array.isArray(page?.apps) ? page.apps.slice() : []
     }));
     this._rebuild();
   }
@@ -284,11 +291,11 @@ function initLauncherDnD(getState, onStateChange) {
 
   function findFolderById(id) {
     const st = getState();
-    for (const p of st.pages) {
-      const f = (p.apps || []).find((a) => a && a.isFolder && a.id === id);
+    for (const p of st.pages || []) {
+      const f = (p?.apps || []).find((a) => a && a.isFolder && a.id === id);
       if (f) return f;
     }
-    for (const a of st.dock) {
+    for (const a of st.dock || []) {
       if (a && a.isFolder && a.id === id) return a;
     }
     return null;
@@ -297,7 +304,7 @@ function initLauncherDnD(getState, onStateChange) {
   function countFolders(st) {
     let total = 0;
     for (const p of st.pages || []) {
-      for (const a of p.apps || []) {
+      for (const a of p?.apps || []) {
         if (a && a.isFolder) total++;
       }
     }
@@ -330,12 +337,13 @@ function initLauncherDnD(getState, onStateChange) {
     const st = getState();
     let changed = false;
 
-    st.pages.forEach((p) => {
-      if (!Array.isArray(p.apps)) return;
+    (st.pages || []).forEach((p) => {
+      if (!p || !Array.isArray(p.apps)) return;
       if (normalizeFolderList(p.apps)) changed = true;
       if (deduplicateList(p.apps)) changed = true;
     });
 
+    st.dock = Array.isArray(st.dock) ? st.dock : [];
     if (normalizeFolderList(st.dock)) changed = true;
     if (deduplicateList(st.dock)) changed = true;
     st.dock = st.dock.filter(Boolean).slice(0, DOCK_MAX);
@@ -456,6 +464,7 @@ function initLauncherDnD(getState, onStateChange) {
     grid.innerHTML = "";
 
     folder.children.forEach((app, idx) => {
+      if (!app) return;
       const el = document.createElement("div");
       el.className = "folder-item";
       el.style.animationDelay = `${Math.min(idx * 35, 210)}ms`;
@@ -496,8 +505,8 @@ function initLauncherDnD(getState, onStateChange) {
     `;
     const list = picker.querySelector(".folder-picker-list");
 
-    st.pages.forEach((p, pi) => {
-      (p.apps || []).forEach((a, ai) => {
+    (st.pages || []).forEach((p, pi) => {
+      (p?.apps || []).forEach((a, ai) => {
         if (!a || a.isFolder) return;
         const row = document.createElement("button");
         row.type = "button";
@@ -536,7 +545,7 @@ function initLauncherDnD(getState, onStateChange) {
         : `<span>${item.icon || "📱"}</span>`;
     }
     const thumbs = (item.children || []).slice(0, 4).map((c) =>
-      c.iconBase64 ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />` : `<span>${c.icon || "•"}</span>`
+      c && c.iconBase64 ? `<img src="data:image/png;base64,${c.iconBase64}" alt="" />` : `<span>${(c && c.icon) || "•"}</span>`
     );
     return `<div class="folder-mini-grid">${thumbs.join("")}</div>`;
   }
@@ -602,7 +611,8 @@ function initLauncherDnD(getState, onStateChange) {
 
     const pageIdx = currentPageIndex();
     const cell = getGridSlotCell(x, y);
-    const tile = document.elementFromPoint(x, y)?.closest?.("[data-dnd-zone='page']");
+    const hitEl = document.elementFromPoint(x, y);
+    const tile = hitEl?.closest?.("[data-dnd-zone='page']");
     if (tile) {
       const idx = Number(tile.dataset.dndIndex);
       return {
@@ -615,7 +625,7 @@ function initLauncherDnD(getState, onStateChange) {
     }
 
     const viewport = document.getElementById("viewport");
-    if (viewport && viewport.contains(document.elementFromPoint(x, y))) {
+    if (viewport && hitEl && viewport.contains(hitEl)) {
       return {
         zone: "page",
         index: cell.index,
@@ -1066,12 +1076,18 @@ document.addEventListener("DOMContentLoaded", () => {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return false;
         const p = JSON.parse(raw);
+        if (!p || typeof p !== "object") return false;
         if (Array.isArray(p.pages) && p.pages.length) {
-          state.pages = p.pages;
-          state.dock = Array.isArray(p.dock) ? p.dock.slice(0, DOCK_MAX) : [];
+          state.pages = p.pages.map((pg) => ({
+            ...(pg && typeof pg === "object" ? pg : {}),
+            apps: Array.isArray(pg?.apps) ? pg.apps.filter((a) => a && typeof a === "object") : []
+          }));
+          state.dock = Array.isArray(p.dock)
+            ? p.dock.slice(0, DOCK_MAX).filter((a) => a && typeof a === "object")
+            : [];
           deduplicateList(state.dock);
           state.dock = state.dock.filter(Boolean);
-          state.folderCounter = p.folderCounter || 1;
+          state.folderCounter = Number(p.folderCounter) || 1;
           return true;
         }
       } catch (_) {}
@@ -1115,15 +1131,17 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     dnd.observePages();
 
-    if (!window.AndroidBridge && typeof DEFAULT_PAGES !== "undefined") {
+    let hadSaved = loadSaved();
+    let lastAppliedThemeId = theme && theme.id ? String(theme.id) : null;
+
+    if (hadSaved && state.pages.length > 0) {
+      launcher.setPages(state.pages);
+    } else if (!window.AndroidBridge && typeof DEFAULT_PAGES !== "undefined") {
       state.pages = DEFAULT_PAGES;
       launcher.setPages(state.pages);
     }
 
     setupLongPressForThemes(viewport);
-
-    let hadSaved = loadSaved();
-    let lastAppliedThemeId = theme && theme.id ? String(theme.id) : null;
 
     if (window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
       try {
@@ -1203,7 +1221,12 @@ document.addEventListener("DOMContentLoaded", () => {
         renderDock(state.dock);
       }
     };
+
+    if ((!state.pages || state.pages.length === 0) && typeof DEFAULT_PAGES !== "undefined") {
+      state.pages = DEFAULT_PAGES;
+      launcher.setPages(state.pages);
+    }
   } catch (e) {
-    console.error("Launcher init error:", e);
+    console.error("Launcher init error:", e && e.message, e && e.stack);
   }
 });
