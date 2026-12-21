@@ -1,5 +1,6 @@
 package com.example.flip3dlauncher
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
@@ -15,9 +16,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.widget.Toast
 import android.webkit.JavascriptInterface
+import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -39,7 +41,7 @@ class LauncherBridge(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // 🔥 Категория приложения: 0 — системные, 1 — Google, 2 — игры, 3 — остальные
+    // Категория приложения: 0 — системные, 1 — Google, 2 — игры, 3 — остальные
     private fun categorize(pkg: String, label: String): Int {
         val lower = pkg.lowercase()
         val labelLower = label.lowercase()
@@ -63,17 +65,28 @@ class LauncherBridge(
         }
     }
 
+    private fun queryLauncherActivities(pm: PackageManager, intent: Intent) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, 0)
+        }
+
     fun getInstalledApps(limit: Int = 144): List<LauncherAppItem> {
         val pm = appContext.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
-        val resolveList = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        val resolveList = queryLauncherActivities(pm, mainIntent)
+        val seenPackages = HashSet<String>()
+
         return resolveList
             .mapNotNull { ri ->
                 val pkgName = ri.activityInfo?.packageName ?: return@mapNotNull null
                 if (pkgName == appContext.packageName) return@mapNotNull null
+                if (!seenPackages.add(pkgName)) return@mapNotNull null
 
                 val label = ri.loadLabel(pm)?.toString().orEmpty().ifBlank { pkgName }
                 val drawable = ri.loadIcon(pm)
@@ -81,7 +94,6 @@ class LauncherBridge(
 
                 LauncherAppItem(label = label, packageName = pkgName, iconBase64 = base64)
             }
-            // 🔥 Сортировка: категория → алфавит
             .sortedWith(compareBy({ categorize(it.packageName, it.label) }, { it.label.lowercase() }))
             .take(limit)
     }
@@ -121,12 +133,11 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    // 🔥 Dock — до 5 приложений (звонки, SMS, камера, браузер, контакты)
+    // Dock — до 5 приложений (звонки, SMS, камера, браузер, контакты)
     fun buildDockJson(): String {
         val pm = appContext.packageManager
 
         val dockPackages = listOf(
-            // Звонки
             "com.android.dialer",
             "com.google.android.dialer",
             "com.samsung.android.dialer",
@@ -136,7 +147,6 @@ class LauncherBridge(
             "com.oplus.dialer",
             "com.huawei.contacts",
             "com.hihonor.contacts",
-            // SMS
             "com.android.mms",
             "com.google.android.apps.messaging",
             "com.samsung.android.messaging",
@@ -145,7 +155,6 @@ class LauncherBridge(
             "com.coloros.mms",
             "com.oplus.mms",
             "com.huawei.message",
-            // Камера
             "com.android.camera",
             "com.android.camera2",
             "com.google.android.GoogleCamera",
@@ -155,7 +164,6 @@ class LauncherBridge(
             "com.oplus.camera",
             "com.coloros.camera",
             "com.huawei.camera",
-            // Браузер
             "com.android.chrome",
             "org.chromium.chrome",
             "com.android.browser",
@@ -163,7 +171,6 @@ class LauncherBridge(
             "com.oneplus.browser",
             "com.oplus.browser",
             "com.huawei.browser",
-            // Контакты
             "com.android.contacts",
             "com.google.android.contacts",
             "com.samsung.android.app.contacts",
@@ -176,14 +183,10 @@ class LauncherBridge(
 
         for (pkg in dockPackages) {
             if (dock.length() >= 5) break
-            if (addedPackages.contains(pkg)) continue
+            if (!addedPackages.add(pkg)) continue
 
-            val resolveInfo = pm.resolveActivity(
-                Intent(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setPackage(pkg),
-                PackageManager.MATCH_DEFAULT_ONLY
-            ) ?: continue
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
 
             val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
             val drawable = resolveInfo.loadIcon(pm)
@@ -195,7 +198,6 @@ class LauncherBridge(
                 put("iconBase64", base64)
                 put("color", "#1f2937")
             })
-            addedPackages.add(pkg)
         }
 
         return dock.toString()
@@ -251,7 +253,7 @@ class LauncherBridge(
 
                 val wallpaperPath = theme.optString("wallpaper", "")
                 if (wallpaperPath.isNotBlank()) {
-                    applyWallpaperFromAssets(wallpaperPath)
+                    applyWallpaperFromAssetsAsync(wallpaperPath)
                 }
 
                 Toast.makeText(
@@ -267,21 +269,47 @@ class LauncherBridge(
         }
     }
 
-    private fun applyWallpaperFromAssets(relativePath: String) {
-        try {
-            val input = appContext.assets.open(relativePath)
-            val bitmap = BitmapFactory.decodeStream(input)
-            input.close()
+    private fun applyWallpaperFromAssetsAsync(relativePath: String) {
+        Thread {
+            try {
+                val hasPermission = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.SET_WALLPAPER
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasPermission) {
+                    showToast("Нет разрешения SET_WALLPAPER")
+                    return@Thread
+                }
 
-            val wm = WallpaperManager.getInstance(appContext)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM)
-                wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_LOCK)
-            } else {
-                wm.setBitmap(bitmap)
+                val wm = WallpaperManager.getInstance(appContext)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !wm.isWallpaperSupported) {
+                    showToast("Смена обоев не поддерживается")
+                    return@Thread
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !wm.isSetWallpaperAllowed) {
+                    showToast("Смена обоев запрещена системой")
+                    return@Thread
+                }
+
+                val bitmap = appContext.assets.open(relativePath).use { input ->
+                    BitmapFactory.decodeStream(input)
+                } ?: return@Thread
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM)
+                    wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_LOCK)
+                } else {
+                    wm.setBitmap(bitmap)
+                }
+            } catch (e: Exception) {
+                showToast("Не удалось установить обои: ${e.message}")
             }
-        } catch (e: Exception) {
-            Toast.makeText(appContext, "Не удалось установить обои: ${e.message}", Toast.LENGTH_SHORT).show()
+        }.start()
+    }
+
+    private fun showToast(message: String) {
+        mainHandler.post {
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -43,7 +43,7 @@ function renderDock(apps) {
     item.className = "dock-item";
 
     const iconInner = app.iconBase64
-      ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label}" />`
+      ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
       : (app.icon || "📱");
 
     item.innerHTML = `
@@ -77,14 +77,11 @@ class LauncherController {
 
     this.pages = [];
     this.inner = null;
-    this.type = "cube";
+    this.type = (theme && theme.previewType) || "cube";
   }
 
-  setPages(pages) {
-    if (!Array.isArray(pages) || pages.length === 0) return;
-
-    // 🔥 Без slice(0, 4) — теперь 6 страниц
-    this.pages = pages;
+  _rebuild() {
+    if (!this.viewport || !Array.isArray(this.pages) || this.pages.length === 0) return;
 
     if (this.inner) {
       this.inner.stop();
@@ -102,13 +99,18 @@ class LauncherController {
     this.inner.start();
   }
 
+  setPages(pages) {
+    if (!Array.isArray(pages) || pages.length === 0) return;
+    // Без slice(0, 4) — сохраняем все страницы (6 экранов по 24 иконки)
+    this.pages = pages;
+    this._rebuild();
+  }
+
   setTheme(theme) {
     this.theme = theme || {};
     this.type = (theme && theme.previewType) || "cube";
-
-    if (this.pages.length > 0) {
-      this.setPages(this.pages);
-    }
+    applyStoredTheme(this.theme);
+    this._rebuild();
   }
 
   start() {
@@ -122,8 +124,9 @@ class LauncherController {
 
 // ==================== ДОЛГИЙ ТАП ПО ФОНУ (возврат в темы) ====================
 function setupLongPressForThemes(viewport) {
+  if (!viewport) return;
+
   let timer = null;
-  let triggered = false;
   let startX = 0;
   let startY = 0;
   const LONG_PRESS_MS = 700;
@@ -144,93 +147,68 @@ function setupLongPressForThemes(viewport) {
     );
   };
 
-  viewport.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 0) return;
-    if (isOnIcon(e.target)) return;
+  const openThemesSafe = () => {
+    if (window.AndroidBridge && typeof window.AndroidBridge.openThemes === "function") {
+      window.AndroidBridge.openThemes();
+    } else {
+      console.log("Долгий тап — открыть темы (браузер)");
+    }
+  };
 
-    triggered = false;
+  viewport.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 0 || isOnIcon(e.target)) return;
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
-
-    timer = setTimeout(() => {
-      triggered = true;
-      if (window.AndroidBridge && typeof window.AndroidBridge.openThemes === "function") {
-        window.AndroidBridge.openThemes();
-      } else {
-        console.log("Долгий тап — открыть темы (браузер)");
-      }
-    }, LONG_PRESS_MS);
+    clearTimeout(timer);
+    timer = setTimeout(openThemesSafe, LONG_PRESS_MS);
   }, { passive: true });
 
   viewport.addEventListener("touchmove", (e) => {
     if (e.touches.length === 0) return;
-    const dx = Math.abs(e.touches[0].clientX - startX);
-    const dy = Math.abs(e.touches[0].clientY - startY);
-    if (dx > MOVE_THRESHOLD || dy > MOVE_THRESHOLD) {
+    if (Math.abs(e.touches[0].clientX - startX) > MOVE_THRESHOLD ||
+        Math.abs(e.touches[0].clientY - startY) > MOVE_THRESHOLD) {
       clearTimeout(timer);
     }
   }, { passive: true });
 
-  viewport.addEventListener("touchend", () => {
-    clearTimeout(timer);
-  }, { passive: true });
+  viewport.addEventListener("touchend", () => clearTimeout(timer), { passive: true });
+  viewport.addEventListener("touchcancel", () => clearTimeout(timer), { passive: true });
 
-  viewport.addEventListener("touchcancel", () => {
-    clearTimeout(timer);
-  }, { passive: true });
-
-  // Для мыши (десктоп / отладка)
   viewport.addEventListener("mousedown", (e) => {
     if (isOnIcon(e.target)) return;
-    triggered = false;
     startX = e.clientX;
     startY = e.clientY;
-
-    timer = setTimeout(() => {
-      triggered = true;
-      if (window.AndroidBridge && typeof window.AndroidBridge.openThemes === "function") {
-        window.AndroidBridge.openThemes();
-      } else {
-        console.log("Долгий тап (мышь) — открыть темы");
-      }
-    }, LONG_PRESS_MS);
+    clearTimeout(timer);
+    timer = setTimeout(openThemesSafe, LONG_PRESS_MS);
   });
 
   viewport.addEventListener("mousemove", (e) => {
-    const dx = Math.abs(e.clientX - startX);
-    const dy = Math.abs(e.clientY - startY);
-    if (dx > MOVE_THRESHOLD || dy > MOVE_THRESHOLD) {
+    if (Math.abs(e.clientX - startX) > MOVE_THRESHOLD ||
+        Math.abs(e.clientY - startY) > MOVE_THRESHOLD) {
       clearTimeout(timer);
     }
   });
 
-  viewport.addEventListener("mouseup", () => {
-    clearTimeout(timer);
-  });
+  viewport.addEventListener("mouseup", () => clearTimeout(timer));
 }
 
 // ==================== ЗАПУСК ====================
 document.addEventListener("DOMContentLoaded", () => {
-  console.log("DOMContentLoaded, initializing launcher...");
-
   try {
     const theme = getAppliedTheme();
     applyStoredTheme(theme);
 
-    const type = (theme && theme.previewType) || "cube";
-
     const viewport = document.getElementById("viewport");
     const pageDots = document.getElementById("pageDots");
 
-    // 🔥 Класс real-launcher — сетка 6×4 только на рабочем столе
     if (viewport) {
       viewport.classList.add("real-launcher");
     }
 
     const launcher = new LauncherController({
-      viewport: viewport,
-      pageDots: pageDots,
-      theme: theme,
+      viewport,
+      pageDots,
+      theme,
       onLaunchApp: ({ packageName, label }) => {
         if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
           window.AndroidBridge.launchApp(packageName || "", label || "");
@@ -240,14 +218,23 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
 
-    launcher.type = type;
-    launcher.setPages(DEFAULT_PAGES);
+    // Стартуем с DEFAULT_PAGES только если мост ещё не готов; иначе ждём setPages из MainActivity
+    if (!window.AndroidBridge && typeof DEFAULT_PAGES !== "undefined") {
+      launcher.setPages(DEFAULT_PAGES);
+    }
 
-    // Долгий тап по фону → темы
     setupLongPressForThemes(viewport);
 
-    // Пустой dock при старте
-    renderDock([]);
+    // Если мост уже доступен, сразу подтягиваем dock
+    if (window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
+      try {
+        renderDock(JSON.parse(window.AndroidBridge.getDockApps() || "[]"));
+      } catch (e) {
+        renderDock([]);
+      }
+    } else {
+      renderDock([]);
+    }
 
     window.LauncherAPI = {
       setPages(customPages) {
@@ -257,7 +244,6 @@ document.addEventListener("DOMContentLoaded", () => {
       setTheme(customTheme) {
         if (!customTheme) return;
         launcher.setTheme(customTheme);
-        applyStoredTheme(customTheme);
       },
       setDock(dockApps) {
         if (typeof dockApps === "string") {
@@ -272,8 +258,6 @@ document.addEventListener("DOMContentLoaded", () => {
         renderDock(dockApps);
       }
     };
-
-    console.log("Launcher initialized successfully, type:", type);
   } catch (e) {
     console.error("Launcher init error:", e);
   }

@@ -893,7 +893,7 @@ body.fs-open .apply-bottom-btn {
 .real-launcher .flip-screen,
 .real-launcher .zoom-screen,
 .real-launcher .fan-screen {
-  padding: calc(26px + env(safe-area-inset-top)) 14px calc(86px + env(safe-area-inset-bottom));
+  padding: calc(22px + env(safe-area-inset-top)) 14px calc(152px + env(safe-area-inset-bottom));
   justify-content: center;
 }
 
@@ -909,7 +909,7 @@ body.fs-open .apply-bottom-btn {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: repeat(6, minmax(0, 1fr));
   column-gap: 10px;
-  row-gap: 10px;
+  row-gap: 6px;
   width: 100%;
   height: 100%;
   max-width: 440px;
@@ -934,7 +934,7 @@ body.fs-open .apply-bottom-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .real-launcher .fs-app-icon,
@@ -945,10 +945,10 @@ body.fs-open .apply-bottom-btn {
 .real-launcher .flip-app-icon,
 .real-launcher .zoom-app-icon,
 .real-launcher .fan-app-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
-  font-size: 22px;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  font-size: 20px;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
 
@@ -963,7 +963,7 @@ body.fs-open .apply-bottom-btn {
   font-size: 11px;
   line-height: 1.15;
   max-width: 100%;
-  min-height: 25px;
+  min-height: 20px;
   text-align: center;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   white-space: normal;
