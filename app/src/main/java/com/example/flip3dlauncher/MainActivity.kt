@@ -135,15 +135,8 @@ class MainActivity : AppCompatActivity() {
                 """
                 (function() {
                     try {
-                        var raw = $quoted;
-                        var theme = typeof raw === "string" ? JSON.parse(raw) : raw;
-                        if (theme && theme.colors) {
-                            var r = document.documentElement;
-                            if (theme.colors.bg) r.style.setProperty("--bg", theme.colors.bg);
-                            if (theme.colors.accent) r.style.setProperty("--accent", theme.colors.accent);
-                            if (theme.colors.text) r.style.setProperty("--text", theme.colors.text);
-                            if (theme.colors.card) r.style.setProperty("--card", theme.colors.card);
-                        }
+                        var theme = JSON.parse($quoted);
+                        if (typeof theme === "string") theme = JSON.parse(theme);
                         if (window.LauncherAPI && window.LauncherAPI.setTheme) {
                             window.LauncherAPI.setTheme(theme);
                         }
@@ -157,10 +150,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadRealApps(view: WebView?, resetDock: Boolean) {
+    private fun loadRealApps(view: WebView?, resetDock: Boolean = false) {
         Thread {
-            val pagesJson = bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
-            val dockJson = bridge.buildDockJson()
+            val pagesJson = try {
+                bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
+            } catch (_: Exception) {
+                "[]"
+            }
+            val dockJson = try {
+                bridge.buildDockJson()
+            } catch (_: Exception) {
+                "[]"
+            }
+
             val quotedPages = JSONObject.quote(pagesJson)
             val quotedDock = JSONObject.quote(dockJson)
             val resetFlag = if (resetDock) "true" else "false"
@@ -170,21 +172,29 @@ class MainActivity : AppCompatActivity() {
                     """
                     (function() {
                         function applyData() {
-                            var ready = false;
-                            var pages = JSON.parse($quotedPages);
-                            var dock = JSON.parse($quotedDock);
-                            if (window.LauncherAPI && window.LauncherAPI.setPages) {
-                                window.LauncherAPI.setPages(pages);
-                                ready = true;
+                            if (!window.LauncherAPI) return false;
+                            try {
+                                var pages = JSON.parse($quotedPages);
+                                if (typeof pages === "string") pages = JSON.parse(pages);
+                                if (Array.isArray(pages) && pages.length && window.LauncherAPI.setPages) {
+                                    window.LauncherAPI.setPages(pages);
+                                }
+                            } catch (e) {
+                                console.error("setPages error:", e);
                             }
-                            if (window.LauncherAPI && window.LauncherAPI.setDock) {
-                                window.LauncherAPI.setDock(dock, $resetFlag);
-                                ready = true;
+                            try {
+                                var dock = JSON.parse($quotedDock);
+                                if (typeof dock === "string") dock = JSON.parse(dock);
+                                if (Array.isArray(dock) && window.LauncherAPI.setDock) {
+                                    window.LauncherAPI.setDock(dock, $resetFlag);
+                                }
+                            } catch (e) {
+                                console.error("setDock error:", e);
                             }
-                            return ready;
+                            return true;
                         }
                         if (!applyData()) {
-                            setTimeout(applyData, 150);
+                            setTimeout(applyData, 250);
                         }
                     })();
                     """.trimIndent(),
