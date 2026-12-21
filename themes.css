@@ -265,7 +265,7 @@ body.fs-open .themes-grid {
 .zoom-page-dots,
 .fan-page-dots {
   position: absolute;
-  bottom: calc(26px + env(safe-area-inset-bottom));
+  bottom: calc(20px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -333,7 +333,8 @@ body.fs-open .themes-grid {
 .fs-art-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 50%, rgba(9, 11, 16, 0.15) 0%, rgba(9, 11, 16, 0.65) 100%);
+  /* Облегчённая виньетка, чтобы иконки на гранях куба оставались чёткими */
+  background: radial-gradient(circle at 50% 45%, rgba(9, 11, 16, 0.02) 0%, rgba(9, 11, 16, 0.28) 100%);
   pointer-events: none;
   z-index: 1;
 }
@@ -416,6 +417,7 @@ body.fs-open .themes-grid {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  opacity: 0.35;
 }
 
 /* ===== DEPTH ===== */
@@ -893,7 +895,7 @@ body.fs-open .apply-bottom-btn {
 .real-launcher .flip-screen,
 .real-launcher .zoom-screen,
 .real-launcher .fan-screen {
-  padding: calc(22px + env(safe-area-inset-top)) 14px calc(152px + env(safe-area-inset-bottom));
+  padding: calc(22px + env(safe-area-inset-top)) 14px calc(var(--dock-reserve, 148px) + env(safe-area-inset-bottom));
   justify-content: center;
 }
 
