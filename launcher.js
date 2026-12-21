@@ -32,6 +32,31 @@ const GRID_COLS = 4;
 const GRID_ROWS = 6;
 const GRID_SLOTS = GRID_COLS * GRID_ROWS; // 24
 
+function getItemKey(item) {
+  if (!item || item.__placeholder) return "";
+  if (item.isFolder) return `folder:${item.id}`;
+  return `app:${item.packageName || ""}::${item.label || ""}`;
+}
+
+function deduplicateList(list) {
+  if (!Array.isArray(list)) return false;
+  const seen = new Set();
+  let changed = false;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || item.__placeholder) continue;
+    const key = getItemKey(item);
+    if (!key) continue;
+    if (seen.has(key)) {
+      list[i] = null;
+      changed = true;
+    } else {
+      seen.add(key);
+    }
+  }
+  return changed;
+}
+
 function pickDefaultDock(apps) {
   if (!Array.isArray(apps) || apps.length === 0) return [];
 
@@ -49,7 +74,9 @@ function pickDefaultDock(apps) {
 
   for (const match of matchers) {
     const found = apps.find((a, idx) => {
-      if (used.has(idx)) return false;
+      if (!a || used.has(idx)) return false;
+      const key = getItemKey(a);
+      if (picked.some((p) => getItemKey(p) === key)) return false;
       const pkg = String(a?.packageName || "");
       const lbl = String(a?.label || "");
       return match(pkg, lbl);
@@ -62,7 +89,7 @@ function pickDefaultDock(apps) {
   }
 
   if (picked.length > 0) return picked.slice(0, 3);
-  return apps.slice(0, 3);
+  return apps.filter(Boolean).slice(0, 3);
 }
 
 function renderDock(apps) {
@@ -71,19 +98,29 @@ function renderDock(apps) {
 
   dock.innerHTML = "";
 
-  if (!Array.isArray(apps) || apps.length === 0) {
+  const seen = new Set();
+  const cleanList = [];
+  for (const app of Array.isArray(apps) ? apps : []) {
+    if (!app || app.__placeholder) continue;
+    const key = getItemKey(app);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    cleanList.push(app);
+    if (cleanList.length >= DOCK_MAX) break;
+  }
+
+  if (cleanList.length === 0) {
     dock.classList.remove("visible");
     return;
   }
 
-  const list = apps.slice(0, DOCK_MAX);
   dock.style.display = "flex";
   dock.style.flexDirection = "row";
   dock.style.alignItems = "center";
   dock.style.justifyContent = "center";
+  dock.style.transform = "none";
 
-  list.forEach((app, idx) => {
-    if (!app) return;
+  cleanList.forEach((app, idx) => {
     const item = document.createElement("div");
     item.className = "dock-item";
     item.dataset.dndZone = "dock";
@@ -196,7 +233,8 @@ class LauncherController {
 // ==================== DRAG-AND-DROP И ПАПКИ ====================
 function initLauncherDnD(getState, onStateChange) {
   const LONG_PRESS_MS = 340;
-  const FOLDER_HOVER_MS = 450;
+  const FOLDER_HOVER_MS = 1100;
+  const FOLDER_HOVER_MOVE_PX = 14;
   const MODAL_CLOSE_MS = 240;
 
   let drag = null;
@@ -206,6 +244,7 @@ function initLauncherDnD(getState, onStateChange) {
   let suppressClick = false;
   let suppressTimer = null;
   let slotPreviewEl = null;
+  let dotsObserver = null;
 
   window.__launcherDragging = false;
 
@@ -216,7 +255,8 @@ function initLauncherDnD(getState, onStateChange) {
     openFolder,
     closeFolder,
     decorateGrid,
-    decorateDock
+    decorateDock,
+    observePages
   };
   window.__launcherDnD = api;
 
@@ -224,6 +264,7 @@ function initLauncherDnD(getState, onStateChange) {
     if (slotPreviewEl) return slotPreviewEl;
     slotPreviewEl = document.createElement("div");
     slotPreviewEl.className = "dnd-slot-preview";
+    slotPreviewEl.style.pointerEvents = "none";
     document.body.appendChild(slotPreviewEl);
     return slotPreviewEl;
   }
@@ -241,12 +282,6 @@ function initLauncherDnD(getState, onStateChange) {
     el.classList.add("visible");
   }
 
-  function itemKey(item) {
-    if (!item) return "";
-    if (item.isFolder) return `folder:${item.id}`;
-    return `app:${item.packageName || ""}::${item.label || ""}`;
-  }
-
   function findFolderById(id) {
     const st = getState();
     for (const p of st.pages) {
@@ -257,6 +292,19 @@ function initLauncherDnD(getState, onStateChange) {
       if (a && a.isFolder && a.id === id) return a;
     }
     return null;
+  }
+
+  function countFolders(st) {
+    let total = 0;
+    for (const p of st.pages || []) {
+      for (const a of p.apps || []) {
+        if (a && a.isFolder) total++;
+      }
+    }
+    for (const a of st.dock || []) {
+      if (a && a.isFolder) total++;
+    }
+    return total;
   }
 
   function normalizeFolderList(list) {
@@ -278,24 +326,6 @@ function initLauncherDnD(getState, onStateChange) {
     return changed;
   }
 
-  function deduplicatePageApps(apps) {
-    const seen = new Set();
-    let changed = false;
-    for (let i = 0; i < apps.length; i++) {
-      const item = apps[i];
-      if (!item) continue;
-      const key = itemKey(item);
-      if (!key) continue;
-      if (seen.has(key)) {
-        apps[i] = null;
-        changed = true;
-      } else {
-        seen.add(key);
-      }
-    }
-    return changed;
-  }
-
   function cleanupEmptyFolders() {
     const st = getState();
     let changed = false;
@@ -303,10 +333,17 @@ function initLauncherDnD(getState, onStateChange) {
     st.pages.forEach((p) => {
       if (!Array.isArray(p.apps)) return;
       if (normalizeFolderList(p.apps)) changed = true;
-      if (deduplicatePageApps(p.apps)) changed = true;
+      if (deduplicateList(p.apps)) changed = true;
     });
 
     if (normalizeFolderList(st.dock)) changed = true;
+    if (deduplicateList(st.dock)) changed = true;
+    st.dock = st.dock.filter(Boolean).slice(0, DOCK_MAX);
+
+    if (countFolders(st) === 0 && st.folderCounter !== 1) {
+      st.folderCounter = 1;
+      changed = true;
+    }
 
     const activeFolder = activeFolderId ? findFolderById(activeFolderId) : null;
     if (activeFolderId && (!activeFolder || !activeFolder.isFolder)) {
@@ -326,7 +363,7 @@ function initLauncherDnD(getState, onStateChange) {
       const apps = st.pages[loc.pageIndex]?.apps;
       if (apps) {
         removed = apps[loc.index] || null;
-        apps.splice(loc.index, 1);
+        apps[loc.index] = null;
       }
     } else if (loc.zone === "folder") {
       const folder = findFolderById(loc.folderId);
@@ -468,7 +505,7 @@ function initLauncherDnD(getState, onStateChange) {
         row.textContent = a.label || a.packageName;
         row.onclick = () => {
           folder.children = folder.children || [];
-          const exists = folder.children.some((c) => itemKey(c) === itemKey(a));
+          const exists = folder.children.some((c) => getItemKey(c) === getItemKey(a));
           if (!exists) folder.children.push(a);
           removeAt({ zone: "page", pageIndex: pi, index: ai });
           cleanupEmptyFolders();
@@ -543,13 +580,22 @@ function initLauncherDnD(getState, onStateChange) {
     if (dockEl && dockEl.classList.contains("visible")) {
       const rect = dockEl.getBoundingClientRect();
       if (x >= rect.left - 8 && x <= rect.right + 8 && y >= rect.top - 18 && y <= rect.bottom + 14) {
-        const dockItem = document.elementFromPoint(x, y)?.closest?.("#dock .dock-item");
-        const idx = dockItem ? Number(dockItem.dataset.dndIndex) : getState().dock.length;
+        const dockItems = Array.from(dockEl.querySelectorAll(".dock-item"));
+        let idx = dockItems.length;
+        let previewRect = rect;
+        for (let i = 0; i < dockItems.length; i++) {
+          const r = dockItems[i].getBoundingClientRect();
+          if (x >= r.left - 6 && x <= r.right + 6) {
+            idx = i;
+            previewRect = r;
+            break;
+          }
+        }
         return {
           zone: "dock",
-          index: Number.isFinite(idx) ? idx : 0,
+          index: Math.min(idx, DOCK_MAX - 1),
           pageIndex: currentPageIndex(),
-          previewRect: dockItem ? dockItem.getBoundingClientRect() : rect
+          previewRect
         };
       }
     }
@@ -600,7 +646,19 @@ function initLauncherDnD(getState, onStateChange) {
       ghost.style.opacity = "0.85";
       ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.12)`;
     });
-    drag = { item, loc, ghost, x, y, target: null, hoverKey: null, sourceEl, extractedFromFolder: false };
+    drag = {
+      item,
+      loc,
+      ghost,
+      x,
+      y,
+      target: null,
+      hoverKey: null,
+      hoverAnchorX: x,
+      hoverAnchorY: y,
+      sourceEl,
+      extractedFromFolder: false
+    };
   }
 
   function mergeIntoFolder(pageIndex, targetIndex) {
@@ -612,7 +670,7 @@ function initLauncherDnD(getState, onStateChange) {
 
     const existingChildren = target.isFolder ? (target.children || []) : [target];
     const mergedChildren = [...existingChildren];
-    if (!mergedChildren.some((c) => itemKey(c) === itemKey(drag.item))) {
+    if (!mergedChildren.some((c) => getItemKey(c) === getItemKey(drag.item))) {
       mergedChildren.push(drag.item);
     }
 
@@ -635,6 +693,12 @@ function initLauncherDnD(getState, onStateChange) {
     openFolder(folder.id);
   }
 
+  function resetFolderHover() {
+    clearTimeout(folderHoverTimer);
+    folderHoverTimer = null;
+    if (drag) drag.hoverKey = null;
+  }
+
   function moveDrag(x, y) {
     if (!drag) return;
     window.__launcherDragging = true;
@@ -644,7 +708,6 @@ function initLauncherDnD(getState, onStateChange) {
 
     if (drag.loc.zone === "folder" && isOutsideFolderCard(x, y)) {
       drag.extractedFromFolder = true;
-      // Скрываем модалку без блокировки тача
       const modal = document.getElementById("folderModal");
       if (modal) {
         modal.classList.remove("open");
@@ -659,18 +722,13 @@ function initLauncherDnD(getState, onStateChange) {
 
     if (!target) {
       updateSlotPreview(null, false);
-      clearTimeout(folderHoverTimer);
-      folderHoverTimer = null;
-      drag.hoverKey = null;
+      resetFolderHover();
       return;
     }
 
     if (target.zone === "dock") {
       updateSlotPreview(target.previewRect, true);
-      document.getElementById("dock")?.classList.add("dnd-drop-target");
-      clearTimeout(folderHoverTimer);
-      folderHoverTimer = null;
-      drag.hoverKey = null;
+      resetFolderHover();
       return;
     }
 
@@ -680,11 +738,8 @@ function initLauncherDnD(getState, onStateChange) {
     );
     pageEl?.classList.add("dnd-drop-target");
 
-    // Пока тянем из папки наружу, не запускаем авто-слияние в папку
     if (drag.extractedFromFolder) {
-      clearTimeout(folderHoverTimer);
-      folderHoverTimer = null;
-      drag.hoverKey = null;
+      resetFolderHover();
       return;
     }
 
@@ -697,20 +752,30 @@ function initLauncherDnD(getState, onStateChange) {
     const hoverKey = `${target.pageIndex}:${target.index}`;
     if (!drag.item.isFolder && !isSelf && curTarget && target.hasTile) {
       if (drag.hoverKey !== hoverKey) {
-        clearTimeout(folderHoverTimer);
-        folderHoverTimer = null;
+        resetFolderHover();
         drag.hoverKey = hoverKey;
+        drag.hoverAnchorX = x;
+        drag.hoverAnchorY = y;
         folderHoverTimer = setTimeout(() => {
+          if (!drag || drag.hoverKey !== hoverKey || drag.extractedFromFolder) return;
+          const dist = Math.hypot(drag.x - drag.hoverAnchorX, drag.y - drag.hoverAnchorY);
+          if (dist > FOLDER_HOVER_MOVE_PX) return;
           const latest = getState().pages[target.pageIndex]?.apps?.[target.index];
-          if (latest && !drag?.extractedFromFolder) {
-            mergeIntoFolder(target.pageIndex, target.index);
-          }
+          if (latest) mergeIntoFolder(target.pageIndex, target.index);
         }, FOLDER_HOVER_MS);
       }
     } else {
-      clearTimeout(folderHoverTimer);
-      folderHoverTimer = null;
-      drag.hoverKey = null;
+      resetFolderHover();
+    }
+  }
+
+  function removeExistingKeyFromDock(dock, key, excludeIndex = -1) {
+    if (!key) return;
+    for (let i = dock.length - 1; i >= 0; i--) {
+      if (i === excludeIndex) continue;
+      if (getItemKey(dock[i]) === key) {
+        dock.splice(i, 1);
+      }
     }
   }
 
@@ -723,11 +788,18 @@ function initLauncherDnD(getState, onStateChange) {
     if (target) {
       if (target.zone === "dock") {
         const movedItem = removeAt(drag.loc) || drag.item;
+        const movedKey = getItemKey(movedItem);
+        removeExistingKeyFromDock(st.dock, movedKey);
         const insertIdx = Math.min(target.index, st.dock.length);
         if (st.dock.length >= DOCK_MAX) {
           const displaced = st.dock.splice(DOCK_MAX - 1, 1)[0];
           const curPage = st.pages[currentPageIndex()];
-          if (curPage && displaced) curPage.apps.push(displaced);
+          if (curPage && displaced) {
+            curPage.apps = curPage.apps || [];
+            const freeIdx = curPage.apps.findIndex((a) => !a);
+            if (freeIdx >= 0) curPage.apps[freeIdx] = displaced;
+            else curPage.apps.push(displaced);
+          }
         }
         st.dock.splice(insertIdx, 0, movedItem);
         stateChanged = true;
@@ -739,22 +811,28 @@ function initLauncherDnD(getState, onStateChange) {
 
           if (existing && existing.isFolder && drag.item.isFolder) {
             const movedItem = removeAt(drag.loc) || drag.item;
-            page.apps.push(movedItem);
+            const freeIdx = page.apps.findIndex((a) => !a);
+            if (freeIdx >= 0) page.apps[freeIdx] = movedItem;
+            else page.apps.push(movedItem);
           } else if (existing && existing.isFolder && !drag.item.isFolder && !drag.extractedFromFolder) {
             const movedItem = removeAt(drag.loc) || drag.item;
             existing.children = existing.children || [];
-            if (!existing.children.some((c) => itemKey(c) === itemKey(movedItem))) {
+            if (!existing.children.some((c) => getItemKey(c) === getItemKey(movedItem))) {
               existing.children.push(movedItem);
             }
           } else {
             const movedItem = removeAt(drag.loc) || drag.item;
-            const slot = Math.max(0, Math.min(page.apps.length, target.index));
-            if (drag.extractedFromFolder || !target.hasTile) {
-              page.apps.splice(slot, 0, movedItem);
-            } else if (!existing) {
-              page.apps[slot] = movedItem;
-            } else {
-              page.apps.splice(slot, 0, movedItem);
+            const slot = Math.max(0, Math.min(GRID_SLOTS - 1, target.index));
+            const prevAtSlot = page.apps[slot];
+            page.apps[slot] = movedItem;
+            if (prevAtSlot && !prevAtSlot.__placeholder) {
+              if (drag.loc.zone === "page" && drag.loc.pageIndex === target.pageIndex && !page.apps[drag.loc.index]) {
+                page.apps[drag.loc.index] = prevAtSlot;
+              } else {
+                const freeIdx = page.apps.findIndex((a) => !a);
+                if (freeIdx >= 0) page.apps[freeIdx] = prevAtSlot;
+                else page.apps.push(prevAtSlot);
+              }
             }
           }
           stateChanged = true;
@@ -764,7 +842,10 @@ function initLauncherDnD(getState, onStateChange) {
       const movedItem = removeAt(drag.loc) || drag.item;
       const curPage = st.pages[currentPageIndex()];
       if (curPage && movedItem) {
-        curPage.apps.push(movedItem);
+        curPage.apps = curPage.apps || [];
+        const freeIdx = curPage.apps.findIndex((a) => !a);
+        if (freeIdx >= 0) curPage.apps[freeIdx] = movedItem;
+        else curPage.apps.push(movedItem);
         closeFolder();
         stateChanged = true;
       }
@@ -777,8 +858,7 @@ function initLauncherDnD(getState, onStateChange) {
   }
 
   function cleanupDrag() {
-    clearTimeout(folderHoverTimer);
-    folderHoverTimer = null;
+    resetFolderHover();
     window.__launcherDragging = false;
     clearSourceOpacity();
     updateSlotPreview(null, false);
@@ -898,6 +978,23 @@ function initLauncherDnD(getState, onStateChange) {
       if (app) attachPress(el, app, { zone: "dock", index: idx });
     });
   }
+
+  function observePages() {
+    if (dotsObserver) dotsObserver.disconnect();
+    const dotsContainer = document.getElementById("pageDots") || document.getElementById("viewport");
+    if (!dotsContainer || typeof MutationObserver === "undefined") return;
+    dotsObserver = new MutationObserver(() => {
+      if (!window.__launcherDragging) {
+        requestAnimationFrame(decorateGrid);
+      }
+    });
+    dotsObserver.observe(dotsContainer, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+      childList: true
+    });
+  }
 }
 
 // ==================== ДОЛГИЙ ТАП ПО ФОНУ (возврат в темы) ====================
@@ -960,6 +1057,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const STORAGE_KEY = "flip3d_launcher_state_v1";
     const state = { pages: [], dock: [], folderCounter: 1 };
 
+    const hasExtraApps = (pages) =>
+      Array.isArray(pages) &&
+      pages.slice(1).some((p) => Array.isArray(p?.apps) && p.apps.some((a) => a && !a.__placeholder));
+
     const loadSaved = () => {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -968,6 +1069,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (Array.isArray(p.pages) && p.pages.length) {
           state.pages = p.pages;
           state.dock = Array.isArray(p.dock) ? p.dock.slice(0, DOCK_MAX) : [];
+          deduplicateList(state.dock);
+          state.dock = state.dock.filter(Boolean);
           state.folderCounter = p.folderCounter || 1;
           return true;
         }
@@ -1010,6 +1113,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
     );
+    dnd.observePages();
 
     if (!window.AndroidBridge && typeof DEFAULT_PAGES !== "undefined") {
       state.pages = DEFAULT_PAGES;
@@ -1018,10 +1122,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     setupLongPressForThemes(viewport);
 
+    const hadSaved = loadSaved();
+
     if (window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
       try {
         const nativeDock = JSON.parse(window.AndroidBridge.getDockApps() || "[]");
-        if (!loadSaved() && Array.isArray(nativeDock)) {
+        if (!hadSaved && Array.isArray(nativeDock)) {
           state.dock = pickDefaultDock(nativeDock);
         }
         renderDock(state.dock);
@@ -1035,11 +1141,18 @@ document.addEventListener("DOMContentLoaded", () => {
     window.LauncherAPI = {
       setPages(customPages) {
         if (!Array.isArray(customPages) || customPages.length === 0) return;
-        if (!loadSaved() || state.pages.length === 0) {
+        if (!hadSaved || state.pages.length === 0 || (!hasExtraApps(state.pages) && hasExtraApps(customPages))) {
           state.pages = customPages;
+          saveState();
+        } else if (customPages.length > state.pages.length) {
+          for (let i = state.pages.length; i < customPages.length; i++) {
+            state.pages.push(customPages[i]);
+          }
+          saveState();
         }
         launcher.setPages(state.pages);
         dnd.decorateGrid();
+        dnd.observePages();
       },
       setTheme(customTheme) {
         if (!customTheme) return;
@@ -1054,7 +1167,7 @@ document.addEventListener("DOMContentLoaded", () => {
           try { parsed = JSON.parse(dockApps || "[]"); } catch (_) { return; }
         }
         if (!Array.isArray(parsed)) return;
-        if (loadSaved() && state.dock.length > 0) {
+        if (hadSaved && state.dock.length > 0) {
           renderDock(state.dock);
           return;
         }
