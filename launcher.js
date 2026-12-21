@@ -176,7 +176,6 @@ class LauncherController {
   _buildRenderPages(pages) {
     return pages.map((page) => {
       const rawApps = Array.isArray(page.apps) ? page.apps : [];
-      // Сохраняем все элементы (включая >24), чтобы ничего не терялось, но для 4x6 держим слоты
       const hasSparseSlots = rawApps.some((a) => a === null || a === undefined);
       const apps = hasSparseSlots
         ? rawApps.map((a) => a || { __placeholder: true, label: "", icon: "", color: "transparent" })
@@ -239,7 +238,7 @@ class LauncherController {
 // ==================== DRAG-AND-DROP И ПАПКИ ====================
 function initLauncherDnD(getState, onStateChange) {
   const LONG_PRESS_MS = 340;
-  const FOLDER_HOVER_MS = 450;
+  const FOLDER_HOVER_MS = 650;
   const MODAL_CLOSE_MS = 240;
 
   let drag = null;
@@ -302,6 +301,19 @@ function initLauncherDnD(getState, onStateChange) {
     return null;
   }
 
+  function countFolders(st) {
+    let count = 0;
+    for (const p of st.pages || []) {
+      for (const a of p.apps || []) {
+        if (a && a.isFolder) count++;
+      }
+    }
+    for (const a of st.dock || []) {
+      if (a && a.isFolder) count++;
+    }
+    return count;
+  }
+
   function normalizeFolderList(list) {
     let changed = false;
     for (let i = 0; i < list.length; i++) {
@@ -350,6 +362,11 @@ function initLauncherDnD(getState, onStateChange) {
     });
 
     if (normalizeFolderList(st.dock)) changed = true;
+
+    if (countFolders(st) === 0 && st.folderCounter !== 1) {
+      st.folderCounter = 1;
+      changed = true;
+    }
 
     const activeFolder = activeFolderId ? findFolderById(activeFolderId) : null;
     if (activeFolderId && (!activeFolder || !activeFolder.isFolder)) {
@@ -603,34 +620,16 @@ function initLauncherDnD(getState, onStateChange) {
 
     const pageIdx = currentPageIndex();
     const cell = getGridSlotCell(x, y);
-    const tile = document.elementFromPoint(x, y)?.closest?.("[data-dnd-zone='page']");
     const pageApps = getState().pages[pageIdx]?.apps || [];
+    const itemAtCell = pageApps[cell.index];
 
-    if (tile) {
-      const idx = Number(tile.dataset.dndIndex);
-      const itemAtSlot = pageApps[idx];
-      const hasRealItem = Boolean(itemAtSlot && !itemAtSlot.__placeholder);
-      return {
-        zone: "page",
-        index: Number.isFinite(idx) ? idx : cell.index,
-        pageIndex: Number(tile.dataset.pageIndex || pageIdx),
-        hasTile: hasRealItem,
-        previewRect: tile.getBoundingClientRect()
-      };
-    }
-
-    const viewport = document.getElementById("viewport");
-    if (viewport && viewport.contains(document.elementFromPoint(x, y))) {
-      const itemAtCell = pageApps[cell.index];
-      return {
-        zone: "page",
-        index: cell.index,
-        pageIndex: pageIdx,
-        hasTile: Boolean(itemAtCell && !itemAtCell.__placeholder),
-        previewRect: cell.rect
-      };
-    }
-    return null;
+    return {
+      zone: "page",
+      index: cell.index,
+      pageIndex: pageIdx,
+      hasTile: Boolean(itemAtCell && !itemAtCell.__placeholder),
+      previewRect: cell.rect
+    };
   }
 
   function startDrag(item, loc, x, y, sourceEl) {
@@ -1121,7 +1120,8 @@ document.addEventListener("DOMContentLoaded", () => {
     window.LauncherAPI = {
       setPages(customPages) {
         if (!Array.isArray(customPages) || customPages.length === 0) return;
-        if (!loadSaved() || state.pages.length === 0) {
+        const hasSaved = loadSaved();
+        if (!hasSaved || state.pages.length === 0) {
           state.pages = customPages;
         }
         launcher.setPages(state.pages);
