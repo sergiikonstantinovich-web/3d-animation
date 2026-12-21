@@ -222,6 +222,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const viewport = document.getElementById("viewport");
     const pageDots = document.getElementById("pageDots");
 
+    // 🔥 Класс real-launcher — сетка 6×4 только на рабочем столе
+    if (viewport) {
+      viewport.classList.add("real-launcher");
+    }
+
     const launcher = new LauncherController({
       viewport: viewport,
       pageDots: pageDots,
