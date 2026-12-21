@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
@@ -71,14 +72,45 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.loadUrl(launcherUrl)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!::webView.isInitialized) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+
+                val currentUrl = webView.url.orEmpty()
+                if (currentUrl.endsWith("launcher.html")) {
+                    webView.loadUrl(themesUrl)
+                    return
+                }
+
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                    return
+                }
+
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        })
+
+        // Старт всегда в выбор тем (index.html)
+        webView.loadUrl(themesUrl)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (::webView.isInitialized) {
-            webView.loadUrl(launcherUrl)
+            val currentUrl = webView.url.orEmpty()
+            if (currentUrl.endsWith("launcher.html")) {
+                applyStoredThemeToPage(webView)
+                loadRealApps(webView)
+            } else {
+                webView.loadUrl(themesUrl)
+            }
         }
     }
 

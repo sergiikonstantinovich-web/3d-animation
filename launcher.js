@@ -134,16 +134,19 @@ class LauncherController {
   }
 }
 
-// ==================== DRAG-AND-DROP, ПАПКИ И КОНТЕКСТНОЕ МЕНЮ ====================
+// ==================== DRAG-AND-DROP И ПАПКИ ====================
 function initLauncherDnD(getState, onStateChange) {
   const DOCK_MAX = 5;
-  const LONG_PRESS_MS = 420;
+  const LONG_PRESS_MS = 380;
   const FOLDER_HOVER_MS = 450;
 
   let drag = null;
   let folderHoverTimer = null;
   let activeFolderId = null;
   let suppressClick = false;
+  let suppressTimer = null;
+
+  window.__launcherDragging = false;
 
   const api = {
     get suppressClick() {
@@ -169,10 +172,17 @@ function initLauncherDnD(getState, onStateChange) {
 
   function removeAt(loc) {
     const st = getState();
-    if (!loc) return;
-    if (loc.zone === "dock") st.dock.splice(loc.index, 1);
-    else if (loc.zone === "page") st.pages[loc.pageIndex]?.apps.splice(loc.index, 1);
-    else if (loc.zone === "folder") findFolderById(loc.folderId)?.children?.splice(loc.index, 1);
+    if (!loc) return null;
+    if (loc.zone === "dock") {
+      return st.dock.splice(loc.index, 1)[0] || null;
+    }
+    if (loc.zone === "page") {
+      return st.pages[loc.pageIndex]?.apps.splice(loc.index, 1)[0] || null;
+    }
+    if (loc.zone === "folder") {
+      return findFolderById(loc.folderId)?.children?.splice(loc.index, 1)[0] || null;
+    }
+    return null;
   }
 
   function ensureModal() {
@@ -202,49 +212,6 @@ function initLauncherDnD(getState, onStateChange) {
     });
     modal.querySelector(".folder-add-btn").addEventListener("click", () => openPicker(activeFolderId));
     return modal;
-  }
-
-  function ensureMenu() {
-    let menu = document.getElementById("appContextMenu");
-    if (menu) return menu;
-
-    menu = document.createElement("div");
-    menu.id = "appContextMenu";
-    menu.className = "app-context-menu hidden";
-    menu.innerHTML = `
-      <button type="button" data-action="info">О приложении</button>
-      <button type="button" data-action="remove" class="danger">Убрать с экрана</button>
-    `;
-    document.body.appendChild(menu);
-
-    document.addEventListener("click", (e) => {
-      if (!menu.contains(e.target)) menu.classList.add("hidden");
-    });
-    return menu;
-  }
-
-  function showMenu(x, y, item, loc) {
-    const menu = ensureMenu();
-    const infoBtn = menu.querySelector('[data-action="info"]');
-    infoBtn.style.display = item.isFolder ? "none" : "block";
-
-    menu.style.left = `${Math.min(window.innerWidth - 180, Math.max(12, x - 70))}px`;
-    menu.style.top = `${Math.min(window.innerHeight - 120, Math.max(12, y - 80))}px`;
-    menu.classList.remove("hidden");
-
-    infoBtn.onclick = () => {
-      menu.classList.add("hidden");
-      if (window.AndroidBridge && typeof window.AndroidBridge.openAppInfo === "function") {
-        window.AndroidBridge.openAppInfo(item.packageName || "");
-      }
-    };
-
-    menu.querySelector('[data-action="remove"]').onclick = () => {
-      menu.classList.add("hidden");
-      removeAt(loc);
-      onStateChange(true);
-      if (activeFolderId) renderFolderModal();
-    };
   }
 
   function openFolder(folderId) {
@@ -330,12 +297,36 @@ function initLauncherDnD(getState, onStateChange) {
   }
 
   function currentPageIndex() {
-    const dots = Array.from(document.querySelectorAll("#pageDots > span, .fs-page-dots .fs-dot, .depth-page-dots .depth-dot"));
+    const dots = Array.from(
+      document.querySelectorAll("#pageDots > span, .fs-page-dots .fs-dot, .depth-page-dots .depth-dot")
+    );
     const idx = dots.findIndex((d) => d.classList.contains("active"));
     return idx >= 0 ? idx : 0;
   }
 
+  function resolveDropTarget(x, y) {
+    const dockEl = document.getElementById("dock");
+    if (dockEl && dockEl.classList.contains("visible")) {
+      const rect = dockEl.getBoundingClientRect();
+      if (x >= rect.left && x <= rect.right && y >= rect.top - 12 && y <= rect.bottom + 12) {
+        const dockItem = document.elementFromPoint(x, y)?.closest?.("#dock .dock-item");
+        const idx = dockItem ? Number(dockItem.dataset.dndIndex) : getState().dock.length;
+        return { zone: "dock", index: Number.isFinite(idx) ? idx : 0, pageIndex: currentPageIndex() };
+      }
+    }
+
+    const tile = document.elementFromPoint(x, y)?.closest?.("[data-dnd-zone='page']");
+    if (!tile) return null;
+
+    return {
+      zone: "page",
+      index: Number(tile.dataset.dndIndex),
+      pageIndex: Number(tile.dataset.pageIndex || currentPageIndex())
+    };
+  }
+
   function startDrag(item, loc, x, y) {
+    window.__launcherDragging = true;
     const ghost = document.createElement("div");
     ghost.className = "dnd-ghost";
     ghost.innerHTML = item.iconBase64
@@ -344,7 +335,7 @@ function initLauncherDnD(getState, onStateChange) {
     ghost.style.left = `${x}px`;
     ghost.style.top = `${y}px`;
     document.body.appendChild(ghost);
-    drag = { item, loc, ghost, hover: null };
+    drag = { item, loc, ghost, x, y, target: null };
   }
 
   function mergeIntoFolder(pageIndex, targetIndex) {
@@ -362,9 +353,14 @@ function initLauncherDnD(getState, onStateChange) {
       children: [target, drag.item]
     };
 
+    const samePageBeforeTarget =
+      drag.loc.zone === "page" &&
+      drag.loc.pageIndex === pageIndex &&
+      drag.loc.index < targetIndex;
+
     removeAt(drag.loc);
-    const safeIdx = Math.min(targetIndex, page.apps.length);
-    page.apps[safeIdx] = folder;
+    const insertIdx = samePageBeforeTarget ? Math.max(0, targetIndex - 1) : targetIndex;
+    page.apps[Math.min(insertIdx, page.apps.length)] = folder;
 
     cleanupDrag();
     onStateChange(true);
@@ -373,33 +369,42 @@ function initLauncherDnD(getState, onStateChange) {
 
   function moveDrag(x, y) {
     if (!drag) return;
+    drag.x = x;
+    drag.y = y;
     drag.ghost.style.left = `${x}px`;
     drag.ghost.style.top = `${y}px`;
 
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
-    const tile = document.elementFromPoint(x, y)?.closest?.("[data-dnd-zone]");
-    if (!tile) {
+    const target = resolveDropTarget(x, y);
+    drag.target = target;
+
+    if (!target) {
       clearTimeout(folderHoverTimer);
       folderHoverTimer = null;
-      drag.hover = null;
       return;
     }
 
-    tile.classList.add("dnd-drop-target");
-    const zone = tile.dataset.dndZone;
-    const index = Number(tile.dataset.dndIndex);
-    const pageIndex = Number(tile.dataset.pageIndex || currentPageIndex());
-    drag.hover = { zone, index, pageIndex };
+    if (target.zone === "dock") {
+      document.getElementById("dock")?.classList.add("dnd-drop-target");
+      clearTimeout(folderHoverTimer);
+      folderHoverTimer = null;
+      return;
+    }
 
-    if (
-      zone === "page" &&
-      !drag.item.isFolder &&
-      !(drag.loc.zone === "page" && drag.loc.pageIndex === pageIndex && drag.loc.index === index) &&
-      !folderHoverTimer
-    ) {
+    const pageEl = document.querySelector(
+      `[data-dnd-zone='page'][data-page-index='${target.pageIndex}'][data-dnd-index='${target.index}']`
+    );
+    pageEl?.classList.add("dnd-drop-target");
+
+    const isSelf =
+      drag.loc.zone === "page" &&
+      drag.loc.pageIndex === target.pageIndex &&
+      drag.loc.index === target.index;
+
+    if (!drag.item.isFolder && !isSelf && !folderHoverTimer) {
       folderHoverTimer = setTimeout(() => {
-        const target = getState().pages[pageIndex]?.apps[index];
-        if (target && !target.isFolder) mergeIntoFolder(pageIndex, index);
+        const curTarget = getState().pages[target.pageIndex]?.apps[target.index];
+        if (curTarget && !curTarget.isFolder) mergeIntoFolder(target.pageIndex, target.index);
       }, FOLDER_HOVER_MS);
     }
   }
@@ -407,42 +412,58 @@ function initLauncherDnD(getState, onStateChange) {
   function endDrag() {
     if (!drag) return;
     const st = getState();
-    const target = drag.hover;
+    const target = drag.target || resolveDropTarget(drag.x, drag.y);
+
     if (target) {
       if (target.zone === "dock") {
-        removeAt(drag.loc);
-        const idx = Math.min(target.index, st.dock.length);
+        const movedItem = removeAt(drag.loc) || drag.item;
+        const insertIdx = Math.min(target.index, st.dock.length);
         if (st.dock.length >= DOCK_MAX) {
-          const moved = st.dock.splice(DOCK_MAX - 1, 1)[0];
-          st.pages[currentPageIndex()]?.apps.push(moved);
+          const displaced = st.dock.splice(DOCK_MAX - 1, 1)[0];
+          const curPage = st.pages[currentPageIndex()];
+          if (curPage && displaced) curPage.apps.push(displaced);
         }
-        st.dock.splice(idx, 0, drag.item);
+        st.dock.splice(insertIdx, 0, movedItem);
+        onStateChange(true);
       } else if (target.zone === "page") {
         const page = st.pages[target.pageIndex];
         if (page) {
           const existing = page.apps[target.index];
           if (existing?.isFolder && !drag.item.isFolder) {
-            removeAt(drag.loc);
+            const movedItem = removeAt(drag.loc) || drag.item;
             existing.children = existing.children || [];
-            existing.children.push(drag.item);
+            existing.children.push(movedItem);
           } else {
-            removeAt(drag.loc);
-            page.apps.splice(Math.min(target.index, page.apps.length), 0, drag.item);
+            const samePageBeforeTarget =
+              drag.loc.zone === "page" &&
+              drag.loc.pageIndex === target.pageIndex &&
+              drag.loc.index < target.index;
+            const movedItem = removeAt(drag.loc) || drag.item;
+            const insertIdx = samePageBeforeTarget
+              ? Math.max(0, target.index - 1)
+              : target.index;
+            page.apps.splice(Math.min(insertIdx, page.apps.length), 0, movedItem);
           }
+          onStateChange(true);
         }
       }
-      onStateChange(true);
     }
+
     cleanupDrag();
   }
 
   function cleanupDrag() {
     clearTimeout(folderHoverTimer);
     folderHoverTimer = null;
+    window.__launcherDragging = false;
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
     drag?.ghost?.remove();
     drag = null;
-    setTimeout(() => { suppressClick = false; }, 120);
+
+    clearTimeout(suppressTimer);
+    suppressTimer = setTimeout(() => {
+      suppressClick = false;
+    }, 180);
   }
 
   function attachPress(el, item, loc) {
@@ -455,6 +476,7 @@ function initLauncherDnD(getState, onStateChange) {
     let active = false;
 
     el.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length === 0) return;
       const t = e.touches[0];
       sx = t.clientX;
       sy = t.clientY;
@@ -463,12 +485,12 @@ function initLauncherDnD(getState, onStateChange) {
       timer = setTimeout(() => {
         active = true;
         suppressClick = true;
-        showMenu(sx, sy, item, loc);
         startDrag(item, loc, sx, sy);
       }, LONG_PRESS_MS);
     }, { passive: true });
 
     el.addEventListener("touchmove", (e) => {
+      if (!e.touches || e.touches.length === 0) return;
       const t = e.touches[0];
       if (!active) {
         if (Math.hypot(t.clientX - sx, t.clientY - sy) > 10) clearTimeout(timer);
@@ -480,7 +502,10 @@ function initLauncherDnD(getState, onStateChange) {
 
     const finish = () => {
       clearTimeout(timer);
-      if (active) endDrag();
+      if (active) {
+        active = false;
+        endDrag();
+      }
     };
     el.addEventListener("touchend", finish, { passive: true });
     el.addEventListener("touchcancel", finish, { passive: true });
@@ -549,6 +574,7 @@ function setupLongPressForThemes(viewport) {
   };
 
   const openThemesSafe = () => {
+    if (window.__launcherDragging) return;
     if (window.AndroidBridge && typeof window.AndroidBridge.openThemes === "function") {
       window.AndroidBridge.openThemes();
     } else {
@@ -557,7 +583,7 @@ function setupLongPressForThemes(viewport) {
   };
 
   viewport.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 0 || isOnIcon(e.target)) return;
+    if (window.__launcherDragging || e.touches.length === 0 || isOnIcon(e.target)) return;
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     clearTimeout(timer);
