@@ -12,9 +12,11 @@ import android.graphics.Path
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.widget.Toast
@@ -24,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.ceil
 
 data class LauncherAppItem(
     val label: String,
@@ -73,7 +76,7 @@ class LauncherBridge(
             pm.queryIntentActivities(intent, 0)
         }
 
-    fun getInstalledApps(limit: Int = 144): List<LauncherAppItem> {
+    fun getInstalledApps(limit: Int = Int.MAX_VALUE): List<LauncherAppItem> {
         val pm = appContext.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -95,11 +98,12 @@ class LauncherBridge(
                 LauncherAppItem(label = label, packageName = pkgName, iconBase64 = base64)
             }
             .sortedWith(compareBy({ categorize(it.packageName, it.label) }, { it.label.lowercase() }))
-            .take(limit)
+            .let { if (limit == Int.MAX_VALUE) it else it.take(limit) }
     }
 
-    fun buildPagesJson(appsPerPage: Int = 24, maxPages: Int = 6): String {
-        val allApps = getInstalledApps(limit = appsPerPage * maxPages)
+    fun buildPagesJson(appsPerPage: Int = 24, minPages: Int = 6): String {
+        val allApps = getInstalledApps()
+        val totalPages = maxOf(minPages, ceil(allApps.size / appsPerPage.toDouble()).toInt())
         val pageTitles = listOf(
             "Системные",
             "Google",
@@ -110,7 +114,7 @@ class LauncherBridge(
         )
         val pagesArray = JSONArray()
 
-        for (pageIndex in 0 until maxPages) {
+        for (pageIndex in 0 until totalPages) {
             val from = pageIndex * appsPerPage
             val to = minOf(from + appsPerPage, allApps.size)
             val slice = if (from < allApps.size) allApps.subList(from, to) else emptyList()
@@ -206,6 +210,22 @@ class LauncherBridge(
     @JavascriptInterface
     fun getDockApps(): String {
         return buildDockJson()
+    }
+
+    @JavascriptInterface
+    fun openAppInfo(packageName: String) {
+        if (packageName.isBlank()) return
+        mainHandler.post {
+            try {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(appContext, "Не удалось открыть настройки: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     @JavascriptInterface
