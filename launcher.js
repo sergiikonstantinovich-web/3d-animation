@@ -219,19 +219,44 @@ function initLauncherDnD(getState, onStateChange) {
     return null;
   }
 
+  function cleanupEmptyFolders() {
+    const st = getState();
+    let changed = false;
+
+    st.pages.forEach((p) => {
+      const before = p.apps.length;
+      p.apps = p.apps.filter(
+        (a) => !a.isFolder || (Array.isArray(a.children) && a.children.length > 0)
+      );
+      if (p.apps.length !== before) changed = true;
+    });
+
+    const dockBefore = st.dock.length;
+    st.dock = st.dock.filter(
+      (a) => !a.isFolder || (Array.isArray(a.children) && a.children.length > 0)
+    );
+    if (st.dock.length !== dockBefore) changed = true;
+
+    if (activeFolderId && !findFolderById(activeFolderId)) {
+      closeFolder();
+    }
+    return changed;
+  }
+
   function removeAt(loc) {
     const st = getState();
     if (!loc) return null;
+    let removed = null;
     if (loc.zone === "dock") {
-      return st.dock.splice(loc.index, 1)[0] || null;
+      removed = st.dock.splice(loc.index, 1)[0] || null;
+    } else if (loc.zone === "page") {
+      removed = st.pages[loc.pageIndex]?.apps.splice(loc.index, 1)[0] || null;
+    } else if (loc.zone === "folder") {
+      const folder = findFolderById(loc.folderId);
+      removed = folder?.children?.splice(loc.index, 1)[0] || null;
+      cleanupEmptyFolders();
     }
-    if (loc.zone === "page") {
-      return st.pages[loc.pageIndex]?.apps.splice(loc.index, 1)[0] || null;
-    }
-    if (loc.zone === "folder") {
-      return findFolderById(loc.folderId)?.children?.splice(loc.index, 1)[0] || null;
-    }
-    return null;
+    return removed;
   }
 
   function clearSourceOpacity() {
@@ -304,13 +329,16 @@ function initLauncherDnD(getState, onStateChange) {
   function renderFolderModal() {
     const folder = findFolderById(activeFolderId);
     const modal = ensureModal();
-    if (!folder) return closeFolder();
+    if (!folder || !Array.isArray(folder.children) || folder.children.length === 0) {
+      cleanupEmptyFolders();
+      return closeFolder();
+    }
 
     modal.querySelector(".folder-title-input").value = folder.label || "Папка";
     const grid = modal.querySelector(".folder-grid");
     grid.innerHTML = "";
 
-    (folder.children || []).forEach((app, idx) => {
+    folder.children.forEach((app, idx) => {
       const el = document.createElement("div");
       el.className = "folder-item";
       el.style.animationDelay = `${Math.min(idx * 35, 210)}ms`;
@@ -362,6 +390,7 @@ function initLauncherDnD(getState, onStateChange) {
           folder.children = folder.children || [];
           folder.children.push(a);
           removeAt({ zone: "page", pageIndex: pi, index: ai });
+          cleanupEmptyFolders();
           onStateChange(true);
           renderFolderModal();
           picker.remove();
@@ -471,6 +500,7 @@ function initLauncherDnD(getState, onStateChange) {
     const insertIdx = samePageBeforeTarget ? Math.max(0, targetIndex - 1) : targetIndex;
     page.apps[Math.min(insertIdx, page.apps.length)] = folder;
 
+    cleanupEmptyFolders();
     cleanupDrag();
     onStateChange(true);
     openFolder(folder.id);
@@ -538,6 +568,7 @@ function initLauncherDnD(getState, onStateChange) {
     if (!drag) return;
     const st = getState();
     const target = drag.target || resolveDropTarget(drag.x, drag.y);
+    let stateChanged = false;
 
     if (target) {
       if (target.zone === "dock") {
@@ -549,7 +580,7 @@ function initLauncherDnD(getState, onStateChange) {
           if (curPage && displaced) curPage.apps.push(displaced);
         }
         st.dock.splice(insertIdx, 0, movedItem);
-        onStateChange(true);
+        stateChanged = true;
       } else if (target.zone === "page") {
         const page = st.pages[target.pageIndex];
         if (page) {
@@ -569,19 +600,21 @@ function initLauncherDnD(getState, onStateChange) {
               : target.index;
             page.apps.splice(Math.min(insertIdx, page.apps.length), 0, movedItem);
           }
-          onStateChange(true);
+          stateChanged = true;
         }
       }
     } else if (drag.loc.zone === "folder") {
-      // Вытащили приложение из папки на текущий рабочий стол
       const movedItem = removeAt(drag.loc) || drag.item;
       const curPage = st.pages[currentPageIndex()];
       if (curPage && movedItem) {
         curPage.apps.push(movedItem);
         closeFolder();
-        onStateChange(true);
+        stateChanged = true;
       }
     }
+
+    if (cleanupEmptyFolders()) stateChanged = true;
+    if (stateChanged) onStateChange(true);
 
     cleanupDrag();
   }
