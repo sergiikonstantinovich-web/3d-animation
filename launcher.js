@@ -1005,6 +1005,8 @@ function initLauncherDnD(getState, onStateChange) {
       childList: true
     });
   }
+
+  return api;
 }
 
 // ==================== ДОЛГИЙ ТАП ПО ФОНУ (возврат в темы) ====================
@@ -1129,7 +1131,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
     );
-    dnd.observePages();
+    dnd?.observePages();
 
     let hadSaved = loadSaved();
     let lastAppliedThemeId = theme && theme.id ? String(theme.id) : null;
@@ -1171,8 +1173,8 @@ document.addEventListener("DOMContentLoaded", () => {
           saveState();
         }
         launcher.setPages(state.pages);
-        dnd.decorateGrid();
-        dnd.observePages();
+        dnd?.decorateGrid();
+        dnd?.observePages();
       },
       setTheme(customTheme) {
         if (!customTheme) return;
