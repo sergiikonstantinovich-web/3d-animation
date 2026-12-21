@@ -421,3 +421,28 @@ body {
   background: rgba(255, 255, 255, 0.08);
 }
 /* ==================== КОНЕЦ DRAG-AND-DROP И АНИМАЦИИ ПАПОК ==================== */
+
+
+/* Подсветка пустого слота сетки под пальцем во время перетаскивания */
+.dnd-slot-preview {
+  position: fixed;
+  z-index: 850;
+  border-radius: 18px;
+  border: 2px dashed var(--accent, #38bdf8);
+  background: rgba(56, 189, 248, 0.08);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    left 0.1s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.1s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.1s ease,
+    height 0.1s ease,
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+
+.dnd-slot-preview.visible {
+  opacity: 1;
+  transform: scale(1);
+}

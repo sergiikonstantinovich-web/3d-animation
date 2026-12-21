@@ -148,7 +148,6 @@ class LauncherController {
       this.inner = null;
     }
 
-    // Передаём в движок анимаций плотный список без null, чтобы не ломать раскладку
     const renderPages = this.pages.map((page) => ({
       ...page,
       apps: (page.apps || []).filter(Boolean)
@@ -197,7 +196,7 @@ class LauncherController {
 // ==================== DRAG-AND-DROP И ПАПКИ ====================
 function initLauncherDnD(getState, onStateChange) {
   const LONG_PRESS_MS = 340;
-  const FOLDER_HOVER_MS = 420;
+  const FOLDER_HOVER_MS = 450;
   const MODAL_CLOSE_MS = 240;
 
   let drag = null;
@@ -206,6 +205,7 @@ function initLauncherDnD(getState, onStateChange) {
   let activeFolderId = null;
   let suppressClick = false;
   let suppressTimer = null;
+  let slotPreviewEl = null;
 
   window.__launcherDragging = false;
 
@@ -219,6 +219,27 @@ function initLauncherDnD(getState, onStateChange) {
     decorateDock
   };
   window.__launcherDnD = api;
+
+  function ensureSlotPreview() {
+    if (slotPreviewEl) return slotPreviewEl;
+    slotPreviewEl = document.createElement("div");
+    slotPreviewEl.className = "dnd-slot-preview";
+    document.body.appendChild(slotPreviewEl);
+    return slotPreviewEl;
+  }
+
+  function updateSlotPreview(rect, visible) {
+    const el = ensureSlotPreview();
+    if (!visible || !rect) {
+      el.classList.remove("visible");
+      return;
+    }
+    el.style.left = `${rect.left}px`;
+    el.style.top = `${rect.top}px`;
+    el.style.width = `${rect.width}px`;
+    el.style.height = `${rect.height}px`;
+    el.classList.add("visible");
+  }
 
   function itemKey(item) {
     if (!item) return "";
@@ -305,7 +326,7 @@ function initLauncherDnD(getState, onStateChange) {
       const apps = st.pages[loc.pageIndex]?.apps;
       if (apps) {
         removed = apps[loc.index] || null;
-        apps[loc.index] = null;
+        apps.splice(loc.index, 1);
       }
     } else if (loc.zone === "folder") {
       const folder = findFolderById(loc.folderId);
@@ -492,9 +513,9 @@ function initLauncherDnD(getState, onStateChange) {
     return x < r.left - 12 || x > r.right + 12 || y < r.top - 12 || y > r.bottom + 12;
   }
 
-  function resolveGridSlotFromCoords(x, y) {
+  function getGridSlotCell(x, y) {
     const viewport = document.getElementById("viewport");
-    if (!viewport) return 0;
+    if (!viewport) return { index: 0, rect: null };
     const grid = viewport.querySelector(
       ".fs-app-grid, .depth-grid, .platforms-grid, .stack-grid, .arc-grid, .flip-grid, .zoom-grid, .fan-grid"
     );
@@ -503,7 +524,18 @@ function initLauncherDnD(getState, onStateChange) {
     const relY = Math.max(0, Math.min(rect.height - 1, y - rect.top));
     const col = Math.min(GRID_COLS - 1, Math.floor((relX / Math.max(rect.width, 1)) * GRID_COLS));
     const row = Math.min(GRID_ROWS - 1, Math.floor((relY / Math.max(rect.height, 1)) * GRID_ROWS));
-    return row * GRID_COLS + col;
+    const cellW = rect.width / GRID_COLS;
+    const cellH = rect.height / GRID_ROWS;
+    const index = row * GRID_COLS + col;
+    return {
+      index,
+      rect: {
+        left: rect.left + col * cellW + 4,
+        top: rect.top + row * cellH + 4,
+        width: Math.max(40, cellW - 8),
+        height: Math.max(40, cellH - 8)
+      }
+    };
   }
 
   function resolveDropTarget(x, y) {
@@ -513,18 +545,26 @@ function initLauncherDnD(getState, onStateChange) {
       if (x >= rect.left - 8 && x <= rect.right + 8 && y >= rect.top - 18 && y <= rect.bottom + 14) {
         const dockItem = document.elementFromPoint(x, y)?.closest?.("#dock .dock-item");
         const idx = dockItem ? Number(dockItem.dataset.dndIndex) : getState().dock.length;
-        return { zone: "dock", index: Number.isFinite(idx) ? idx : 0, pageIndex: currentPageIndex() };
+        return {
+          zone: "dock",
+          index: Number.isFinite(idx) ? idx : 0,
+          pageIndex: currentPageIndex(),
+          previewRect: dockItem ? dockItem.getBoundingClientRect() : rect
+        };
       }
     }
 
     const pageIdx = currentPageIndex();
+    const cell = getGridSlotCell(x, y);
     const tile = document.elementFromPoint(x, y)?.closest?.("[data-dnd-zone='page']");
     if (tile) {
       const idx = Number(tile.dataset.dndIndex);
       return {
         zone: "page",
-        index: Number.isFinite(idx) ? idx : resolveGridSlotFromCoords(x, y),
-        pageIndex: Number(tile.dataset.pageIndex || pageIdx)
+        index: Number.isFinite(idx) ? idx : cell.index,
+        pageIndex: Number(tile.dataset.pageIndex || pageIdx),
+        hasTile: true,
+        previewRect: tile.getBoundingClientRect()
       };
     }
 
@@ -532,8 +572,10 @@ function initLauncherDnD(getState, onStateChange) {
     if (viewport && viewport.contains(document.elementFromPoint(x, y))) {
       return {
         zone: "page",
-        index: resolveGridSlotFromCoords(x, y),
-        pageIndex: pageIdx
+        index: cell.index,
+        pageIndex: pageIdx,
+        hasTile: false,
+        previewRect: cell.rect
       };
     }
     return null;
@@ -558,12 +600,12 @@ function initLauncherDnD(getState, onStateChange) {
       ghost.style.opacity = "0.85";
       ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.12)`;
     });
-    drag = { item, loc, ghost, x, y, target: null, hoverKey: null, sourceEl };
+    drag = { item, loc, ghost, x, y, target: null, hoverKey: null, sourceEl, extractedFromFolder: false };
   }
 
   function mergeIntoFolder(pageIndex, targetIndex) {
     const st = getState();
-    if (!drag || drag.item.isFolder) return;
+    if (!drag || drag.item.isFolder || drag.extractedFromFolder) return;
     const page = st.pages[pageIndex];
     const target = page?.apps?.[targetIndex];
     if (!target) return;
@@ -601,7 +643,14 @@ function initLauncherDnD(getState, onStateChange) {
     drag.ghost.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.12)`;
 
     if (drag.loc.zone === "folder" && isOutsideFolderCard(x, y)) {
-      closeFolder();
+      drag.extractedFromFolder = true;
+      // Скрываем модалку без блокировки тача
+      const modal = document.getElementById("folderModal");
+      if (modal) {
+        modal.classList.remove("open");
+        modal.classList.add("hidden");
+      }
+      activeFolderId = null;
     }
 
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
@@ -609,6 +658,7 @@ function initLauncherDnD(getState, onStateChange) {
     drag.target = target;
 
     if (!target) {
+      updateSlotPreview(null, false);
       clearTimeout(folderHoverTimer);
       folderHoverTimer = null;
       drag.hoverKey = null;
@@ -616,6 +666,7 @@ function initLauncherDnD(getState, onStateChange) {
     }
 
     if (target.zone === "dock") {
+      updateSlotPreview(target.previewRect, true);
       document.getElementById("dock")?.classList.add("dnd-drop-target");
       clearTimeout(folderHoverTimer);
       folderHoverTimer = null;
@@ -623,10 +674,19 @@ function initLauncherDnD(getState, onStateChange) {
       return;
     }
 
+    updateSlotPreview(target.previewRect, true);
     const pageEl = document.querySelector(
       `[data-dnd-zone='page'][data-page-index='${target.pageIndex}'][data-dnd-index='${target.index}']`
     );
     pageEl?.classList.add("dnd-drop-target");
+
+    // Пока тянем из папки наружу, не запускаем авто-слияние в папку
+    if (drag.extractedFromFolder) {
+      clearTimeout(folderHoverTimer);
+      folderHoverTimer = null;
+      drag.hoverKey = null;
+      return;
+    }
 
     const curTarget = getState().pages[target.pageIndex]?.apps?.[target.index];
     const isSelf =
@@ -635,14 +695,16 @@ function initLauncherDnD(getState, onStateChange) {
       drag.loc.index === target.index;
 
     const hoverKey = `${target.pageIndex}:${target.index}`;
-    if (!drag.item.isFolder && !isSelf && curTarget) {
+    if (!drag.item.isFolder && !isSelf && curTarget && target.hasTile) {
       if (drag.hoverKey !== hoverKey) {
         clearTimeout(folderHoverTimer);
         folderHoverTimer = null;
         drag.hoverKey = hoverKey;
         folderHoverTimer = setTimeout(() => {
           const latest = getState().pages[target.pageIndex]?.apps?.[target.index];
-          if (latest) mergeIntoFolder(target.pageIndex, target.index);
+          if (latest && !drag?.extractedFromFolder) {
+            mergeIntoFolder(target.pageIndex, target.index);
+          }
         }, FOLDER_HOVER_MS);
       }
     } else {
@@ -678,7 +740,7 @@ function initLauncherDnD(getState, onStateChange) {
           if (existing && existing.isFolder && drag.item.isFolder) {
             const movedItem = removeAt(drag.loc) || drag.item;
             page.apps.push(movedItem);
-          } else if (existing && existing.isFolder && !drag.item.isFolder) {
+          } else if (existing && existing.isFolder && !drag.item.isFolder && !drag.extractedFromFolder) {
             const movedItem = removeAt(drag.loc) || drag.item;
             existing.children = existing.children || [];
             if (!existing.children.some((c) => itemKey(c) === itemKey(movedItem))) {
@@ -687,7 +749,9 @@ function initLauncherDnD(getState, onStateChange) {
           } else {
             const movedItem = removeAt(drag.loc) || drag.item;
             const slot = Math.max(0, Math.min(page.apps.length, target.index));
-            if (!existing) {
+            if (drag.extractedFromFolder || !target.hasTile) {
+              page.apps.splice(slot, 0, movedItem);
+            } else if (!existing) {
               page.apps[slot] = movedItem;
             } else {
               page.apps.splice(slot, 0, movedItem);
@@ -717,6 +781,7 @@ function initLauncherDnD(getState, onStateChange) {
     folderHoverTimer = null;
     window.__launcherDragging = false;
     clearSourceOpacity();
+    updateSlotPreview(null, false);
     document.querySelectorAll(".dnd-drop-target").forEach((el) => el.classList.remove("dnd-drop-target"));
 
     const ghost = drag?.ghost;
@@ -730,7 +795,7 @@ function initLauncherDnD(getState, onStateChange) {
     clearTimeout(suppressTimer);
     suppressTimer = setTimeout(() => {
       suppressClick = false;
-    }, 200);
+    }, 220);
   }
 
   function attachPress(el, item, loc) {
