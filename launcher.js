@@ -145,7 +145,7 @@ function renderDock(apps) {
 
     item.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (window.__launcherDnD && window.__launcherDnD.suppressClick) return;
+      if (window.__launcherDragging || (window.__launcherDnD && window.__launcherDnD.suppressClick)) return;
       if (app.isFolder) {
         window.__launcherDnD?.openFolder(app.id);
         return;
@@ -465,7 +465,7 @@ function initLauncherDnD(getState, onStateChange) {
       `;
       el.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (suppressClick) return;
+        if (suppressClick || window.__launcherDragging) return;
         closeFolder();
         if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
           window.AndroidBridge.launchApp(app.packageName || "", app.label || "");
@@ -1094,7 +1094,7 @@ document.addEventListener("DOMContentLoaded", () => {
       pageDots,
       theme,
       onLaunchApp: ({ packageName, label }) => {
-        if (window.__launcherDnD && window.__launcherDnD.suppressClick) return;
+        if (window.__launcherDragging || (window.__launcherDnD && window.__launcherDnD.suppressClick)) return;
         if (window.AndroidBridge && typeof window.AndroidBridge.launchApp === "function") {
           window.AndroidBridge.launchApp(packageName || "", label || "");
         } else {
@@ -1122,13 +1122,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
     setupLongPressForThemes(viewport);
 
-    const hadSaved = loadSaved();
+    let hadSaved = loadSaved();
+    let lastAppliedThemeId = theme && theme.id ? String(theme.id) : null;
 
     if (window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
       try {
         const nativeDock = JSON.parse(window.AndroidBridge.getDockApps() || "[]");
         if (!hadSaved && Array.isArray(nativeDock)) {
           state.dock = pickDefaultDock(nativeDock);
+          saveState();
         }
         renderDock(state.dock);
       } catch (_) {
@@ -1156,22 +1158,48 @@ document.addEventListener("DOMContentLoaded", () => {
       },
       setTheme(customTheme) {
         if (!customTheme) return;
+        const nextThemeId = customTheme.id != null ? String(customTheme.id) : null;
+        const themeChanged =
+          nextThemeId !== null &&
+          lastAppliedThemeId !== null &&
+          nextThemeId !== lastAppliedThemeId;
+        if (nextThemeId !== null) {
+          lastAppliedThemeId = nextThemeId;
+        }
         launcher.setTheme(customTheme);
+        if (themeChanged && window.AndroidBridge && typeof window.AndroidBridge.getDockApps === "function") {
+          try {
+            const nativeDock = JSON.parse(window.AndroidBridge.getDockApps() || "[]");
+            if (Array.isArray(nativeDock) && nativeDock.length > 0) {
+              state.dock = pickDefaultDock(nativeDock);
+              hadSaved = true;
+              saveState();
+            }
+          } catch (_) {}
+        }
         if (state.dock.length > 0) {
           renderDock(state.dock);
         }
       },
-      setDock(dockApps) {
+      setDock(dockApps, forceReset = false) {
         let parsed = dockApps;
         if (typeof dockApps === "string") {
           try { parsed = JSON.parse(dockApps || "[]"); } catch (_) { return; }
         }
         if (!Array.isArray(parsed)) return;
+        if (forceReset) {
+          state.dock = pickDefaultDock(parsed);
+          hadSaved = true;
+          saveState();
+          renderDock(state.dock);
+          return;
+        }
         if (hadSaved && state.dock.length > 0) {
           renderDock(state.dock);
           return;
         }
         state.dock = pickDefaultDock(parsed);
+        saveState();
         renderDock(state.dock);
       }
     };

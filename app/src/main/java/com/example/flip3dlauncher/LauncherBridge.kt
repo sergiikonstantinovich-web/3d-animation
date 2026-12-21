@@ -137,71 +137,66 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    // Dock — до 5 приложений (звонки, SMS, камера, браузер, контакты)
+    // Dock по умолчанию — ровно 3 слота: звонки, SMS, камера
     fun buildDockJson(): String {
         val pm = appContext.packageManager
 
-        val dockPackages = listOf(
-            "com.android.dialer",
-            "com.google.android.dialer",
-            "com.samsung.android.dialer",
-            "com.miui.dialer",
-            "com.oneplus.dialer",
-            "com.coloros.dialer",
-            "com.oplus.dialer",
-            "com.huawei.contacts",
-            "com.hihonor.contacts",
-            "com.android.mms",
-            "com.google.android.apps.messaging",
-            "com.samsung.android.messaging",
-            "com.miui.smsextra",
-            "com.oneplus.mms",
-            "com.coloros.mms",
-            "com.oplus.mms",
-            "com.huawei.message",
-            "com.android.camera",
-            "com.android.camera2",
-            "com.google.android.GoogleCamera",
-            "com.sec.android.app.camera",
-            "com.miui.camera",
-            "com.oneplus.camera",
-            "com.oplus.camera",
-            "com.coloros.camera",
-            "com.huawei.camera",
-            "com.android.chrome",
-            "org.chromium.chrome",
-            "com.android.browser",
-            "com.miui.browser",
-            "com.oneplus.browser",
-            "com.oplus.browser",
-            "com.huawei.browser",
-            "com.android.contacts",
-            "com.google.android.contacts",
-            "com.samsung.android.app.contacts",
-            "com.miui.contacts",
-            "com.oneplus.contacts"
+        val slotGroups = listOf(
+            listOf(
+                "com.android.dialer",
+                "com.google.android.dialer",
+                "com.samsung.android.dialer",
+                "com.miui.dialer",
+                "com.oneplus.dialer",
+                "com.coloros.dialer",
+                "com.oplus.dialer",
+                "com.huawei.contacts",
+                "com.hihonor.contacts"
+            ),
+            listOf(
+                "com.android.mms",
+                "com.google.android.apps.messaging",
+                "com.samsung.android.messaging",
+                "com.miui.smsextra",
+                "com.oneplus.mms",
+                "com.coloros.mms",
+                "com.oplus.mms",
+                "com.huawei.message"
+            ),
+            listOf(
+                "com.android.camera",
+                "com.android.camera2",
+                "com.google.android.GoogleCamera",
+                "com.sec.android.app.camera",
+                "com.miui.camera",
+                "com.oneplus.camera",
+                "com.oplus.camera",
+                "com.coloros.camera",
+                "com.huawei.camera"
+            )
         )
 
         val dock = JSONArray()
         val addedPackages = mutableSetOf<String>()
 
-        for (pkg in dockPackages) {
-            if (dock.length() >= 5) break
-            if (!addedPackages.add(pkg)) continue
+        for (candidates in slotGroups) {
+            for (pkg in candidates) {
+                if (!addedPackages.add(pkg)) continue
+                val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+                val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
 
-            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
-            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
+                val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
+                val drawable = resolveInfo.loadIcon(pm)
+                val base64 = getCachedIconBase64(pkg, drawable)
 
-            val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
-            val drawable = resolveInfo.loadIcon(pm)
-            val base64 = getCachedIconBase64(pkg, drawable)
-
-            dock.put(JSONObject().apply {
-                put("label", label)
-                put("packageName", pkg)
-                put("iconBase64", base64)
-                put("color", "#1f2937")
-            })
+                dock.put(JSONObject().apply {
+                    put("label", label)
+                    put("packageName", pkg)
+                    put("iconBase64", base64)
+                    put("color", "#1f2937")
+                })
+                break
+            }
         }
 
         return dock.toString()
@@ -282,7 +277,9 @@ class LauncherBridge(
                     Toast.LENGTH_SHORT
                 ).show()
 
-                onReloadRequested?.invoke()
+                mainHandler.postDelayed({
+                    onReloadRequested?.invoke()
+                }, 120)
             } catch (e: Exception) {
                 Toast.makeText(appContext, "Ошибка темы: ${e.message}", Toast.LENGTH_SHORT).show()
             }
@@ -352,9 +349,11 @@ class LauncherBridge(
             } catch (_: Exception) { "" }
         }
         val base64 = drawableToBase64(drawable)
-        try {
-            file.writeBytes(Base64.decode(base64, Base64.NO_WRAP))
-        } catch (_: Exception) { }
+        if (base64.isNotEmpty()) {
+            try {
+                file.writeBytes(Base64.decode(base64, Base64.NO_WRAP))
+            } catch (_: Exception) { }
+        }
         return base64
     }
 

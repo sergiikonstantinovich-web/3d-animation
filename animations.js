@@ -76,6 +76,7 @@ class BasePreview {
     this.velocityX = 0;
 
     this.running = false;
+    this._rafId = null;
     this._bound = {};
     this.sensitivity = 1.6;
 
@@ -84,6 +85,10 @@ class BasePreview {
 
   static clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
+  }
+
+  static canLaunch() {
+    return !window.__launcherDragging && !(window.__launcherDnD && window.__launcherDnD.suppressClick);
   }
 
   start() {
@@ -97,6 +102,11 @@ class BasePreview {
 
   stop() {
     this.running = false;
+    if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    this.unbindEvents();
   }
 
   bindEvents() {
@@ -154,29 +164,46 @@ class BasePreview {
       }
     };
 
-    this.viewport.addEventListener("touchstart", (e) => {
+    this._bound.onTouchStart = (e) => {
       if (window.__launcherDragging) return;
       if (e.touches.length > 0) this._bound.start(e.touches[0].clientX);
-    }, { passive: true });
+    };
 
-    this.viewport.addEventListener("touchmove", (e) => {
+    this._bound.onTouchMove = (e) => {
       if (window.__launcherDragging) {
         this.isDragging = false;
         return;
       }
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       if (e.touches.length > 0) this._bound.move(e.touches[0].clientX);
-    }, { passive: false });
+    };
 
-    this.viewport.addEventListener("touchend", () => this._bound.end());
-    this.viewport.addEventListener("touchcancel", () => this._bound.end());
-
-    this.viewport.addEventListener("mousedown", (e) => {
+    this._bound.onMouseDown = (e) => {
       if (window.__launcherDragging) return;
       this._bound.start(e.clientX);
-    });
-    window.addEventListener("mousemove", (e) => this._bound.move(e.clientX));
-    window.addEventListener("mouseup", () => this._bound.end());
+    };
+
+    this._bound.onMouseMove = (e) => this._bound.move(e.clientX);
+
+    this.viewport.addEventListener("touchstart", this._bound.onTouchStart, { passive: true });
+    this.viewport.addEventListener("touchmove", this._bound.onTouchMove, { passive: false });
+    this.viewport.addEventListener("touchend", this._bound.end, { passive: true });
+    this.viewport.addEventListener("touchcancel", this._bound.end, { passive: true });
+
+    this.viewport.addEventListener("mousedown", this._bound.onMouseDown);
+    window.addEventListener("mousemove", this._bound.onMouseMove);
+    window.addEventListener("mouseup", this._bound.end);
+  }
+
+  unbindEvents() {
+    if (!this.viewport) return;
+    this.viewport.removeEventListener("touchstart", this._bound.onTouchStart);
+    this.viewport.removeEventListener("touchmove", this._bound.onTouchMove);
+    this.viewport.removeEventListener("touchend", this._bound.end);
+    this.viewport.removeEventListener("touchcancel", this._bound.end);
+    this.viewport.removeEventListener("mousedown", this._bound.onMouseDown);
+    window.removeEventListener("mousemove", this._bound.onMouseMove);
+    window.removeEventListener("mouseup", this._bound.end);
   }
 
   loop() {
@@ -188,7 +215,7 @@ class BasePreview {
       }
     }
     this.layout();
-    requestAnimationFrame(() => this.loop());
+    this._rafId = requestAnimationFrame(() => this.loop());
   }
 
   render() {}
@@ -199,6 +226,7 @@ class BasePreview {
 class CubePreview extends BasePreview {
   constructor(opts) {
     super(opts);
+    this.theme = opts.theme || {};
     this.prism = null;
     this.parallaxArt = null;
     this.faces = [];
@@ -211,6 +239,9 @@ class CubePreview extends BasePreview {
     this.pageDots.innerHTML = "";
     this.faces = [];
     this.dots = [];
+
+    this.viewport.style.background =
+      (this.theme && this.theme.previewGradient) || "var(--bg, #090b10)";
 
     this.parallaxArt = document.createElement("div");
     this.parallaxArt.className = "fs-parallax-art";
@@ -242,16 +273,21 @@ class CubePreview extends BasePreview {
         <div class="fs-shade-overlay"></div>
       `;
 
+      const gridEl = face.querySelector(".fs-app-grid");
+      if (gridEl) gridEl.style.transition = "opacity 0.25s ease";
+
       this.prism.appendChild(face);
       this.faces.push({
         el: face,
         shade: face.querySelector(".fs-shade-overlay"),
-        grid: face.querySelector(".fs-app-grid")
+        grid: gridEl
       });
 
       if (this.onLaunchApp) {
         face.querySelectorAll(".fs-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
+            if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
               label: item.dataset.label
@@ -291,15 +327,16 @@ class CubePreview extends BasePreview {
     this.faces.forEach((f, idx) => {
       f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
       const diff = this.progress - idx;
+      const isActive = Math.abs(diff) < 0.5;
       const diffDeg = Math.abs(diff) * 90;
       const darkness = BasePreview.clamp(diffDeg / 90, 0, 1) * 0.55;
       f.shade.style.background = `rgba(0,0,0,${darkness.toFixed(3)})`;
+      f.el.style.pointerEvents = isActive ? "auto" : "none";
 
       if (f.grid) {
         const shift = -diff * 22;
         f.grid.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
-        f.grid.style.opacity = Math.abs(diff) < 0.5 ? "1" : "0.25";
-        f.grid.style.transition = "opacity 0.3s ease";
+        f.grid.style.opacity = isActive ? "1" : "0.25";
       }
     });
 
@@ -358,6 +395,7 @@ class DepthPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".depth-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
@@ -479,6 +517,7 @@ class PlatformsPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".platforms-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
@@ -596,6 +635,7 @@ class StackPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".stack-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
@@ -716,6 +756,7 @@ class ArcPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".arc-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
@@ -837,6 +878,7 @@ class FlipPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".flip-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
@@ -949,6 +991,7 @@ class ZoomPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".zoom-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
@@ -1069,6 +1112,7 @@ class FanPreview extends BasePreview {
       if (this.onLaunchApp) {
         screen.querySelectorAll(".fan-app-item").forEach((item) => {
           item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
             if (Math.abs(idx - this.progress) > 0.5) return;
             this.onLaunchApp({
               packageName: item.dataset.package,
