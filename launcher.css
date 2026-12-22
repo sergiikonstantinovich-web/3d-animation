@@ -18,6 +18,7 @@ body {
   overflow: hidden;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
   position: relative;
   background: var(--bg);
 }
@@ -96,6 +97,7 @@ body {
   gap: 4px;
   cursor: pointer;
   flex-shrink: 0;
+  -webkit-touch-callout: none;
 }
 
 .dock-item:active .dock-icon {
@@ -122,6 +124,7 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
+  -webkit-user-drag: none;
 }
 
 .dock-name,
@@ -167,6 +170,8 @@ body {
 ) {
   padding: calc(22px + env(safe-area-inset-top)) 14px calc(152px + env(safe-area-inset-bottom));
   justify-content: center;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
 }
 
 :is(body, .real-launcher) :is(
@@ -193,6 +198,7 @@ body {
   align-items: center;
   justify-items: center;
   align-content: space-between;
+  transform: translateZ(0);
 }
 
 :is(body, .real-launcher) :is(
@@ -211,6 +217,8 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  -webkit-touch-callout: none;
+  transform: translateZ(0);
 }
 
 :is(body, .real-launcher) :is(
@@ -238,6 +246,7 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
+  -webkit-user-drag: none;
 }
 
 :is(body, .real-launcher) :is(
@@ -292,7 +301,12 @@ body {
   justify-content: center;
   pointer-events: none;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  will-change: transform, opacity;
   transition: opacity 0.18s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dnd-ghost.is-dragging {
+  transition: none;
 }
 
 .dnd-ghost img {
@@ -301,6 +315,7 @@ body {
   border-radius: 14px;
   object-fit: cover;
   display: block;
+  -webkit-user-drag: none;
 }
 
 .folder-mini-grid {
@@ -537,6 +552,7 @@ body {
   pointer-events: none;
   opacity: 0;
   transform: scale(0.96);
+  will-change: left, top, width, height, opacity, transform;
   transition:
     left 0.1s cubic-bezier(0.22, 1, 0.36, 1),
     top 0.1s cubic-bezier(0.22, 1, 0.36, 1),

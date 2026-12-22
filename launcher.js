@@ -378,11 +378,14 @@
 
       this.prism = document.createElement("div");
       this.prism.className = "fs-prism";
+      this.prism.style.willChange = "transform";
       this.viewport.appendChild(this.prism);
 
       this.pages.forEach((page, idx) => {
         const face = document.createElement("section");
         face.className = "fs-screen-face";
+        face.style.backfaceVisibility = "hidden";
+        face.style.webkitBackfaceVisibility = "hidden";
 
         const appsHtml = (page.apps || []).map((app) => this.renderAppItem("fs", app)).join("");
         face.innerHTML = `
@@ -391,7 +394,7 @@
         `;
 
         const gridEl = face.querySelector(".fs-app-grid");
-        if (gridEl) gridEl.style.transition = "opacity 0.25s ease";
+        if (gridEl) gridEl.style.willChange = "transform, opacity";
 
         this.prism.appendChild(face);
         this.faces.push({
@@ -436,21 +439,22 @@
       const radius = width * 0.5;
       const angle = -this.progress * 90;
 
-      this.prism.style.transform = `translateZ(${-radius}px) rotateY(${angle}deg)`;
+      this.prism.style.transform = `translateZ(${-radius}px) rotateY(${angle.toFixed(3)}deg)`;
 
       this.faces.forEach((f, idx) => {
         f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
         const diff = this.progress - idx;
-        const isActive = Math.abs(diff) < 0.5;
-        const diffDeg = Math.abs(diff) * 90;
-        const darkness = BasePreview.clamp(diffDeg / 90, 0, 1) * 0.55;
+        const absDiff = Math.abs(diff);
+        const isActive = absDiff < 0.5;
+        const darkness = BasePreview.clamp((absDiff * 90) / 90, 0, 1) * 0.55;
         f.shade.style.background = `rgba(0,0,0,${darkness.toFixed(3)})`;
         f.el.style.pointerEvents = isActive ? "auto" : "none";
 
         if (f.grid) {
           const shift = -diff * 22;
+          const gridOpacity = BasePreview.clamp(1 - absDiff * 0.75, 0.25, 1);
           f.grid.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
-          f.grid.style.opacity = isActive ? "1" : "0.25";
+          f.grid.style.opacity = gridOpacity.toFixed(3);
         }
       });
 
@@ -499,8 +503,15 @@
         this.pages.forEach((page, idx) => {
           const screen = document.createElement("section");
           screen.className = `${prefix}-screen`;
+          screen.style.backfaceVisibility = "hidden";
+          screen.style.webkitBackfaceVisibility = "hidden";
+          screen.style.willChange = "transform, opacity";
+
           const appsHtml = (page.apps || []).map((app) => this.renderAppItem(prefix, app)).join("");
           screen.innerHTML = `<div class="${prefix}-grid">${appsHtml}</div>`;
+          const gridEl = screen.querySelector(`.${prefix}-grid`);
+          if (gridEl) gridEl.style.willChange = "opacity, transform";
+
           track.appendChild(screen);
           this.screens.push(screen);
 
@@ -555,23 +566,25 @@
         z = -Math.min(offset, 2) * 500;
         scale = 1 - Math.min(offset, 2) * 0.12;
         opacity = Math.max(0, 0.35 - (offset - 1) * 0.1);
-        blur = Math.min(14, offset * 14);
+        blur = this.isDragging ? 0 : Math.min(14, offset * 14);
       } else if (offset < 0) {
         const gone = Math.min(-offset, 2);
         z = gone * 200;
         y = gone * 120;
         scale = 1 + gone * 0.15;
         opacity = Math.max(0, 1 - gone * 1.5);
-        blur = gone * 8;
+        blur = this.isDragging ? 0 : gone * 8;
       }
       scr.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale})`;
       scr.style.opacity = opacity.toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.filter = blur > 0.5 ? `blur(${blur.toFixed(1)}px)` : "none";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease, filter 0.55s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.5"; grid.style.transition = "opacity 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+      }
     });
   });
 
@@ -585,16 +598,18 @@
       const depthZ = offset > 0 ? -offset * 260 : 0;
       const scale = isActive ? 1 : Math.max(0.7, 1 - abs * 0.12);
       const opacity = isActive ? 1 : Math.max(0, 0.55 - abs * 0.15);
-      const blur = isActive ? 0 : Math.min(6, abs * 2);
+      const blur = (isActive || this.isDragging) ? 0 : Math.min(6, abs * 2);
       const gone = Math.max(-offset, 0);
       scr.style.transform = `translate3d(0, ${(depthY + gone * 260).toFixed(1)}px, ${(depthZ + gone * 200).toFixed(1)}px) scale(${scale})`;
       scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : opacity).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.filter = blur > 0 ? `blur(${blur.toFixed(1)}px)` : "none";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, filter 0.45s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.35"; grid.style.transition = "opacity 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+      }
     });
   });
 
@@ -614,11 +629,13 @@
       scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : 1).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(offset * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      const blur = isActive ? 0 : Math.min(12, abs * 4);
+      const blur = (isActive || this.isDragging) ? 0 : Math.min(12, abs * 4);
       scr.style.filter = blur > 0 ? `blur(${blur.toFixed(1)}px)` : "none";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, filter 0.45s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.45"; grid.style.transition = "opacity 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3);
+      }
     });
   });
 
@@ -634,11 +651,13 @@
       scr.style.opacity = (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2)).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      const blur = isActive ? 0 : Math.min(8, abs * 3);
+      const blur = (isActive || this.isDragging) ? 0 : Math.min(8, abs * 3);
       scr.style.filter = blur > 0 ? `blur(${blur.toFixed(1)}px)` : "none";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, filter 0.45s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.35"; grid.style.transition = "opacity 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+      }
     });
   });
 
@@ -654,9 +673,11 @@
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transformOrigin = offset > 0 ? "50% 0%" : "50% 100%";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.35"; grid.style.transition = "opacity 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+      }
     });
   });
 
@@ -673,9 +694,11 @@
       scr.style.opacity = opacity.toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.35"; grid.style.transition = "opacity 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+      }
     });
   });
 
@@ -690,9 +713,12 @@
       scr.style.opacity = (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22)).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      scr.style.transition = this.isDragging ? "none" : "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease";
+      scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) { grid.style.opacity = isActive ? "1" : "0.35"; grid.style.transform = isActive ? "scale(1)" : "scale(0.85)"; grid.style.transition = "opacity 0.3s ease, transform 0.3s ease"; }
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+        grid.style.transform = isActive ? "scale(1)" : "scale(0.85)";
+      }
     });
   });
 
