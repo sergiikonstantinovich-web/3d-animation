@@ -81,6 +81,15 @@
         animation: launcherSpin 0.8s linear infinite;
       }
       @keyframes launcherSpin { to { transform: rotate(360deg); } }
+      body.launcher-dnd-active [class$="-app-item"].is-empty {
+        opacity: 0.35;
+        border: 1.5px dashed rgba(56, 189, 248, 0.45);
+        border-radius: 18px;
+      }
+      body.launcher-dnd-active [class$="-app-item"].is-empty.dnd-drop-target {
+        opacity: 1;
+        background: rgba(56, 189, 248, 0.14);
+      }
     `;
     document.head.appendChild(style);
   }
@@ -997,12 +1006,14 @@
     dndBound = true;
 
     let timer = null;
-    let sourceMeta = null; // { kind: 'grid'|'dock'|'folder', pageIdx, slotIdx, appIdx, el }
+    let sourceMeta = null;
     let ghostEl = null;
     let dropTarget = null;
+    let dropLockUntil = 0;
     let startX = 0;
     let startY = 0;
     let active = false;
+    let folderCardRect = null;
 
     const state = { dragging: false, active: false, isDragging: false, suppressClick: false };
     global.__launcherDnD = state;
@@ -1019,10 +1030,12 @@
     }
 
     function destroyGhost() {
+      document.body.classList.remove("launcher-dnd-active");
       if (ghostEl) { ghostEl.remove(); ghostEl = null; }
       if (sourceMeta && sourceMeta.el) sourceMeta.el.classList.remove("dnd-source-dragging");
       clearTarget();
       sourceMeta = null;
+      folderCardRect = null;
     }
 
     function moveGhost(x, y) {
@@ -1038,12 +1051,14 @@
       state.isDragging = true;
       state.suppressClick = true;
       global.__launcherDragging = true;
+      document.body.classList.add("launcher-dnd-active");
       if (currentController && typeof currentController.resetGesture === "function") {
         currentController.resetGesture();
       }
 
       if (sourceMeta.kind === "folder") {
-        closeFolderModal();
+        const card = document.querySelector("#launcherFolderModal .folder-card");
+        folderCardRect = card ? card.getBoundingClientRect() : null;
       }
 
       sourceMeta.el.classList.add("dnd-source-dragging");
@@ -1057,15 +1072,18 @@
     }
 
     function findDropTarget(x, y) {
+      if (ghostEl) ghostEl.style.visibility = "hidden";
+      const el = document.elementFromPoint(x, y);
+      if (ghostEl) ghostEl.style.visibility = "visible";
+
       const dockEl = document.getElementById("dock");
       if (dockEl) {
         const r = dockEl.getBoundingClientRect();
         if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
-          const dockItem = document.elementFromPoint(x, y)?.closest(".dock-item");
+          const dockItem = el && el.closest(".dock-item");
           return dockItem || dockEl;
         }
       }
-      const el = document.elementFromPoint(x, y);
       if (!el) return null;
       const item = el.closest("[class$='-app-item']");
       if (!item || item === sourceMeta?.el) return null;
@@ -1095,21 +1113,30 @@
     }
 
     function commitDrop(target) {
-      if (!sourceMeta || !target) return;
+      if (!sourceMeta) return;
       const pages = normalizePages(currentPages);
       currentPages = pages;
+
+      const srcApp = extractSourceApp();
+      if (!srcApp) return;
+
+      if (!target) {
+        if (sourceMeta.kind === "folder") {
+          const slot = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
+          pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
+          persistState();
+          mountController(false, true);
+        }
+        return;
+      }
 
       const isDockTarget = target.id === "dock" || target.classList.contains("dock-item");
       const dstPageIdx = Number(target.dataset.page);
       const dstSlotIdx = Number(target.dataset.slot);
       const dstIsEmpty = target.dataset.empty === "1";
 
-      const srcApp = extractSourceApp();
-      if (!srcApp) return;
-
       if (isDockTarget) {
         if (isFolderItem(srcApp)) {
-          // Папки в док не кладём — возвращаем в пустой слот
           const slot = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
           pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
         } else {
@@ -1129,7 +1156,6 @@
       if (isNaN(dstPageIdx) || isNaN(dstSlotIdx) || !pages[dstPageIdx]) return;
       const dstApp = pages[dstPageIdx].apps[dstSlotIdx];
 
-      // 4. Перенос в пустое место сетки
       if (!dstApp || dstApp.__empty || dstIsEmpty) {
         pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
         persistState();
@@ -1137,7 +1163,6 @@
         return;
       }
 
-      // 2. Дроп на папку -> добавляем в папку
       if (isFolderItem(dstApp) && !isFolderItem(srcApp)) {
         dstApp.apps = dstApp.apps || [];
         if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) {
@@ -1148,13 +1173,13 @@
         return;
       }
 
-      // 2. Дроп приложения на приложение -> создаём папку
       if (!isFolderItem(dstApp) && !isFolderItem(srcApp)) {
+        const title = `Папка ${folderCounter++}`;
         pages[dstPageIdx].apps[dstSlotIdx] = {
           type: "folder",
-          id: "folder_" + (folderCounter++),
-          title: `Папка ${folderCounter - 1}`,
-          label: `Папка ${folderCounter - 1}`,
+          id: "folder_" + (folderCounter - 1),
+          title,
+          label: title,
           apps: [dstApp, srcApp]
         };
         persistState();
@@ -1162,7 +1187,6 @@
         return;
       }
 
-      // Фолбэк: меняем местами
       pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
       if (sourceMeta.kind === "grid" && pages[sourceMeta.pageIdx]) {
         pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = dstApp;
@@ -1221,10 +1245,25 @@
       }
       if (e.cancelable) e.preventDefault();
       moveGhost(pt.clientX, pt.clientY);
+
+      if (sourceMeta && sourceMeta.kind === "folder" && folderCardRect) {
+        const outside =
+          pt.clientX < folderCardRect.left - 12 ||
+          pt.clientX > folderCardRect.right + 12 ||
+          pt.clientY < folderCardRect.top - 12 ||
+          pt.clientY > folderCardRect.bottom + 12;
+        if (outside) {
+          folderCardRect = null;
+          closeFolderModal();
+        }
+      }
+
+      const now = performance.now();
       const nextTarget = findDropTarget(pt.clientX, pt.clientY);
-      if (nextTarget !== dropTarget) {
+      if (nextTarget !== dropTarget && (now >= dropLockUntil || !dropTarget)) {
         clearTarget();
         dropTarget = nextTarget;
+        dropLockUntil = now + 90;
         if (dropTarget) dropTarget.classList.add("dnd-drop-target");
       }
     }
