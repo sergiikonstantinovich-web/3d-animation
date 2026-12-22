@@ -457,3 +457,8 @@ body {
   opacity: 1;
   transform: scale(1);
 }
+
+[class$="-app-item"].is-empty {
+  visibility: hidden;
+  pointer-events: auto;
+}
