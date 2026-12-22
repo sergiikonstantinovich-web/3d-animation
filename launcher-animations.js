@@ -4,72 +4,12 @@
   if (global.__launcherAnimationsLoaded) return;
   global.__launcherAnimationsLoaded = true;
 
-  // ==================== ДАННЫЕ ДЛЯ РАБОЧЕГО СТОЛА ====================
-  const DEFAULT_PAGES = [
-    {
-      name: "Главная",
-      apps: [
-        { label: "Камера", icon: "📷", color: "#ef4444" },
-        { label: "Галерея", icon: "🖼️", color: "#f59e0b" },
-        { label: "Карты", icon: "🗺️", color: "#10b981" },
-        { label: "Музыка", icon: "🎵", color: "#ec4899" },
-        { label: "Заметки", icon: "📝", color: "#eab308" },
-        { label: "Настройки", icon: "⚙️", color: "#64748b" },
-        { label: "Браузер", icon: "🌐", color: "#3b82f6" },
-        { label: "Почта", icon: "✉️", color: "#06b6d4" },
-        { label: "Часы", icon: "⏰", color: "#8b5cf6" }
-      ]
-    },
-    {
-      name: "Игры и 3D",
-      apps: [
-        { label: "Neon Tap", icon: "🔮", color: "#a855f7" },
-        { label: "Arena 3v3", icon: "⚔️", color: "#f43f5e" },
-        { label: "Trellis", icon: "🧊", color: "#38bdf8" },
-        { label: "Shaders", icon: "✨", color: "#f97316" },
-        { label: "Rigs", icon: "🦴", color: "#22c55e" },
-        { label: "Build CI", icon: "🛠️", color: "#6366f1" },
-        { label: "Git", icon: "🌿", color: "#14b8a6" },
-        { label: "FPS Test", icon: "📊", color: "#eab308" },
-        { label: "Assets", icon: "📦", color: "#d946ef" }
-      ]
-    },
-    {
-      name: "Утилиты",
-      apps: [
-        { label: "Файлы", icon: "📁", color: "#0ea5e9" },
-        { label: "Таймер", icon: "⏱️", color: "#f59e0b" },
-        { label: "Траты", icon: "💳", color: "#10b981" },
-        { label: "Bluetooth", icon: "🔵", color: "#2563eb" },
-        { label: "Сканер", icon: "🔍", color: "#84cc16" },
-        { label: "Кальк", icon: "🧮", color: "#6b7280" },
-        { label: "VPN", icon: "🛡️", color: "#14b8a6" },
-        { label: "Архив", icon: "🗜️", color: "#a855f7" },
-        { label: "Фонарик", icon: "🔦", color: "#fbbf24" }
-      ]
-    },
-    {
-      name: "Медиа",
-      apps: [
-        { label: "Видео", icon: "🎬", color: "#e11d48" },
-        { label: "Подкасты", icon: "🎙️", color: "#9333ea" },
-        { label: "Книги", icon: "📚", color: "#d97706" },
-        { label: "Радио", icon: "📻", color: "#0284c7" },
-        { label: "Фото", icon: "🌅", color: "#f97316" },
-        { label: "Диктофон", icon: "🎤", color: "#dc2626" },
-        { label: "Плейлист", icon: "🎧", color: "#db2777" },
-        { label: "Скрины", icon: "📱", color: "#4f46e5" },
-        { label: "Избранное", icon: "⭐", color: "#eab308" }
-      ]
-    }
-  ];
-
   // ==================== БАЗОВЫЙ КЛАСС ====================
   class BasePreview {
     constructor({ viewport, pageDots, pages, onLaunchApp }) {
       this.viewport = viewport;
       this.pageDots = pageDots;
-      this.pages = Array.isArray(pages) && pages.length > 0 ? pages : DEFAULT_PAGES;
+      this.pages = Array.isArray(pages) ? pages : [];
       this.onLaunchApp = typeof onLaunchApp === "function" ? onLaunchApp : null;
 
       this.progress = 0;
@@ -165,7 +105,8 @@
 
         const width = this.viewport.clientWidth || 360;
         const delta = -((x - this.startX) / width) * this.sensitivity;
-        this.progress = BasePreview.clamp(this.startProgress + delta, 0, this.pages.length - 1);
+        const maxIdx = Math.max(0, this.pages.length - 1);
+        this.progress = BasePreview.clamp(this.startProgress + delta, 0, maxIdx);
         this.layout();
       };
 
@@ -173,14 +114,14 @@
         if (!this.isDragging) return;
         this.isDragging = false;
 
+        const max = Math.max(0, this.pages.length - 1);
         if (global.__launcherDragging) {
-          this.targetIndex = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
+          this.targetIndex = BasePreview.clamp(Math.round(this.progress), 0, max);
           return;
         }
 
         const moved = this.progress - this.startProgress;
         const baseIndex = Math.round(this.startProgress);
-        const max = this.pages.length - 1;
 
         if (this.velocityX < -0.25 || moved > 0.18) {
           this.targetIndex = BasePreview.clamp(baseIndex + 1, 0, max);
@@ -270,6 +211,8 @@
       this.viewport.style.background =
         (this.theme && this.theme.previewGradient) || "var(--bg, #090b10)";
 
+      if (!this.pages.length) return;
+
       this.parallaxArt = document.createElement("div");
       this.parallaxArt.className = "fs-parallax-art";
       this.viewport.appendChild(this.parallaxArt);
@@ -319,6 +262,7 @@
     }
 
     layout() {
+      if (!this.prism || !this.pages.length) return;
       const width = this.viewport.clientWidth || 360;
       const radius = width * 0.5;
       const angle = -this.progress * 90;
@@ -371,6 +315,8 @@
       this.viewport.style.background =
         (this.theme && this.theme.previewGradient) || this.cfg.defaultBg;
 
+      if (!this.pages.length) return;
+
       const track = document.createElement("div");
       track.className = `${this.cfg.prefix}-track`;
 
@@ -409,6 +355,7 @@
     }
 
     layout() {
+      if (!this.screens.length || !this.pages.length) return;
       const base = this.progress;
       this.screens.forEach((scr, idx) => {
         const offset = idx - base;
@@ -521,6 +468,6 @@
     return new ScreenTrackPreview(opts, preset);
   }
 
-  global.DEFAULT_PAGES = DEFAULT_PAGES;
+  global.DEFAULT_PAGES = [];
   global.createAnimationController = createAnimationController;
 })(window);
