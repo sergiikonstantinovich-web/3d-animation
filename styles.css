@@ -15,21 +15,61 @@
 html,
 body {
   width: 100%;
-  height: 100%;
   min-height: 100dvh;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg, #090b10);
+  color: var(--text, #f9fafb);
   font-family: system-ui, -apple-system, sans-serif;
-  overflow: hidden;
 }
 
-body {
+/* Общие точки пагинации */
+.fs-page-dots,
+.depth-page-dots,
+.platforms-page-dots,
+.stack-page-dots,
+.arc-page-dots,
+.flip-page-dots,
+.zoom-page-dots,
+.fan-page-dots {
+  position: absolute;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 10px;
+  z-index: 100;
 }
 
-.viewport-3d {
+.fs-dot,
+.depth-dot,
+.platforms-dot,
+.stack-dot,
+.arc-dot,
+.flip-dot,
+.zoom-dot,
+.fan-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+  transition: background-color 0.25s ease, transform 0.25s ease;
+}
+
+.fs-dot.active,
+.depth-dot.active,
+.platforms-dot.active,
+.stack-dot.active,
+.arc-dot.active,
+.flip-dot.active,
+.zoom-dot.active,
+.fan-dot.active {
+  background: #ffffff;
+  transform: scale(1.2);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+}
+
+/* Общие 3D-вьюпорты и сетки для превью/экранов */
+.fs-viewport {
   width: 100vw;
   height: 100dvh;
   perspective: 1100px;
@@ -38,427 +78,221 @@ body {
   touch-action: none;
   user-select: none;
   position: relative;
-  background: var(--bg);
 }
 
-.page-dots {
+.depth-viewport,
+.platforms-viewport,
+.stack-viewport,
+.arc-viewport,
+.flip-viewport,
+.zoom-viewport,
+.fan-viewport {
   position: absolute;
-  bottom: calc(26px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  z-index: 10;
-  padding: 6px 12px;
+  inset: 0;
+  overflow: hidden;
+  perspective: 1200px;
+  touch-action: none;
+  user-select: none;
 }
 
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.32);
-  transition: background-color 0.25s ease, transform 0.25s ease;
-  cursor: pointer;
+.depth-viewport,
+.stack-viewport,
+.zoom-viewport,
+.fan-viewport {
+  perspective-origin: 50% 50%;
 }
 
-.dot.active {
-  background: #ffffff;
-  transform: scale(1.2);
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+.platforms-viewport {
+  perspective-origin: 50% 40%;
 }
 
-/* ===== Dock ===== */
-.dock {
+.depth-track,
+.platforms-track,
+.stack-track,
+.arc-track,
+.flip-track,
+.zoom-track,
+.fan-track {
   position: absolute;
-  bottom: calc(60px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.fs-screen-face,
+.depth-screen,
+.platforms-screen,
+.stack-screen,
+.arc-screen,
+.flip-screen,
+.zoom-screen,
+.fan-screen {
+  position: absolute;
+  inset: 0;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
   justify-content: center;
-  gap: 18px;
-  padding: 10px 18px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 24px;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
-  z-index: 30;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.18s ease;
-  max-width: calc(100vw - 32px);
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
+  backface-visibility: hidden;
 }
 
-.dock.visible {
-  opacity: 1;
-  pointer-events: auto;
+.fs-screen-face {
+  background: transparent;
+  overflow: visible;
 }
 
-/* Сохраняем центрирование dock при наведении */
-.dock.dnd-drop-target {
-  transform: translateX(-50%);
-  outline: 2px solid var(--accent, #38bdf8);
-  outline-offset: 2px;
+.depth-screen,
+.platforms-screen,
+.flip-screen {
+  transform-style: preserve-3d;
+  will-change: transform, opacity, filter;
 }
 
-.dock-item {
+.stack-screen {
+  transform-style: preserve-3d;
+  will-change: transform, opacity, filter;
+}
+
+.zoom-screen,
+.fan-screen {
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.arc-screen {
+  will-change: transform, opacity, filter;
+}
+
+.fs-app-grid,
+.depth-grid,
+.platforms-grid,
+.stack-grid,
+.arc-grid,
+.flip-grid,
+.zoom-grid,
+.fan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px 16px;
+  align-items: center;
+  justify-items: center;
+  margin: auto 0;
+  max-width: 420px;
+  width: 100%;
+  align-self: center;
+}
+
+.fs-app-grid {
+  will-change: transform;
+}
+
+.platforms-grid {
+  position: relative;
+  z-index: 2;
+}
+
+.fs-app-item,
+.depth-app-item,
+.platforms-app-item,
+.stack-app-item,
+.arc-app-item,
+.flip-app-item,
+.zoom-app-item,
+.fan-app-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
+  gap: 8px;
+  width: 100%;
 }
 
-.dock-item:active .dock-icon {
-  transform: scale(0.9);
-}
-
-.dock-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+.fs-app-icon,
+.depth-app-icon,
+.platforms-app-icon,
+.stack-app-icon,
+.arc-app-icon,
+.flip-app-icon,
+.zoom-app-icon,
+.fan-app-icon {
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
   display: grid;
   place-items: center;
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 700;
   color: #fff;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   overflow: hidden;
-  transition: transform 0.12s ease;
 }
 
-.dock-icon img {
+.fs-app-icon img,
+.depth-app-icon img,
+.platforms-app-icon img,
+.stack-app-icon img,
+.arc-app-icon img,
+.flip-app-icon img,
+.zoom-app-icon img,
+.fan-app-icon img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.dock-name {
-  font-size: 10px;
-  color: var(--text);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+.fs-app-name,
+.depth-app-name,
+.platforms-app-name,
+.stack-app-name,
+.arc-app-name,
+.flip-app-name,
+.zoom-app-name,
+.fan-app-name {
+  font-size: 12px;
+  color: #f9fafb;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 64px;
-  opacity: 0.85;
+  max-width: 84px;
 }
 
-@media (max-width: 360px) {
-  .dock {
-    gap: 12px;
-    padding: 8px 14px;
-  }
-  .dock-icon {
-    width: 42px;
-    height: 42px;
-    font-size: 18px;
-  }
-  .dock-name {
-    font-size: 9px;
-    max-width: 54px;
-  }
-}
-
-/* ==================== DRAG-AND-DROP, DOCK И АНИМАЦИЯ ПАПОК ==================== */
-.dnd-drop-target {
-  outline: 2px solid var(--accent, #38bdf8);
-  outline-offset: 2px;
-  border-radius: 18px;
-  transition: outline-color 0.16s ease;
-}
-
-.dnd-source-dragging {
-  opacity: 0.42;
-}
-
-.dnd-ghost {
-  position: fixed;
+.fs-parallax-art {
+  position: absolute;
   top: 0;
   left: 0;
-  z-index: 9999;
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
-  background: var(--card, rgba(56, 189, 248, 0.22));
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
-  transition: opacity 0.18s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.dnd-ghost img {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  object-fit: cover;
-  display: block;
-}
-
-/* Мини-сетка превью внутри папки (на рабочем столе и в dock) */
-.folder-mini-grid {
-  width: 100%;
   height: 100%;
-  padding: 5px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-}
-
-.folder-mini-grid img {
-  width: 100%;
-  height: 100%;
-  border-radius: 4px;
-  object-fit: cover;
-  display: block;
-}
-
-/* Модалка папки: чистый оверлей без белых коробок */
-.folder-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  visibility: hidden;
+  width: 240vw;
+  background-image:
+    radial-gradient(circle at 18% 35%, rgba(56, 189, 248, 0.28), transparent 32%),
+    radial-gradient(circle at 48% 65%, rgba(168, 85, 247, 0.28), transparent 36%),
+    radial-gradient(circle at 76% 28%, rgba(244, 63, 94, 0.25), transparent 34%),
+    linear-gradient(115deg, #0b1020 0%, #171530 35%, #102428 70%, #1f1124 100%);
+  will-change: transform;
   pointer-events: none;
-  transition: opacity 0.24s ease, visibility 0.24s ease;
+  z-index: 0;
 }
 
-.folder-modal.open {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-}
-
-.folder-modal.hidden {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.folder-backdrop {
+.fs-art-vignette {
   position: absolute;
   inset: 0;
-  background: rgba(5, 8, 15, 0.62);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-
-.folder-card {
-  position: relative;
+  background: radial-gradient(circle at 50% 50%, rgba(9, 11, 16, 0.15) 0%, rgba(9, 11, 16, 0.65) 100%);
+  pointer-events: none;
   z-index: 1;
-  width: min(90vw, 372px);
-  max-height: 78vh;
-  padding: 20px 16px;
-  border-radius: 28px;
-  background: rgba(15, 18, 28, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-  overflow-y: auto;
-  transform: scale(0.92);
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.folder-modal.open .folder-card {
-  transform: scale(1);
-}
-
-.folder-modal.closing .folder-card {
-  transform: scale(0.92);
-}
-
-.folder-title-input {
-  display: block;
-  width: 100%;
-  margin: 0 auto 14px;
-  padding: 4px 8px;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--text, #f9fafb);
-  font-size: 18px;
-  font-weight: 600;
-  text-align: center;
-  appearance: none;
-  -webkit-appearance: none;
-}
-
-.folder-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px 10px;
-  width: 100%;
-  justify-items: center;
-}
-
-.folder-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  text-align: center;
-  color: var(--text, #f9fafb);
-  font-size: 11px;
-  line-height: 1.25;
-  animation: folderItemIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.folder-item span {
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.folder-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--card, rgba(255, 255, 255, 0.1));
-  flex-shrink: 0;
-}
-
-.folder-icon img {
+.fs-prism {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  display: block;
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  z-index: 2;
 }
 
-.folder-add-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 18px auto 0;
-  padding: 8px 18px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: var(--text, #f9fafb);
-  font-size: 13px;
-  appearance: none;
-  -webkit-appearance: none;
-  cursor: pointer;
-}
-
-@keyframes folderItemIn {
-  from {
-    opacity: 0;
-    transform: scale(0.78);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-/* Пикер «+ Добавить» внутри папки */
-.folder-picker {
-  position: fixed;
+.fs-shade-overlay {
+  position: absolute;
   inset: 0;
-  z-index: 950;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.folder-picker-card {
-  width: min(90vw, 360px);
-  max-height: 70vh;
-  overflow-y: auto;
-  border-radius: 22px;
-  background: rgba(15, 18, 28, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: var(--text, #f9fafb);
-  padding: 14px;
-}
-
-.folder-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.picker-close {
-  background: transparent;
-  border: none;
-  color: inherit;
-  font-size: 16px;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-
-.picker-row {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  border-radius: 12px;
-  color: inherit;
-  padding: 10px 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.picker-row:active {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-/* Подсветка пустого слота сетки под пальцем во время перетаскивания */
-.dnd-slot-preview {
-  position: fixed;
-  z-index: 850;
-  border-radius: 18px;
-  border: 2px dashed var(--accent, #38bdf8);
-  background: rgba(56, 189, 248, 0.08);
   pointer-events: none;
-  opacity: 0;
-  transform: scale(0.96);
-  transition:
-    left 0.1s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.1s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.1s ease,
-    height 0.1s ease,
-    opacity 0.14s ease,
-    transform 0.14s ease;
-}
-
-.dnd-slot-preview.visible {
-  opacity: 1;
-  transform: scale(1);
-}
-
-[class$="-app-item"].is-empty {
-  visibility: hidden;
-  pointer-events: auto;
 }

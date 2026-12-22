@@ -44,13 +44,15 @@ jobs:
           mkdir -p app/src/main/assets/public
 
           [ -f index.html ] && cp index.html app/src/main/assets/public/
+          [ -f index.css ] && cp index.css app/src/main/assets/public/
+          [ -f index.js ] && cp index.js app/src/main/assets/public/
+          [ -f index-animations.js ] && cp index-animations.js app/src/main/assets/public/
           [ -f launcher.html ] && cp launcher.html app/src/main/assets/public/
-          [ -f styles.css ] && cp styles.css app/src/main/assets/public/
+          [ -f launcher.css ] && cp launcher.css app/src/main/assets/public/
           [ -f launcher.js ] && cp launcher.js app/src/main/assets/public/
-          [ -f themes.css ] && cp themes.css app/src/main/assets/public/
-          [ -f themes.js ] && cp themes.js app/src/main/assets/public/
+          [ -f launcher-animations.js ] && cp launcher-animations.js app/src/main/assets/public/
+          [ -f styles.css ] && cp styles.css app/src/main/assets/public/
           [ -f themes.json ] && cp themes.json app/src/main/assets/public/
-          [ -f animations.js ] && cp animations.js app/src/main/assets/public/
           [ -f eruda.min.js ] && cp eruda.min.js app/src/main/assets/public/
           echo "=== assets contents ==="
           ls -la app/src/main/assets/public/

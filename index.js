@@ -1,5 +1,10 @@
 // ==================== РЕНДЕР КАРТОЧКИ ====================
 class ThemeCardRenderer {
+  static getPagesCount() {
+    const pages = globalThis.DEFAULT_PAGES;
+    return Array.isArray(pages) ? pages.length : 4;
+  }
+
   static dotsHtml(count) {
     return Array.from({ length: count })
       .map((_, i) => `<span class="${i === 0 ? "active" : ""}"></span>`)
@@ -7,7 +12,7 @@ class ThemeCardRenderer {
   }
 
   static miniGrid(accent, bg) {
-    return Array.from({length:9})
+    return Array.from({ length: 9 })
       .map(() => `<span style="background:${bg};border:1px solid ${accent}55"></span>`)
       .join("");
   }
@@ -16,6 +21,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#38bdf8";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(56,189,248,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-cube" style="background:${gradient}">
@@ -28,7 +34,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -38,6 +44,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#00f0ff";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(0,240,255,0.12)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-depth" style="background:${gradient}">
@@ -53,7 +60,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -63,6 +70,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#ff7a45";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(255,122,69,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-platforms" style="background:${gradient}">
@@ -78,7 +86,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -88,6 +96,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#10b981";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(16,185,129,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-stack" style="background:${gradient}">
@@ -99,7 +108,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -109,6 +118,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#8b5cf6";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(139,92,246,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-arc" style="background:${gradient}">
@@ -124,7 +134,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -134,6 +144,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#0ea5e9";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(14,165,233,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-flip" style="background:${gradient}">
@@ -146,7 +157,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -156,6 +167,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#e11d48";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(225,29,72,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-zoom" style="background:${gradient}">
@@ -168,7 +180,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -178,6 +190,7 @@ class ThemeCardRenderer {
     const gradient = theme.previewGradient || "#1f2937";
     const accent = (theme.colors && theme.colors.accent) || "#f59e0b";
     const cardBg = (theme.colors && theme.colors.card) || "rgba(245,158,11,0.15)";
+    const pagesCount = this.getPagesCount();
 
     return `
       <div class="theme-preview theme-preview-fan" style="background:${gradient}">
@@ -193,7 +206,7 @@ class ThemeCardRenderer {
           </div>
         </div>
         <div class="ribbon-preview-dots">
-          ${this.dotsHtml(DEFAULT_PAGES.length)}
+          ${this.dotsHtml(pagesCount)}
         </div>
       </div>
     `;
@@ -253,7 +266,6 @@ class ThemesScreen {
           return;
         }
 
-        // 🔥 Кастомный диалог подтверждения
         this.showConfirmDialog(
           `Применить тему «${theme.name}» к рабочему столу?`,
           () => {
@@ -267,7 +279,6 @@ class ThemesScreen {
     this.load();
   }
 
-  // 🔥 Кастомный диалог (вместо confirm)
   showConfirmDialog(message, onConfirm) {
     const overlay = document.createElement("div");
     overlay.className = "confirm-overlay";
@@ -294,7 +305,6 @@ class ThemesScreen {
     });
   }
 
-  // 🔥 Загрузка themes.json через XMLHttpRequest (работает на file:// в WebView)
   loadThemesJson() {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -468,12 +478,15 @@ class ThemesScreen {
     document.body.appendChild(pulse);
     setTimeout(() => { scan.remove(); pulse.remove(); }, 600);
 
-    this.activePreview = createAnimationController(type, {
-      viewport: fsViewport,
-      pageDots: fsPageDots,
-      theme
-    });
-    this.activePreview.start();
+    const createCtrl = globalThis.createAnimationController || window.IndexPreviewEngine?.createPreview;
+    if (typeof createCtrl === "function") {
+      this.activePreview = createCtrl(type, {
+        viewport: fsViewport,
+        pageDots: fsPageDots,
+        theme
+      });
+      this.activePreview.start();
+    }
 
     document.body.classList.add("fs-open");
   }
