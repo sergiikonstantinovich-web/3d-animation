@@ -67,12 +67,30 @@
     setTimeout(() => loader.remove(), 220);
   }
 
+  function removeStaticBootLoader() {
+    const boot = document.getElementById("bootLoader");
+    if (!boot) return;
+    boot.classList.add("is-hidden");
+    setTimeout(() => boot.remove(), 220);
+  }
+
   function isDnDActive() {
     const dnd = global.__launcherDnD;
     return Boolean(
       global.__launcherDragging ||
       (dnd && (dnd.dragging || dnd.active || dnd.isDragging))
     );
+  }
+
+  function emitRendered(detail) {
+    try {
+      document.dispatchEvent(new CustomEvent("launcher:rendered", { detail }));
+    } catch (_) {}
+    if (typeof global.__launcherOnRendered === "function") {
+      try {
+        global.__launcherOnRendered(detail);
+      } catch (_) {}
+    }
   }
 
   // ==================== БАЗОВЫЙ КЛАСС ====================
@@ -134,6 +152,17 @@
       `;
     }
 
+    setPages(pages, keepIndex = true) {
+      this.pages = Array.isArray(pages) ? pages : [];
+      const maxIdx = Math.max(0, this.pages.length - 1);
+      const nextIdx = keepIndex
+        ? BasePreview.clamp(Math.round(this.targetIndex), 0, maxIdx)
+        : 0;
+      this.progress = nextIdx;
+      this.targetIndex = nextIdx;
+      this.render();
+    }
+
     start(initialIndex = 0) {
       this.stop();
       if (!this.viewport) return;
@@ -150,11 +179,20 @@
     stop() {
       this.running = false;
       this.isDragging = false;
+      this.swipeLocked = false;
       if (this._rafId) {
         cancelAnimationFrame(this._rafId);
         this._rafId = null;
       }
       this.unbindEvents();
+    }
+
+    resetGesture() {
+      this.isDragging = false;
+      this.swipeLocked = false;
+      this.velocityX = 0;
+      const max = Math.max(0, this.pages.length - 1);
+      this.targetIndex = BasePreview.clamp(Math.round(this.progress), 0, max);
     }
 
     bindEvents() {
@@ -174,8 +212,7 @@
 
       this._bound.move = (x, y) => {
         if (isDnDActive()) {
-          this.isDragging = false;
-          this.swipeLocked = false;
+          this.resetGesture();
           return;
         }
         const dx = x - this.startX;
@@ -237,7 +274,7 @@
 
       this._bound.onTouchMove = (e) => {
         if (isDnDActive()) {
-          this.isDragging = false;
+          this.resetGesture();
           return;
         }
         if (e.touches && e.touches.length === 1) {
@@ -251,7 +288,13 @@
         this._bound.start(e.clientX, e.clientY);
       };
 
-      this._bound.onMouseMove = (e) => this._bound.move(e.clientX, e.clientY);
+      this._bound.onMouseMove = (e) => {
+        if (isDnDActive()) {
+          this.resetGesture();
+          return;
+        }
+        this._bound.move(e.clientX, e.clientY);
+      };
 
       this.viewport.addEventListener("touchstart", this._bound.onTouchStart, { passive: true });
       this.viewport.addEventListener("touchmove", this._bound.onTouchMove, { passive: false });
@@ -277,7 +320,10 @@
 
     loop() {
       if (!this.running) return;
-      if (!this.isDragging && !isDnDActive()) {
+      if (isDnDActive()) {
+        this.isDragging = false;
+        this.swipeLocked = false;
+      } else if (!this.isDragging) {
         this.progress += (this.targetIndex - this.progress) * 0.11;
         if (Math.abs(this.targetIndex - this.progress) < 0.001) {
           this.progress = this.targetIndex;
@@ -314,6 +360,7 @@
 
       if (!this.pages.length) {
         showLoader(this.viewport, "Загрузка приложений…");
+        emitRendered({ type: "cube", pagesCount: 0 });
         return;
       }
 
@@ -364,6 +411,7 @@
 
       this.layout();
       hideLoader(this.viewport);
+      emitRendered({ type: "cube", pagesCount: this.pages.length });
     }
 
     layout() {
@@ -422,6 +470,7 @@
 
       if (!this.pages.length) {
         showLoader(this.viewport, "Загрузка приложений…");
+        emitRendered({ type: this.cfg.prefix, pagesCount: 0 });
         return;
       }
 
@@ -461,6 +510,7 @@
       this.viewport.appendChild(track);
       this.layout();
       hideLoader(this.viewport);
+      emitRendered({ type: this.cfg.prefix, pagesCount: this.pages.length });
     }
 
     layout() {
@@ -577,6 +627,146 @@
     return new ScreenTrackPreview(opts, preset);
   }
 
+  let currentTheme = null;
+  let currentType = "cube";
+  let currentPages = DEFAULT_PAGES;
+  let currentDock = [];
+  let currentController = null;
+  let dockDelegationBound = false;
+
+  function ensureDockDelegation(dockEl) {
+    if (!dockEl || dockDelegationBound) return;
+    dockDelegationBound = true;
+    dockEl.addEventListener("click", (e) => {
+      const item = e.target.closest(".dock-item");
+      if (!item || !dockEl.contains(item)) return;
+      if (!BasePreview.canLaunch()) return;
+      if (global.AndroidBridge && global.AndroidBridge.launchApp) {
+        global.AndroidBridge.launchApp(item.dataset.package || "", item.dataset.label || "");
+      }
+    });
+  }
+
+  function renderDock() {
+    const dockEl = document.getElementById("dock");
+    if (!dockEl) return;
+    ensureDockDelegation(dockEl);
+
+    const items = Array.isArray(currentDock) ? currentDock.slice(0, 4) : [];
+    dockEl.classList.toggle("visible", items.length > 0);
+    if (!items.length) {
+      dockEl.innerHTML = "";
+      return;
+    }
+
+    dockEl.innerHTML = items.map((app) => `
+      <div class="dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}">
+        <div class="dock-icon" style="background:${app.color || "var(--card)"}">
+          ${app.iconBase64
+            ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
+            : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
+        </div>
+        <span class="dock-label">${app.label || ""}</span>
+      </div>
+    `).join("");
+  }
+
+  function mountController(forceRecreate = false, keepIndex = true) {
+    const viewport = document.getElementById("viewport");
+    if (!viewport) return;
+    const pageDots = document.getElementById("pageDots");
+    const nextType = (currentTheme && (currentTheme.animation || currentTheme.id)) || "cube";
+    const prevIndex = currentController ? Math.round(currentController.targetIndex) : 0;
+
+    if (!currentController || forceRecreate || nextType !== currentType) {
+      if (currentController && typeof currentController.stop === "function") {
+        currentController.stop();
+      }
+      currentType = nextType;
+      currentController = createAnimationController(nextType, {
+        viewport,
+        pageDots,
+        pages: currentPages,
+        theme: currentTheme || {},
+        onLaunchApp: (app) => {
+          if (global.AndroidBridge && global.AndroidBridge.launchApp) {
+            global.AndroidBridge.launchApp(app.packageName || "", app.label || "");
+          }
+        }
+      });
+      global.__launcherController = currentController;
+      currentController.start(keepIndex ? prevIndex : 0);
+    } else {
+      currentController.theme = currentTheme || {};
+      currentController.setPages(currentPages, keepIndex);
+    }
+    renderDock();
+  }
+
+  function tryHydrateFromBridge() {
+    const bridge = global.AndroidBridge;
+    if (!bridge) return;
+
+    try {
+      if (typeof bridge.getAppliedTheme === "function") {
+        const rawTheme = bridge.getAppliedTheme();
+        if (rawTheme) {
+          const parsedTheme = typeof rawTheme === "string" ? JSON.parse(rawTheme) : rawTheme;
+          if (parsedTheme && typeof parsedTheme === "object") {
+            currentTheme = parsedTheme;
+          }
+        }
+      }
+    } catch (_) {}
+
+    try {
+      if (typeof bridge.getDockApps === "function") {
+        const rawDock = bridge.getDockApps();
+        if (rawDock) {
+          const parsedDock = typeof rawDock === "string" ? JSON.parse(rawDock) : rawDock;
+          if (Array.isArray(parsedDock)) {
+            currentDock = parsedDock;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
   global.DEFAULT_PAGES = DEFAULT_PAGES;
   global.createAnimationController = createAnimationController;
+  global.LauncherAPI = Object.assign({}, global.LauncherAPI, {
+    setTheme(theme) {
+      currentTheme = theme || {};
+      mountController(true, true);
+    },
+    setPages(pages) {
+      if (Array.isArray(pages)) {
+        currentPages = pages;
+        mountController(false, true);
+        if (pages.length) removeStaticBootLoader();
+      }
+    },
+    setDock(dock, resetDock = false) {
+      currentDock = Array.isArray(dock) ? dock : [];
+      if (resetDock) {
+        dockDelegationBound = false;
+      }
+      renderDock();
+      if (currentDock.length) removeStaticBootLoader();
+    }
+  });
+
+  const bootInit = () => {
+    tryHydrateFromBridge();
+    mountController(true, false);
+    if (currentDock.length) {
+      removeStaticBootLoader();
+    }
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootInit, { once: true });
+  } else {
+    bootInit();
+  }
 })(window);

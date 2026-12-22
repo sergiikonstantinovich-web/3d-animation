@@ -14,6 +14,11 @@
     );
   }
 
+  function isClickSuppressed() {
+    const dnd = global.__launcherDnD;
+    return Boolean(isDnDActive() || (dnd && dnd.suppressClick));
+  }
+
   function ensureLoaderStyles() {
     if (document.getElementById("launcher-loader-style")) return;
     const style = document.createElement("style");
@@ -81,6 +86,17 @@
     setTimeout(() => boot.remove(), 220);
   }
 
+  function emitRendered(detail) {
+    try {
+      document.dispatchEvent(new CustomEvent("launcher:rendered", { detail }));
+    } catch (_) {}
+    if (typeof global.__launcherOnRendered === "function") {
+      try {
+        global.__launcherOnRendered(detail);
+      } catch (_) {}
+    }
+  }
+
   // ==================== БАЗОВЫЙ КЛАСС ====================
   class BasePreview {
     constructor({ viewport, pageDots, pages, onLaunchApp }) {
@@ -111,8 +127,7 @@
     }
 
     static canLaunch() {
-      const dnd = global.__launcherDnD;
-      return !isDnDActive() && !(dnd && dnd.suppressClick);
+      return !isClickSuppressed();
     }
 
     renderIcon(app) {
@@ -173,6 +188,14 @@
       this.unbindEvents();
     }
 
+    resetGesture() {
+      this.isDragging = false;
+      this.swipeLocked = false;
+      this.velocityX = 0;
+      const max = Math.max(0, this.pages.length - 1);
+      this.targetIndex = BasePreview.clamp(Math.round(this.progress), 0, max);
+    }
+
     bindEvents() {
       this.unbindEvents();
 
@@ -190,8 +213,7 @@
 
       this._bound.move = (x, y) => {
         if (isDnDActive()) {
-          this.isDragging = false;
-          this.swipeLocked = false;
+          this.resetGesture();
           return;
         }
         const dx = x - this.startX;
@@ -254,8 +276,7 @@
 
       this._bound.onTouchMove = (e) => {
         if (isDnDActive()) {
-          this.isDragging = false;
-          this.swipeLocked = false;
+          this.resetGesture();
           return;
         }
         if (e.touches && e.touches.length === 1) {
@@ -270,6 +291,10 @@
       };
 
       this._bound.onMouseMove = (e) => {
+        if (isDnDActive()) {
+          this.resetGesture();
+          return;
+        }
         if (!this.swipeLocked && !this.isDragging) return;
         this._bound.move(e.clientX, e.clientY);
       };
@@ -298,7 +323,10 @@
 
     loop() {
       if (!this.running) return;
-      if (!this.isDragging && !isDnDActive()) {
+      if (isDnDActive()) {
+        this.isDragging = false;
+        this.swipeLocked = false;
+      } else if (!this.isDragging) {
         this.progress += (this.targetIndex - this.progress) * 0.11;
         if (Math.abs(this.targetIndex - this.progress) < 0.001) {
           this.progress = this.targetIndex;
@@ -336,6 +364,7 @@
 
       if (!this.pages.length) {
         showLoader(this.viewport, (this.theme && this.theme.name) || "Загрузка…");
+        emitRendered({ type: "cube", pagesCount: 0 });
         return;
       }
 
@@ -398,6 +427,7 @@
 
       this.layout();
       hideLoader(this.viewport);
+      emitRendered({ type: "cube", pagesCount: this.pages.length });
     }
 
     layout() {
@@ -459,6 +489,7 @@
 
         if (!this.pages.length) {
           showLoader(this.viewport, (this.theme && this.theme.name) || "Загрузка…");
+          emitRendered({ type: prefix, pagesCount: 0 });
           return;
         }
 
@@ -501,6 +532,7 @@
         this.viewport.appendChild(track);
         this.layout();
         hideLoader(this.viewport);
+        emitRendered({ type: prefix, pagesCount: this.pages.length });
       }
 
       layout() {
@@ -685,10 +717,26 @@
   let currentPages = DEFAULT_PAGES;
   let currentDock = [];
   let currentController = null;
+  let dockDelegationBound = false;
+
+  function ensureDockDelegation(dockEl) {
+    if (!dockEl || dockDelegationBound) return;
+    dockDelegationBound = true;
+    dockEl.addEventListener("click", (e) => {
+      const item = e.target.closest(".dock-item");
+      if (!item || !dockEl.contains(item)) return;
+      if (!BasePreview.canLaunch()) return;
+      if (global.AndroidBridge && global.AndroidBridge.launchApp) {
+        global.AndroidBridge.launchApp(item.dataset.package || "", item.dataset.label || "");
+      }
+    });
+  }
 
   function renderDock() {
     const dockEl = document.getElementById("dock");
     if (!dockEl) return;
+    ensureDockDelegation(dockEl);
+
     const items = Array.isArray(currentDock) ? currentDock.slice(0, 4) : [];
     dockEl.classList.toggle("visible", items.length > 0);
     if (!items.length) {
@@ -706,25 +754,14 @@
         <span class="dock-label">${app.label || ""}</span>
       </div>
     `).join("");
-
-    const nextDockEl = dockEl.cloneNode(true);
-    dockEl.replaceWith(nextDockEl);
-
-    nextDockEl.querySelectorAll(".dock-item").forEach((el) => {
-      el.addEventListener("click", () => {
-        if (!BasePreview.canLaunch()) return;
-        if (global.AndroidBridge && global.AndroidBridge.launchApp) {
-          global.AndroidBridge.launchApp(el.dataset.package || "", el.dataset.label || "");
-        }
-      });
-    });
   }
 
-  function mountController(forceRecreate = false) {
+  function mountController(forceRecreate = false, keepIndex = true) {
     const viewport = document.getElementById("viewport");
     if (!viewport) return;
     const pageDots = document.getElementById("pageDots");
     const nextType = (currentTheme && (currentTheme.animation || currentTheme.id)) || "cube";
+    const prevIndex = currentController ? Math.round(currentController.targetIndex) : 0;
 
     if (!currentController || forceRecreate || nextType !== currentType) {
       if (currentController && typeof currentController.stop === "function") {
@@ -742,10 +779,11 @@
           }
         }
       });
-      currentController.start(0);
+      global.__launcherController = currentController;
+      currentController.start(keepIndex ? prevIndex : 0);
     } else {
       currentController.theme = currentTheme || {};
-      currentController.setPages(currentPages, true);
+      currentController.setPages(currentPages, keepIndex);
     }
     renderDock();
   }
@@ -784,17 +822,20 @@
   global.LauncherAPI = Object.assign({}, global.LauncherAPI, {
     setTheme(theme) {
       currentTheme = theme || {};
-      mountController(true);
+      mountController(true, true);
     },
     setPages(pages) {
       if (Array.isArray(pages)) {
         currentPages = pages;
-        mountController(false);
+        mountController(false, true);
         if (pages.length) removeStaticBootLoader();
       }
     },
-    setDock(dock) {
+    setDock(dock, resetDock = false) {
       currentDock = Array.isArray(dock) ? dock : [];
+      if (resetDock) {
+        dockDelegationBound = false;
+      }
       renderDock();
       if (currentDock.length) removeStaticBootLoader();
     }
@@ -802,7 +843,7 @@
 
   const bootInit = () => {
     tryHydrateFromBridge();
-    mountController(true);
+    mountController(true, false);
     if (currentDock.length) {
       removeStaticBootLoader();
     }
