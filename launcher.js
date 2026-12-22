@@ -565,10 +565,35 @@
     return new Ctor(opts);
   }
 
-  // Минимальный мост под MainActivity.kt (чтобы не было чёрного экрана при пустом/позднем launcher.js)
   let currentTheme = null;
   let currentPages = DEFAULT_PAGES;
+  let currentDock = [];
   let currentController = null;
+
+  function renderDock() {
+    const dockEl = document.getElementById("dock");
+    if (!dockEl) return;
+    const items = Array.isArray(currentDock) ? currentDock.slice(0, 4) : [];
+    dockEl.innerHTML = items.map((app) => `
+      <div class="dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}">
+        <div class="dock-icon" style="background:${app.color || "var(--card)"}">
+          ${app.iconBase64
+            ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
+            : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
+        </div>
+        <span class="dock-label">${app.label || ""}</span>
+      </div>
+    `).join("");
+
+    dockEl.querySelectorAll(".dock-item").forEach((el) => {
+      el.addEventListener("click", () => {
+        if (!BasePreview.canLaunch()) return;
+        if (global.AndroidBridge && global.AndroidBridge.launchApp) {
+          global.AndroidBridge.launchApp(el.dataset.package || "", el.dataset.label || "");
+        }
+      });
+    });
+  }
 
   function mountController() {
     const viewport = document.getElementById("viewport");
@@ -587,11 +612,12 @@
       }
     });
     currentController.start(0);
+    renderDock();
   }
 
   global.DEFAULT_PAGES = DEFAULT_PAGES;
   global.createAnimationController = createAnimationController;
-  global.LauncherAPI = global.LauncherAPI || {
+  global.LauncherAPI = {
     setTheme(theme) {
       currentTheme = theme || {};
       mountController();
@@ -602,7 +628,10 @@
         mountController();
       }
     },
-    setDock() {}
+    setDock(dock) {
+      currentDock = Array.isArray(dock) ? dock : [];
+      renderDock();
+    }
   };
 
   if (document.readyState === "loading") {

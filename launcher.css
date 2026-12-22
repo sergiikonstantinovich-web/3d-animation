@@ -52,7 +52,7 @@ body {
 /* Dock */
 .dock {
   position: absolute;
-  bottom: calc(60px + env(safe-area-inset-bottom));
+  bottom: calc(56px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -60,17 +60,22 @@ body {
   justify-content: center;
   gap: 18px;
   padding: 10px 18px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 24px;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
   z-index: 30;
-  opacity: 0;
-  pointer-events: none;
+  opacity: 1;
+  pointer-events: auto;
   transition: opacity 0.18s ease;
   max-width: calc(100vw - 32px);
+}
+
+.dock:empty {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .dock.visible {
@@ -119,16 +124,17 @@ body {
   display: block;
 }
 
-.dock-name {
+.dock-name,
+.dock-label {
   font-size: 10px;
-  color: var(--text);
+  color: var(--text, #f9fafb);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 64px;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 @media (max-width: 360px) {
@@ -141,33 +147,38 @@ body {
     height: 42px;
     font-size: 18px;
   }
-  .dock-name {
+  .dock-name,
+  .dock-label {
     font-size: 9px;
     max-width: 54px;
   }
 }
 
-/* Сетка 4×6 для реального рабочего стола */
-.real-launcher .fs-screen-face,
-.real-launcher .depth-screen,
-.real-launcher .platforms-screen,
-.real-launcher .stack-screen,
-.real-launcher .arc-screen,
-.real-launcher .flip-screen,
-.real-launcher .zoom-screen,
-.real-launcher .fan-screen {
+/* Сетка 4×6 для реального рабочего стола (работает и без .real-launcher на body) */
+:is(body, .real-launcher) :is(
+  .fs-screen-face,
+  .depth-screen,
+  .platforms-screen,
+  .stack-screen,
+  .arc-screen,
+  .flip-screen,
+  .zoom-screen,
+  .fan-screen
+) {
   padding: calc(22px + env(safe-area-inset-top)) 14px calc(152px + env(safe-area-inset-bottom));
   justify-content: center;
 }
 
-.real-launcher .fs-app-grid,
-.real-launcher .depth-grid,
-.real-launcher .platforms-grid,
-.real-launcher .stack-grid,
-.real-launcher .arc-grid,
-.real-launcher .flip-grid,
-.real-launcher .zoom-grid,
-.real-launcher .fan-grid {
+:is(body, .real-launcher) :is(
+  .fs-app-grid,
+  .depth-grid,
+  .platforms-grid,
+  .stack-grid,
+  .arc-grid,
+  .flip-grid,
+  .zoom-grid,
+  .fan-grid
+) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: repeat(6, minmax(0, 1fr));
@@ -184,14 +195,16 @@ body {
   align-content: space-between;
 }
 
-.real-launcher .fs-app-item,
-.real-launcher .depth-app-item,
-.real-launcher .platforms-app-item,
-.real-launcher .stack-app-item,
-.real-launcher .arc-app-item,
-.real-launcher .flip-app-item,
-.real-launcher .zoom-app-item,
-.real-launcher .fan-app-item {
+:is(body, .real-launcher) :is(
+  .fs-app-item,
+  .depth-app-item,
+  .platforms-app-item,
+  .stack-app-item,
+  .arc-app-item,
+  .flip-app-item,
+  .zoom-app-item,
+  .fan-app-item
+) {
   width: 100%;
   min-width: 0;
   display: flex;
@@ -200,29 +213,43 @@ body {
   gap: 4px;
 }
 
-.real-launcher .fs-app-icon,
-.real-launcher .depth-app-icon,
-.real-launcher .platforms-app-icon,
-.real-launcher .stack-app-icon,
-.real-launcher .arc-app-icon,
-.real-launcher .flip-app-icon,
-.real-launcher .zoom-app-icon,
-.real-launcher .fan-app-icon {
+:is(body, .real-launcher) :is(
+  .fs-app-icon,
+  .depth-app-icon,
+  .platforms-app-icon,
+  .stack-app-icon,
+  .arc-app-icon,
+  .flip-app-icon,
+  .zoom-app-icon,
+  .fan-app-icon
+) {
   width: 52px;
   height: 52px;
   border-radius: 16px;
   font-size: 20px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
 
-.real-launcher .fs-app-name,
-.real-launcher .depth-app-name,
-.real-launcher .platforms-app-name,
-.real-launcher .stack-app-name,
-.real-launcher .arc-app-name,
-.real-launcher .flip-app-name,
-.real-launcher .zoom-app-name,
-.real-launcher .fan-app-name {
+:is(body, .real-launcher) [class$="-app-icon"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+:is(body, .real-launcher) :is(
+  .fs-app-name,
+  .depth-app-name,
+  .platforms-app-name,
+  .stack-app-name,
+  .arc-app-name,
+  .flip-app-name,
+  .zoom-app-name,
+  .fan-app-name
+) {
   font-size: 11px;
   line-height: 1.15;
   max-width: 100%;
