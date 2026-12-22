@@ -125,33 +125,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun evalWhenApiReady(
+        view: WebView?,
+        bodyJs: String,
+        retries: Int = 12,
+        delayMs: Long = 150
+    ) {
+        if (view == null || isFinishing || isDestroyed) return
+        val script = """
+            (function() {
+                var attempts = 0;
+                function run() {
+                    attempts++;
+                    var api = window.LauncherAPI;
+                    if (
+                        api &&
+                        typeof api.setTheme === "function" &&
+                        typeof api.setPages === "function" &&
+                        typeof api.setDock === "function"
+                    ) {
+                        try {
+                            $bodyJs
+                        } catch (e) {
+                            console.error("LauncherAPI eval error:", e);
+                        }
+                        return;
+                    }
+                    if (attempts < $retries) {
+                        setTimeout(run, $delayMs);
+                    } else {
+                        console.warn("LauncherAPI not ready after retries");
+                    }
+                }
+                run();
+            })();
+        """.trimIndent()
+
+        view.post {
+            if (!isFinishing && !isDestroyed) {
+                view.evaluateJavascript(script, null)
+            }
+        }
+    }
+
     private fun applyStoredThemeToPage(view: WebView?) {
         val themeJson = bridge.getAppliedTheme()
         if (themeJson.isBlank()) return
         val quoted = JSONObject.quote(themeJson)
 
-        view?.post {
-            view.evaluateJavascript(
-                """
-                (function() {
-                    try {
-                        var theme = JSON.parse($quoted);
-                        if (typeof theme === "string") theme = JSON.parse(theme);
-                        if (window.LauncherAPI && window.LauncherAPI.setTheme) {
-                            window.LauncherAPI.setTheme(theme);
-                        }
-                    } catch (e) {
-                        console.error("applyStoredThemeToPage error:", e);
-                    }
-                })();
-                """.trimIndent(),
-                null
-            )
-        }
+        evalWhenApiReady(
+            view = view,
+            bodyJs = """
+                var theme = JSON.parse($quoted);
+                if (typeof theme === "string") theme = JSON.parse(theme);
+                if (theme && typeof theme === "object") {
+                    window.LauncherAPI.setTheme(theme);
+                }
+            """.trimIndent()
+        )
     }
 
     private fun loadRealApps(view: WebView?, resetDock: Boolean = false) {
         Thread {
+            if (isFinishing || isDestroyed) return@Thread
+
             val pagesJson = try {
                 bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
             } catch (_: Exception) {
@@ -167,40 +204,22 @@ class MainActivity : AppCompatActivity() {
             val quotedDock = JSONObject.quote(dockJson)
             val resetFlag = if (resetDock) "true" else "false"
 
-            view?.post {
-                view.evaluateJavascript(
-                    """
-                    (function() {
-                        function applyData() {
-                            if (!window.LauncherAPI) return false;
-                            try {
-                                var pages = JSON.parse($quotedPages);
-                                if (typeof pages === "string") pages = JSON.parse(pages);
-                                if (Array.isArray(pages) && pages.length && window.LauncherAPI.setPages) {
-                                    window.LauncherAPI.setPages(pages);
-                                }
-                            } catch (e) {
-                                console.error("setPages error:", e);
-                            }
-                            try {
-                                var dock = JSON.parse($quotedDock);
-                                if (typeof dock === "string") dock = JSON.parse(dock);
-                                if (Array.isArray(dock) && window.LauncherAPI.setDock) {
-                                    window.LauncherAPI.setDock(dock, $resetFlag);
-                                }
-                            } catch (e) {
-                                console.error("setDock error:", e);
-                            }
-                            return true;
-                        }
-                        if (!applyData()) {
-                            setTimeout(applyData, 250);
-                        }
-                    })();
-                    """.trimIndent(),
-                    null
-                )
-            }
+            evalWhenApiReady(
+                view = view,
+                bodyJs = """
+                    var pages = JSON.parse($quotedPages);
+                    if (typeof pages === "string") pages = JSON.parse(pages);
+                    if (Array.isArray(pages) && window.LauncherAPI.setPages) {
+                        window.LauncherAPI.setPages(pages);
+                    }
+
+                    var dock = JSON.parse($quotedDock);
+                    if (typeof dock === "string") dock = JSON.parse(dock);
+                    if (Array.isArray(dock) && window.LauncherAPI.setDock) {
+                        window.LauncherAPI.setDock(dock, $resetFlag);
+                    }
+                """.trimIndent()
+            )
         }.start()
     }
 

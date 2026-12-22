@@ -74,6 +74,13 @@
     setTimeout(() => loader.remove(), 200);
   }
 
+  function removeStaticBootLoader() {
+    const boot = document.getElementById("bootLoader");
+    if (!boot) return;
+    boot.classList.add("is-hidden");
+    setTimeout(() => boot.remove(), 220);
+  }
+
   // ==================== БАЗОВЫЙ КЛАСС ====================
   class BasePreview {
     constructor({ viewport, pageDots, pages, onLaunchApp }) {
@@ -700,7 +707,10 @@
       </div>
     `).join("");
 
-    dockEl.querySelectorAll(".dock-item").forEach((el) => {
+    const nextDockEl = dockEl.cloneNode(true);
+    dockEl.replaceWith(nextDockEl);
+
+    nextDockEl.querySelectorAll(".dock-item").forEach((el) => {
       el.addEventListener("click", () => {
         if (!BasePreview.canLaunch()) return;
         if (global.AndroidBridge && global.AndroidBridge.launchApp) {
@@ -740,9 +750,38 @@
     renderDock();
   }
 
+  function tryHydrateFromBridge() {
+    const bridge = global.AndroidBridge;
+    if (!bridge) return;
+
+    try {
+      if (typeof bridge.getAppliedTheme === "function") {
+        const rawTheme = bridge.getAppliedTheme();
+        if (rawTheme) {
+          const parsedTheme = typeof rawTheme === "string" ? JSON.parse(rawTheme) : rawTheme;
+          if (parsedTheme && typeof parsedTheme === "object") {
+            currentTheme = parsedTheme;
+          }
+        }
+      }
+    } catch (_) {}
+
+    try {
+      if (typeof bridge.getDockApps === "function") {
+        const rawDock = bridge.getDockApps();
+        if (rawDock) {
+          const parsedDock = typeof rawDock === "string" ? JSON.parse(rawDock) : rawDock;
+          if (Array.isArray(parsedDock)) {
+            currentDock = parsedDock;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
   global.DEFAULT_PAGES = DEFAULT_PAGES;
   global.createAnimationController = createAnimationController;
-  global.LauncherAPI = {
+  global.LauncherAPI = Object.assign({}, global.LauncherAPI, {
     setTheme(theme) {
       currentTheme = theme || {};
       mountController(true);
@@ -751,17 +790,27 @@
       if (Array.isArray(pages)) {
         currentPages = pages;
         mountController(false);
+        if (pages.length) removeStaticBootLoader();
       }
     },
     setDock(dock) {
       currentDock = Array.isArray(dock) ? dock : [];
       renderDock();
+      if (currentDock.length) removeStaticBootLoader();
+    }
+  });
+
+  const bootInit = () => {
+    tryHydrateFromBridge();
+    mountController(true);
+    if (currentDock.length) {
+      removeStaticBootLoader();
     }
   };
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => mountController(true), { once: true });
+    document.addEventListener("DOMContentLoaded", bootInit, { once: true });
   } else {
-    mountController(true);
+    bootInit();
   }
 })(window);
