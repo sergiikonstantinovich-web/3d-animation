@@ -86,8 +86,6 @@ body {
 
 .dock.dnd-drop-target {
   transform: translateX(-50%);
-  outline: 2px solid var(--accent, #38bdf8);
-  outline-offset: 2px;
 }
 
 .dock-item {
@@ -157,7 +155,7 @@ body {
   }
 }
 
-/* Сетка 4×6 для реального рабочего стола (работает и без .real-launcher на body) */
+/* Сетка 4×6 для реального рабочего стола */
 :is(body, .real-launcher) :is(
   .fs-screen-face,
   .depth-screen,
@@ -218,7 +216,6 @@ body {
   align-items: center;
   gap: 4px;
   -webkit-touch-callout: none;
-  transform: translateZ(0);
 }
 
 :is(body, .real-launcher) :is(
@@ -273,12 +270,16 @@ body {
   width: 100%;
 }
 
-/* Drag-and-drop и папки */
-.dnd-drop-target {
-  outline: 2px solid var(--accent, #38bdf8);
-  outline-offset: 2px;
+/* Единая подсветка drop-цели (без конфликта белой и голубой рамок) */
+.dnd-drop-target,
+.dock.dnd-drop-target,
+[data-drop-target],
+.drop-active {
+  outline: 2px solid var(--accent, #38bdf8) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22) !important;
   border-radius: 18px;
-  transition: outline-color 0.16s ease;
+  transition: none !important;
 }
 
 .dnd-source-dragging {
@@ -301,12 +302,12 @@ body {
   justify-content: center;
   pointer-events: none;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
-  will-change: transform, opacity;
   transition: opacity 0.18s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dnd-ghost.is-dragging {
   transition: none;
+  will-change: transform;
 }
 
 .dnd-ghost img {
@@ -543,31 +544,14 @@ body {
   background: rgba(255, 255, 255, 0.08);
 }
 
+/* Отключаем отдельную рамку-превью, если используется единая .dnd-drop-target */
 .dnd-slot-preview {
-  position: fixed;
-  z-index: 850;
-  border-radius: 18px;
-  border: 2px dashed var(--accent, #38bdf8);
-  background: rgba(56, 189, 248, 0.08);
-  pointer-events: none;
-  opacity: 0;
-  transform: scale(0.96);
-  will-change: left, top, width, height, opacity, transform;
-  transition:
-    left 0.1s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.1s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.1s ease,
-    height 0.1s ease,
-    opacity 0.14s ease,
-    transform 0.14s ease;
-}
-
-.dnd-slot-preview.visible {
-  opacity: 1;
-  transform: scale(1);
+  display: none !important;
 }
 
 [class$="-app-item"].is-empty {
-  visibility: hidden;
+  visibility: visible;
+  opacity: 0;
   pointer-events: auto;
+  background: transparent;
 }
