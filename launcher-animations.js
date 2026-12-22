@@ -4,6 +4,77 @@
   if (global.__launcherAnimationsLoaded) return;
   global.__launcherAnimationsLoaded = true;
 
+  const DEFAULT_PAGES = [];
+
+  function ensureLoaderStyles() {
+    if (document.getElementById("launcher-loader-style")) return;
+    const style = document.createElement("style");
+    style.id = "launcher-loader-style";
+    style.textContent = `
+      .launcher-loader {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        z-index: 40;
+        pointer-events: none;
+        color: var(--text, #f9fafb);
+        font-size: 14px;
+        letter-spacing: 0.02em;
+        opacity: 1;
+        transition: opacity 0.2s ease;
+      }
+      .launcher-loader.is-hidden {
+        opacity: 0;
+      }
+      .launcher-loader-spinner {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        border: 3px solid rgba(255, 255, 255, 0.18);
+        border-top-color: var(--accent, #38bdf8);
+        animation: launcherSpin 0.8s linear infinite;
+      }
+      @keyframes launcherSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function showLoader(viewport, text) {
+    if (!viewport) return;
+    ensureLoaderStyles();
+    let loader = viewport.querySelector(".launcher-loader");
+    if (!loader) {
+      loader = document.createElement("div");
+      loader.className = "launcher-loader";
+      loader.innerHTML = `<div class="launcher-loader-spinner"></div><div class="launcher-loader-text"></div>`;
+      viewport.appendChild(loader);
+    }
+    const label = loader.querySelector(".launcher-loader-text");
+    if (label) label.textContent = text || "Загрузка…";
+    loader.classList.remove("is-hidden");
+  }
+
+  function hideLoader(viewport) {
+    const loader = viewport && viewport.querySelector(".launcher-loader");
+    if (!loader) return;
+    loader.classList.add("is-hidden");
+    setTimeout(() => loader.remove(), 220);
+  }
+
+  function isDnDActive() {
+    const dnd = global.__launcherDnD;
+    return Boolean(
+      global.__launcherDragging ||
+      (dnd && (dnd.dragging || dnd.active || dnd.isDragging))
+    );
+  }
+
   // ==================== БАЗОВЫЙ КЛАСС ====================
   class BasePreview {
     constructor({ viewport, pageDots, pages, onLaunchApp }) {
@@ -16,6 +87,8 @@
       this.targetIndex = 0;
       this.isDragging = false;
       this.startX = 0;
+      this.startY = 0;
+      this.swipeLocked = false;
       this.startProgress = 0;
       this.lastX = 0;
       this.lastTime = 0;
@@ -34,7 +107,8 @@
     }
 
     static canLaunch() {
-      return !global.__launcherDragging && !(global.__launcherDnD && global.__launcherDnD.suppressClick);
+      const dnd = global.__launcherDnD;
+      return !isDnDActive() && !(dnd && dnd.suppressClick);
     }
 
     renderIcon(app) {
@@ -61,18 +135,21 @@
     }
 
     start(initialIndex = 0) {
-      if (this.running || !this.viewport) return;
+      this.stop();
+      if (!this.viewport) return;
       this.running = true;
       const maxIdx = Math.max(0, (this.pages?.length || 1) - 1);
       const safeIdx = BasePreview.clamp(Number(initialIndex) || 0, 0, maxIdx);
       this.progress = safeIdx;
       this.targetIndex = safeIdx;
+      this.bindEvents();
       this.render();
       this.loop();
     }
 
     stop() {
       this.running = false;
+      this.isDragging = false;
       if (this._rafId) {
         cancelAnimationFrame(this._rafId);
         this._rafId = null;
@@ -81,22 +158,39 @@
     }
 
     bindEvents() {
-      this._bound.start = (x) => {
-        if (global.__launcherDragging) return;
-        this.isDragging = true;
+      this.unbindEvents();
+
+      this._bound.start = (x, y) => {
+        if (isDnDActive() || this.pages.length <= 1) return;
         this.startX = x;
+        this.startY = y;
+        this.swipeLocked = false;
+        this.isDragging = false;
         this.lastX = x;
         this.lastTime = performance.now();
         this.velocityX = 0;
         this.startProgress = this.progress;
       };
 
-      this._bound.move = (x) => {
-        if (global.__launcherDragging) {
+      this._bound.move = (x, y) => {
+        if (isDnDActive()) {
           this.isDragging = false;
+          this.swipeLocked = false;
           return;
         }
+        const dx = x - this.startX;
+        const dy = y - this.startY;
+        if (!this.swipeLocked) {
+          if (Math.hypot(dx, dy) < 10) return;
+          if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+            this.swipeLocked = true;
+            this.isDragging = true;
+          } else {
+            return;
+          }
+        }
         if (!this.isDragging) return;
+
         const now = performance.now();
         const dt = Math.max(now - this.lastTime, 1);
         this.velocityX = (x - this.lastX) / dt;
@@ -104,18 +198,20 @@
         this.lastTime = now;
 
         const width = this.viewport.clientWidth || 360;
-        const delta = -((x - this.startX) / width) * this.sensitivity;
+        const delta = -(dx / width) * this.sensitivity;
         const maxIdx = Math.max(0, this.pages.length - 1);
         this.progress = BasePreview.clamp(this.startProgress + delta, 0, maxIdx);
         this.layout();
       };
 
       this._bound.end = () => {
-        if (!this.isDragging) return;
+        const wasDragging = this.isDragging;
         this.isDragging = false;
+        this.swipeLocked = false;
+        if (!wasDragging) return;
 
         const max = Math.max(0, this.pages.length - 1);
-        if (global.__launcherDragging) {
+        if (isDnDActive()) {
           this.targetIndex = BasePreview.clamp(Math.round(this.progress), 0, max);
           return;
         }
@@ -133,25 +229,29 @@
       };
 
       this._bound.onTouchStart = (e) => {
-        if (global.__launcherDragging) return;
-        if (e.touches && e.touches.length > 0) this._bound.start(e.touches[0].clientX);
+        if (isDnDActive()) return;
+        if (e.touches && e.touches.length === 1) {
+          this._bound.start(e.touches[0].clientX, e.touches[0].clientY);
+        }
       };
 
       this._bound.onTouchMove = (e) => {
-        if (global.__launcherDragging) {
+        if (isDnDActive()) {
           this.isDragging = false;
           return;
         }
-        if (e.cancelable) e.preventDefault();
-        if (e.touches && e.touches.length > 0) this._bound.move(e.touches[0].clientX);
+        if (e.touches && e.touches.length === 1) {
+          this._bound.move(e.touches[0].clientX, e.touches[0].clientY);
+          if (this.isDragging && e.cancelable) e.preventDefault();
+        }
       };
 
       this._bound.onMouseDown = (e) => {
-        if (global.__launcherDragging) return;
-        this._bound.start(e.clientX);
+        if (e.button !== 0 || isDnDActive()) return;
+        this._bound.start(e.clientX, e.clientY);
       };
 
-      this._bound.onMouseMove = (e) => this._bound.move(e.clientX);
+      this._bound.onMouseMove = (e) => this._bound.move(e.clientX, e.clientY);
 
       this.viewport.addEventListener("touchstart", this._bound.onTouchStart, { passive: true });
       this.viewport.addEventListener("touchmove", this._bound.onTouchMove, { passive: false });
@@ -164,7 +264,7 @@
     }
 
     unbindEvents() {
-      if (!this.viewport) return;
+      if (!this.viewport || !this._bound.onTouchStart) return;
       this.viewport.removeEventListener("touchstart", this._bound.onTouchStart);
       this.viewport.removeEventListener("touchmove", this._bound.onTouchMove);
       this.viewport.removeEventListener("touchend", this._bound.end);
@@ -172,11 +272,12 @@
       this.viewport.removeEventListener("mousedown", this._bound.onMouseDown);
       global.removeEventListener("mousemove", this._bound.onMouseMove);
       global.removeEventListener("mouseup", this._bound.end);
+      this._bound = {};
     }
 
     loop() {
       if (!this.running) return;
-      if (!this.isDragging && !global.__launcherDragging) {
+      if (!this.isDragging && !isDnDActive()) {
         this.progress += (this.targetIndex - this.progress) * 0.11;
         if (Math.abs(this.targetIndex - this.progress) < 0.001) {
           this.progress = this.targetIndex;
@@ -211,7 +312,10 @@
       this.viewport.style.background =
         (this.theme && this.theme.previewGradient) || "var(--bg, #090b10)";
 
-      if (!this.pages.length) return;
+      if (!this.pages.length) {
+        showLoader(this.viewport, "Загрузка приложений…");
+        return;
+      }
 
       this.parallaxArt = document.createElement("div");
       this.parallaxArt.className = "fs-parallax-art";
@@ -248,7 +352,7 @@
 
         if (this.pageDots) {
           const dot = document.createElement("span");
-          dot.className = idx === Math.round(this.progress) ? "fs-dot active" : "fs-dot";
+          dot.className = idx === Math.round(this.progress) ? "dot active" : "dot";
           dot.addEventListener("pointerdown", (e) => {
             e.stopPropagation();
             this.targetIndex = idx;
@@ -259,6 +363,7 @@
       });
 
       this.layout();
+      hideLoader(this.viewport);
     }
 
     layout() {
@@ -315,7 +420,10 @@
       this.viewport.style.background =
         (this.theme && this.theme.previewGradient) || this.cfg.defaultBg;
 
-      if (!this.pages.length) return;
+      if (!this.pages.length) {
+        showLoader(this.viewport, "Загрузка приложений…");
+        return;
+      }
 
       const track = document.createElement("div");
       track.className = `${this.cfg.prefix}-track`;
@@ -340,7 +448,7 @@
 
         if (this.pageDots) {
           const dot = document.createElement("span");
-          dot.className = idx === Math.round(this.progress) ? `${this.cfg.prefix}-dot active` : `${this.cfg.prefix}-dot`;
+          dot.className = idx === Math.round(this.progress) ? "dot active" : "dot";
           dot.addEventListener("pointerdown", (e) => {
             e.stopPropagation();
             this.targetIndex = idx;
@@ -352,6 +460,7 @@
 
       this.viewport.appendChild(track);
       this.layout();
+      hideLoader(this.viewport);
     }
 
     layout() {
@@ -468,6 +577,6 @@
     return new ScreenTrackPreview(opts, preset);
   }
 
-  global.DEFAULT_PAGES = [];
+  global.DEFAULT_PAGES = DEFAULT_PAGES;
   global.createAnimationController = createAnimationController;
 })(window);
