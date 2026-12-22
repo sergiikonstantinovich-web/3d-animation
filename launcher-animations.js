@@ -90,6 +90,18 @@
         opacity: 1;
         background: rgba(56, 189, 248, 0.14);
       }
+      .dnd-virtual-slot {
+        position: fixed;
+        z-index: 840;
+        pointer-events: none;
+        border-radius: 18px;
+        border: 2px dashed var(--accent, #38bdf8);
+        background: rgba(56, 189, 248, 0.14);
+        display: none;
+      }
+      .dnd-virtual-slot.visible {
+        display: block;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -160,7 +172,7 @@
     constructor({ viewport, pageDots, pages, onLaunchApp, onOpenFolder }) {
       this.viewport = viewport;
       this.pageDots = pageDots;
-      this.pages = Array.isArray(pages) ? pages : [];
+      this.pages = normalizePages(pages);
       this.onLaunchApp = typeof onLaunchApp === "function" ? onLaunchApp : null;
       this.onOpenFolder = typeof onOpenFolder === "function" ? onOpenFolder : null;
 
@@ -228,7 +240,7 @@
     }
 
     setPages(pages, keepIndex = true) {
-      this.pages = Array.isArray(pages) ? pages : [];
+      this.pages = normalizePages(pages);
       const maxIdx = Math.max(0, this.pages.length - 1);
       const nextIdx = keepIndex
         ? BasePreview.clamp(Math.round(this.targetIndex), 0, maxIdx)
@@ -456,6 +468,7 @@
       this.pages.forEach((page, idx) => {
         const face = document.createElement("section");
         face.className = "fs-screen-face";
+        face.dataset.pageIndex = String(idx);
         face.style.backfaceVisibility = "hidden";
         face.style.webkitBackfaceVisibility = "hidden";
 
@@ -569,6 +582,7 @@
         this.pages.forEach((page, idx) => {
           const screen = document.createElement("section");
           screen.className = `${prefix}-screen`;
+          screen.dataset.pageIndex = String(idx);
           screen.style.backfaceVisibility = "hidden";
           screen.style.webkitBackfaceVisibility = "hidden";
 
@@ -1001,6 +1015,17 @@
   }
 
   // ==================== DND ====================
+  function ensureVirtualSlotEl() {
+    let el = document.getElementById("launcherVirtualSlot");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "launcherVirtualSlot";
+      el.className = "dnd-virtual-slot";
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
   function ensureBuiltInDnD() {
     if (dndBound || global.__launcherExternalDnD) return;
     dndBound = true;
@@ -1009,6 +1034,7 @@
     let sourceMeta = null;
     let ghostEl = null;
     let dropTarget = null;
+    let virtualSlot = null; // { pageIdx, slotIdx, rect }
     let dropLockUntil = 0;
     let startX = 0;
     let startY = 0;
@@ -1027,6 +1053,9 @@
         dropTarget.classList.remove("dnd-drop-target");
         dropTarget = null;
       }
+      virtualSlot = null;
+      const vEl = document.getElementById("launcherVirtualSlot");
+      if (vEl) vEl.classList.remove("visible");
     }
 
     function destroyGhost() {
@@ -1071,23 +1100,89 @@
       if (navigator.vibrate) { try { navigator.vibrate(18); } catch (_) {} }
     }
 
+    function findActiveGridEl() {
+      const vp = document.getElementById("viewport");
+      if (!vp) return null;
+      const grids = Array.from(vp.querySelectorAll(".fs-app-grid, [class$='-grid']"));
+      const cx = (vp.clientWidth || window.innerWidth || 360) * 0.5;
+      let best = null;
+      let bestDist = Infinity;
+      for (const g of grids) {
+        const screen = g.closest(".fs-screen-face, [class$='-screen']");
+        if (screen && getComputedStyle(screen).visibility === "hidden") continue;
+        const r = g.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const dist = Math.abs(r.left + r.width * 0.5 - cx);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = g;
+        }
+      }
+      return best;
+    }
+
     function findDropTarget(x, y) {
-      if (ghostEl) ghostEl.style.visibility = "hidden";
-      const el = document.elementFromPoint(x, y);
-      if (ghostEl) ghostEl.style.visibility = "visible";
+      virtualSlot = null;
 
       const dockEl = document.getElementById("dock");
       if (dockEl) {
         const r = dockEl.getBoundingClientRect();
         if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
-          const dockItem = el && el.closest(".dock-item");
-          return dockItem || dockEl;
+          const items = Array.from(dockEl.querySelectorAll(".dock-item"));
+          const hit = items.find((it) => {
+            const ir = it.getBoundingClientRect();
+            return x >= ir.left - 6 && x <= ir.right + 6 && y >= ir.top - 6 && y <= ir.bottom + 6;
+          });
+          return hit || dockEl;
         }
       }
-      if (!el) return null;
-      const item = el.closest("[class$='-app-item']");
-      if (!item || item === sourceMeta?.el) return null;
-      return item;
+
+      const gridEl = findActiveGridEl();
+      if (gridEl) {
+        const gr = gridEl.getBoundingClientRect();
+        if (x >= gr.left && x <= gr.right && y >= gr.top && y <= gr.bottom) {
+          const col = Math.min(GRID_COLS - 1, Math.max(0, Math.floor(((x - gr.left) / gr.width) * GRID_COLS)));
+          const row = Math.min(GRID_ROWS - 1, Math.max(0, Math.floor(((y - gr.top) / gr.height) * GRID_ROWS)));
+          const slotIdx = row * GRID_COLS + col;
+          const screen = gridEl.closest("[data-page-index]");
+          const pageIdx = screen ? Number(screen.dataset.pageIndex) : (currentController ? Math.round(currentController.targetIndex) : 0);
+
+          const cellW = gr.width / GRID_COLS;
+          const cellH = gr.height / GRID_ROWS;
+          const rect = {
+            left: gr.left + col * cellW,
+            top: gr.top + row * cellH,
+            width: cellW,
+            height: cellH
+          };
+
+          const existingEl = gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`);
+          if (existingEl && existingEl.dataset.empty !== "1") {
+            if (sourceMeta && sourceMeta.kind === "grid" && sourceMeta.pageIdx === pageIdx && sourceMeta.slotIdx === slotIdx) {
+              return null;
+            }
+            return existingEl;
+          }
+
+          virtualSlot = { pageIdx, slotIdx, rect };
+          return { __virtual: true, pageIdx, slotIdx, rect };
+        }
+      }
+
+      return null;
+    }
+
+    function showVirtualSlotHighlight(rect) {
+      const vEl = ensureVirtualSlotEl();
+      if (!rect) {
+        vEl.classList.remove("visible");
+        return;
+      }
+      vEl.style.left = `${(rect.left + 4).toFixed(1)}px`;
+      vEl.style.top = `${(rect.top + 4).toFixed(1)}px`;
+      vEl.style.width = `${Math.max(24, rect.width - 8).toFixed(1)}px`;
+      vEl.style.height = `${Math.max(24, rect.height - 8).toFixed(1)}px`;
+      vEl.classList.add("visible");
     }
 
     function extractSourceApp() {
@@ -1127,6 +1222,15 @@
           persistState();
           mountController(false, true);
         }
+        return;
+      }
+
+      if (target.__virtual) {
+        const { pageIdx, slotIdx } = target;
+        if (!pages[pageIdx]) pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        pages[pageIdx].apps[slotIdx] = srcApp;
+        persistState();
+        mountController(false, true);
         return;
       }
 
@@ -1197,6 +1301,8 @@
 
     function onDown(e) {
       if (global.__launcherExternalDnD) return;
+      if (e.target && e.target.closest("#eruda, .eruda-container")) return;
+
       const folderItem = e.target.closest(".folder-item");
       const dockItem = e.target.closest(".dock-item");
       const gridItem = e.target.closest("[class$='-app-item']:not(.is-empty)");
@@ -1260,11 +1366,22 @@
 
       const now = performance.now();
       const nextTarget = findDropTarget(pt.clientX, pt.clientY);
-      if (nextTarget !== dropTarget && (now >= dropLockUntil || !dropTarget)) {
+      const sameVirtual =
+        nextTarget &&
+        nextTarget.__virtual &&
+        virtualSlot &&
+        nextTarget.pageIdx === virtualSlot.pageIdx &&
+        nextTarget.slotIdx === virtualSlot.slotIdx;
+
+      if (nextTarget !== dropTarget && !sameVirtual && (now >= dropLockUntil || !dropTarget)) {
         clearTarget();
         dropTarget = nextTarget;
         dropLockUntil = now + 90;
-        if (dropTarget) dropTarget.classList.add("dnd-drop-target");
+        if (dropTarget && dropTarget.__virtual) {
+          showVirtualSlotHighlight(dropTarget.rect);
+        } else if (dropTarget) {
+          dropTarget.classList.add("dnd-drop-target");
+        }
       }
     }
 
