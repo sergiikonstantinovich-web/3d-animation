@@ -6,6 +6,44 @@
 
   const DEFAULT_PAGES = [];
 
+  const THEME_ALIASES = {
+    mint: "stack",
+    emerald: "stack",
+    "изумруд": "stack",
+    zoom: "zoom",
+    "приближение": "zoom",
+    cube: "cube",
+    "куб": "cube",
+    depth: "depth",
+    platforms: "platforms",
+    stack: "stack",
+    arc: "arc",
+    flip: "flip",
+    fan: "fan"
+  };
+
+  function resolveAnimationType(theme) {
+    const raw = String(
+      (theme && (theme.animation || theme.type || theme.id)) || "cube"
+    )
+      .trim()
+      .toLowerCase();
+    return THEME_ALIASES[raw] || "cube";
+  }
+
+  function isDnDActive() {
+    const dnd = global.__launcherDnD;
+    return Boolean(
+      global.__launcherDragging ||
+      (dnd && (dnd.dragging || dnd.active || dnd.isDragging))
+    );
+  }
+
+  function isClickSuppressed() {
+    const dnd = global.__launcherDnD;
+    return Boolean(isDnDActive() || (dnd && dnd.suppressClick));
+  }
+
   function ensureLoaderStyles() {
     if (document.getElementById("launcher-loader-style")) return;
     const style = document.createElement("style");
@@ -18,21 +56,20 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 14px;
+        gap: 12px;
         z-index: 40;
         pointer-events: none;
         color: var(--text, #f9fafb);
         font-size: 14px;
-        letter-spacing: 0.02em;
         opacity: 1;
-        transition: opacity 0.2s ease;
+        transition: opacity 0.18s ease;
       }
       .launcher-loader.is-hidden {
         opacity: 0;
       }
       .launcher-loader-spinner {
-        width: 34px;
-        height: 34px;
+        width: 32px;
+        height: 32px;
         border-radius: 50%;
         border: 3px solid rgba(255, 255, 255, 0.18);
         border-top-color: var(--accent, #38bdf8);
@@ -64,7 +101,7 @@
     const loader = viewport && viewport.querySelector(".launcher-loader");
     if (!loader) return;
     loader.classList.add("is-hidden");
-    setTimeout(() => loader.remove(), 220);
+    setTimeout(() => loader.remove(), 200);
   }
 
   function removeStaticBootLoader() {
@@ -72,14 +109,6 @@
     if (!boot) return;
     boot.classList.add("is-hidden");
     setTimeout(() => boot.remove(), 220);
-  }
-
-  function isDnDActive() {
-    const dnd = global.__launcherDnD;
-    return Boolean(
-      global.__launcherDragging ||
-      (dnd && (dnd.dragging || dnd.active || dnd.isDragging))
-    );
   }
 
   function emitRendered(detail) {
@@ -104,9 +133,9 @@
       this.progress = 0;
       this.targetIndex = 0;
       this.isDragging = false;
+      this.swipeLocked = false;
       this.startX = 0;
       this.startY = 0;
-      this.swipeLocked = false;
       this.startProgress = 0;
       this.lastX = 0;
       this.lastTime = 0;
@@ -116,8 +145,6 @@
       this._rafId = null;
       this._bound = {};
       this.sensitivity = 1.6;
-
-      this.bindEvents();
     }
 
     static clamp(v, min, max) {
@@ -125,8 +152,7 @@
     }
 
     static canLaunch() {
-      const dnd = global.__launcherDnD;
-      return !isDnDActive() && !(dnd && dnd.suppressClick);
+      return !isClickSuppressed();
     }
 
     renderIcon(app) {
@@ -217,9 +243,10 @@
         }
         const dx = x - this.startX;
         const dy = y - this.startY;
+
         if (!this.swipeLocked) {
-          if (Math.hypot(dx, dy) < 10) return;
-          if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+          if (Math.hypot(dx, dy) < 12) return;
+          if (Math.abs(dx) > Math.abs(dy) * 1.35) {
             this.swipeLocked = true;
             this.isDragging = true;
           } else {
@@ -293,6 +320,7 @@
           this.resetGesture();
           return;
         }
+        if (!this.swipeLocked && !this.isDragging) return;
         this._bound.move(e.clientX, e.clientY);
       };
 
@@ -350,6 +378,7 @@
     }
 
     render() {
+      if (!this.viewport) return;
       this.viewport.innerHTML = "";
       if (this.pageDots) this.pageDots.innerHTML = "";
       this.faces = [];
@@ -359,7 +388,7 @@
         (this.theme && this.theme.previewGradient) || "var(--bg, #090b10)";
 
       if (!this.pages.length) {
-        showLoader(this.viewport, "Загрузка приложений…");
+        showLoader(this.viewport, (this.theme && this.theme.name) || "Загрузка…");
         emitRendered({ type: "cube", pagesCount: 0 });
         return;
       }
@@ -374,25 +403,37 @@
 
       this.prism = document.createElement("div");
       this.prism.className = "fs-prism";
+      this.prism.style.willChange = "transform";
       this.viewport.appendChild(this.prism);
 
       this.pages.forEach((page, idx) => {
         const face = document.createElement("section");
         face.className = "fs-screen-face";
+        face.style.backfaceVisibility = "hidden";
+        face.style.webkitBackfaceVisibility = "hidden";
+
         const appsHtml = (page.apps || []).map((app) => this.renderAppItem("fs", app)).join("");
-        face.innerHTML = `<div class="fs-app-grid">${appsHtml}</div><div class="fs-shade-overlay"></div>`;
-        const gridEl = face.querySelector(".fs-app-grid");
-        if (gridEl) gridEl.style.transition = "opacity 0.25s ease";
+        face.innerHTML = `
+          <div class="fs-app-grid">${appsHtml}</div>
+          <div class="fs-shade-overlay"></div>
+        `;
 
         this.prism.appendChild(face);
-        this.faces.push({ el: face, shade: face.querySelector(".fs-shade-overlay"), grid: gridEl });
+        this.faces.push({
+          el: face,
+          shade: face.querySelector(".fs-shade-overlay"),
+          grid: face.querySelector(".fs-app-grid")
+        });
 
         if (this.onLaunchApp) {
           face.querySelectorAll(".fs-app-item:not(.is-empty)").forEach((item) => {
             item.addEventListener("click", () => {
               if (!BasePreview.canLaunch()) return;
               if (Math.abs(idx - this.progress) > 0.5) return;
-              this.onLaunchApp({ packageName: item.dataset.package, label: item.dataset.label });
+              this.onLaunchApp({
+                packageName: item.dataset.package,
+                label: item.dataset.label
+              });
             });
           });
         }
@@ -420,19 +461,26 @@
       const radius = width * 0.5;
       const angle = -this.progress * 90;
 
-      this.prism.style.transform = `translateZ(${-radius}px) rotateY(${angle}deg)`;
+      this.prism.style.transform = `translateZ(${-radius}px) rotateY(${angle.toFixed(3)}deg)`;
 
       this.faces.forEach((f, idx) => {
-        f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
         const diff = this.progress - idx;
-        const isActive = Math.abs(diff) < 0.5;
-        const darkness = BasePreview.clamp((Math.abs(diff) * 90) / 90, 0, 1) * 0.55;
+        const absDiff = Math.abs(diff);
+        const visible = absDiff <= 1.5;
+        f.el.style.visibility = visible ? "visible" : "hidden";
+        if (!visible) return;
+
+        f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
+        const isActive = absDiff < 0.5;
+        const darkness = BasePreview.clamp((absDiff * 90) / 90, 0, 1) * 0.55;
         f.shade.style.background = `rgba(0,0,0,${darkness.toFixed(3)})`;
         f.el.style.pointerEvents = isActive ? "auto" : "none";
 
         if (f.grid) {
-          f.grid.style.transform = `translate3d(${(-diff * 22).toFixed(1)}px,0,0)`;
-          f.grid.style.opacity = isActive ? "1" : "0.25";
+          const shift = -diff * 22;
+          const gridOpacity = BasePreview.clamp(1 - absDiff * 0.75, 0.25, 1);
+          f.grid.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
+          f.grid.style.opacity = gridOpacity.toFixed(3);
         }
       });
 
@@ -448,183 +496,289 @@
     }
   }
 
-  // ==================== 2–8. ЭКРАННЫЕ СЕТКИ ====================
-  class ScreenTrackPreview extends BasePreview {
-    constructor(opts, cfg) {
-      super(opts);
-      this.theme = opts.theme || {};
-      this.cfg = cfg;
-      this.sensitivity = cfg.sensitivity || 1.5;
-      this.screens = [];
-      this.dots = [];
-    }
-
-    render() {
-      this.viewport.innerHTML = "";
-      if (this.pageDots) this.pageDots.innerHTML = "";
-      this.screens = [];
-      this.dots = [];
-
-      this.viewport.style.background =
-        (this.theme && this.theme.previewGradient) || this.cfg.defaultBg;
-
-      if (!this.pages.length) {
-        showLoader(this.viewport, "Загрузка приложений…");
-        emitRendered({ type: this.cfg.prefix, pagesCount: 0 });
-        return;
+  // ==================== 2–8. ЭКРАНЫ ====================
+  function makeScreenClass(prefix, sensitivity, defaultBg, layoutFn) {
+    return class extends BasePreview {
+      constructor(opts) {
+        super(opts);
+        this.theme = opts.theme || {};
+        this.sensitivity = sensitivity;
+        this.screens = [];
+        this.dots = [];
       }
 
-      const track = document.createElement("div");
-      track.className = `${this.cfg.prefix}-track`;
+      render() {
+        if (!this.viewport) return;
+        this.viewport.innerHTML = "";
+        if (this.pageDots) this.pageDots.innerHTML = "";
+        this.screens = [];
+        this.dots = [];
 
-      this.pages.forEach((page, idx) => {
-        const screen = document.createElement("section");
-        screen.className = `${this.cfg.prefix}-screen`;
-        const appsHtml = (page.apps || []).map((app) => this.renderAppItem(this.cfg.prefix, app)).join("");
-        screen.innerHTML = `<div class="${this.cfg.prefix}-grid">${appsHtml}</div>`;
-        track.appendChild(screen);
-        this.screens.push(screen);
+        this.viewport.style.background =
+          (this.theme && this.theme.previewGradient) || defaultBg;
 
-        if (this.onLaunchApp) {
-          screen.querySelectorAll(`.${this.cfg.prefix}-app-item:not(.is-empty)`).forEach((item) => {
-            item.addEventListener("click", () => {
-              if (!BasePreview.canLaunch()) return;
-              if (Math.abs(idx - this.progress) > 0.5) return;
-              this.onLaunchApp({ packageName: item.dataset.package, label: item.dataset.label });
+        if (!this.pages.length) {
+          showLoader(this.viewport, (this.theme && this.theme.name) || "Загрузка…");
+          emitRendered({ type: prefix, pagesCount: 0 });
+          return;
+        }
+
+        const track = document.createElement("div");
+        track.className = `${prefix}-track`;
+
+        this.pages.forEach((page, idx) => {
+          const screen = document.createElement("section");
+          screen.className = `${prefix}-screen`;
+          screen.style.backfaceVisibility = "hidden";
+          screen.style.webkitBackfaceVisibility = "hidden";
+
+          const appsHtml = (page.apps || []).map((app) => this.renderAppItem(prefix, app)).join("");
+          screen.innerHTML = `<div class="${prefix}-grid">${appsHtml}</div>`;
+
+          track.appendChild(screen);
+          this.screens.push(screen);
+
+          if (this.onLaunchApp) {
+            screen.querySelectorAll(`.${prefix}-app-item:not(.is-empty)`).forEach((item) => {
+              item.addEventListener("click", () => {
+                if (!BasePreview.canLaunch()) return;
+                if (Math.abs(idx - this.progress) > 0.5) return;
+                this.onLaunchApp({
+                  packageName: item.dataset.package,
+                  label: item.dataset.label
+                });
+              });
             });
-          });
-        }
+          }
 
-        if (this.pageDots) {
-          const dot = document.createElement("span");
-          dot.className = idx === Math.round(this.progress) ? "dot active" : "dot";
-          dot.addEventListener("pointerdown", (e) => {
-            e.stopPropagation();
-            this.targetIndex = idx;
-          });
-          this.pageDots.appendChild(dot);
-          this.dots.push(dot);
-        }
-      });
+          if (this.pageDots) {
+            const dot = document.createElement("span");
+            dot.className = idx === Math.round(this.progress) ? "dot active" : "dot";
+            dot.addEventListener("pointerdown", (e) => {
+              e.stopPropagation();
+              this.targetIndex = idx;
+            });
+            this.pageDots.appendChild(dot);
+            this.dots.push(dot);
+          }
+        });
 
-      this.viewport.appendChild(track);
-      this.layout();
-      hideLoader(this.viewport);
-      emitRendered({ type: this.cfg.prefix, pagesCount: this.pages.length });
-    }
+        this.viewport.appendChild(track);
+        this.layout();
+        hideLoader(this.viewport);
+        emitRendered({ type: prefix, pagesCount: this.pages.length });
+      }
 
-    layout() {
-      if (!this.screens.length || !this.pages.length) return;
-      const base = this.progress;
-      this.screens.forEach((scr, idx) => {
-        const offset = idx - base;
-        const abs = Math.abs(offset);
-        const isActive = abs < 0.5;
-        scr.style.transform = this.cfg.transform(offset, abs, this.viewport);
-        scr.style.opacity = String(this.cfg.opacity(offset, abs, isActive));
-        scr.style.zIndex = String(20 - Math.round(abs * 10));
-        scr.style.pointerEvents = isActive ? "auto" : "none";
-        if (this.cfg.origin) scr.style.transformOrigin = this.cfg.origin(offset);
-
-        const blurVal = this.cfg.blur ? this.cfg.blur(offset, abs, isActive) : 0;
-        scr.style.filter = blurVal > 0.5 ? `blur(${blurVal.toFixed(1)}px)` : "none";
-
-        scr.style.transition = this.isDragging
-          ? "none"
-          : "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, filter 0.45s ease";
-
-        const grid = scr.querySelector(`.${this.cfg.prefix}-grid`);
-        if (grid) {
-          grid.style.opacity = isActive ? "1" : "0.35";
-          grid.style.transition = "opacity 0.3s ease";
-        }
-      });
-      const active = BasePreview.clamp(Math.round(base), 0, this.pages.length - 1);
-      this.dots.forEach((d, i) => d.classList.toggle("active", i === active));
-    }
+      layout() {
+        if (!this.screens.length || !this.pages.length) return;
+        layoutFn.call(this, prefix);
+        const active = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
+        this.dots.forEach((d, i) => d.classList.toggle("active", i === active));
+      }
+    };
   }
 
-  const PRESETS = {
-    depth: {
-      prefix: "depth",
-      sensitivity: 1.4,
-      defaultBg: "linear-gradient(135deg,#0a0e1a,#0f1f3a)",
-      transform: (offset) => {
-        const z = offset > 0 ? -Math.min(offset, 2) * 500 : Math.min(-offset, 2) * 200;
-        const y = offset < 0 ? Math.min(-offset, 2) * 120 : 0;
-        const scale = offset > 0 ? 1 - Math.min(offset, 2) * 0.12 : 1 + Math.min(-offset, 2) * 0.15;
-        return `translate3d(0,${y.toFixed(1)}px,${z.toFixed(1)}px) scale(${scale})`;
-      },
-      opacity: (offset, abs, isActive) => (isActive ? 1 : offset > 0 ? 0.35 : Math.max(0, 1 + offset * 1.5)),
-      blur: (offset, abs, isActive) => (isActive ? 0 : offset > 0 ? Math.min(14, offset * 14) : Math.min(-offset, 2) * 8)
-    },
-    platforms: {
-      prefix: "platforms",
-      sensitivity: 1.5,
-      defaultBg: "linear-gradient(135deg,#1a0f0a,#3d1a0a)",
-      transform: (offset) => {
-        const gone = Math.max(-offset, 0);
-        return `translate3d(0,${(Math.max(offset, 0) * -140 + gone * 260).toFixed(1)}px,${(Math.max(offset, 0) * -260 + gone * 200).toFixed(1)}px)`;
-      },
-      opacity: (offset, abs, isActive) => (isActive ? 1 : Math.max(0, 0.55 - abs * 0.15)),
-      blur: (offset, abs, isActive) => (isActive ? 0 : Math.min(6, abs * 2.5))
-    },
-    stack: {
-      prefix: "stack",
-      sensitivity: 1.6,
-      defaultBg: "linear-gradient(135deg,#021a0f,#052e16)",
-      transform: (offset) => {
-        const gone = Math.max(-offset, 0);
-        return `translate3d(${(Math.max(offset, 0) * 10 - gone * 360).toFixed(1)}px,${(Math.max(offset, 0) * 28 + gone * 100).toFixed(1)}px,${(-Math.max(offset, 0) * 140).toFixed(1)}px) rotateZ(${(-Math.max(offset, 0) * 1.5 - gone * 20).toFixed(1)}deg)`;
-      },
-      opacity: (offset, abs, isActive) => (offset < 0 ? Math.max(0, 1 + offset * 1.6) : isActive ? 1 : Math.max(0.25, 0.7 - abs * 0.15)),
-      blur: (offset, abs, isActive) => (isActive ? 0 : Math.min(6, abs * 2.5))
-    },
-    arc: {
-      prefix: "arc",
-      sensitivity: 1.5,
-      defaultBg: "linear-gradient(135deg,#0f0520,#2e1065)",
-      transform: (offset, abs, vp) => {
-        const radius = Math.min(vp.clientWidth || 360, vp.clientHeight || 640) * 0.6;
-        const angle = (Math.max(-80, Math.min(80, offset * 35)) * Math.PI) / 180;
-        return `translate3d(${(Math.sin(angle) * radius).toFixed(1)}px,${((1 - Math.cos(angle)) * radius).toFixed(1)}px,${(-abs * 260).toFixed(1)}px)`;
-      },
-      opacity: (offset, abs, isActive) => (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2))
-    },
-    flip: {
-      prefix: "flip",
-      sensitivity: 1.5,
-      defaultBg: "linear-gradient(135deg,#001428,#00305a)",
-      origin: (offset) => (offset > 0 ? "50% 0%" : "50% 100%"),
-      transform: (offset, abs) => `translate3d(0,0,${(-abs * 300).toFixed(1)}px) rotateX(${(offset * 90).toFixed(1)}deg)`,
-      opacity: (offset, abs, isActive) => (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3))
-    },
-    zoom: {
-      prefix: "zoom",
-      sensitivity: 1.5,
-      defaultBg: "linear-gradient(135deg,#1a0208,#4a0415)",
-      transform: (offset) => {
-        const scale = offset > 0 ? Math.max(0.55, 1 - offset * 0.35) : 1 + Math.min(-offset, 2) * 0.4;
-        return `translate3d(0,0,${(-offset * 400).toFixed(1)}px) scale(${scale})`;
-      },
-      opacity: (offset, abs, isActive) => (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3))
-    },
-    fan: {
-      prefix: "fan",
-      sensitivity: 1.5,
-      defaultBg: "linear-gradient(135deg,#1a0f00,#422006)",
-      origin: () => "50% 100%",
-      transform: (offset, abs) =>
-        `translate3d(${(offset * 55).toFixed(1)}px,${(-abs * 14).toFixed(1)}px,0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${1 - Math.min(abs, 2) * 0.14})`,
-      opacity: (offset, abs, isActive) => (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22))
-    }
+  const DepthPreview = makeScreenClass("depth", 1.4, "linear-gradient(135deg,#0a0e1a,#0f1f3a)", function (prefix) {
+    const base = this.progress;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 1.6;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      let z = 0, y = 0, scale = 1, opacity = 1;
+      if (offset > 0) {
+        z = -Math.min(offset, 2) * 320;
+        scale = 1 - Math.min(offset, 2) * 0.1;
+        opacity = Math.max(0, 0.45 - (offset - 1) * 0.15);
+      } else if (offset < 0) {
+        const gone = Math.min(-offset, 2);
+        z = gone * 140;
+        y = gone * 90;
+        scale = 1 + gone * 0.1;
+        opacity = Math.max(0, 1 - gone * 1.5);
+      }
+      scr.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale.toFixed(3)})`;
+      scr.style.opacity = opacity.toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.filter = "none";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+    });
+  });
+
+  const PlatformsPreview = makeScreenClass("platforms", 1.5, "linear-gradient(135deg,#1a0f0a,#3d1a0a)", function (prefix) {
+    const base = this.progress;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 1.6;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      const depthY = offset > 0 ? -offset * 120 : 0;
+      const depthZ = offset > 0 ? -offset * 200 : 0;
+      const scale = isActive ? 1 : Math.max(0.75, 1 - abs * 0.1);
+      const opacity = isActive ? 1 : Math.max(0, 0.55 - abs * 0.18);
+      const gone = Math.max(-offset, 0);
+      scr.style.transform = `translate3d(0, ${(depthY + gone * 200).toFixed(1)}px, ${(depthZ + gone * 140).toFixed(1)}px) scale(${scale.toFixed(3)})`;
+      scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : opacity).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.filter = "none";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+    });
+  });
+
+  const StackPreview = makeScreenClass("stack", 1.6, "linear-gradient(135deg,#021a0f,#052e16)", function (prefix) {
+    const base = this.progress;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 2.2;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      const z = -Math.max(offset, 0) * 120;
+      const y = Math.max(offset, 0) * 24;
+      const x = Math.max(offset, 0) * 8;
+      const scale = 1 - Math.max(offset, 0) * 0.07;
+      const rotateZ = -Math.max(offset, 0) * 1.5;
+      const gone = Math.max(-offset, 0);
+      scr.style.transform = `translate3d(${(x - gone * 320).toFixed(1)}px, ${(y + gone * 80).toFixed(1)}px, ${z.toFixed(1)}px) rotateZ(${(rotateZ - gone * 16).toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+      scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : 1).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(offset * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.filter = "none";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3);
+    });
+  });
+
+  const ArcPreview = makeScreenClass("arc", 1.5, "linear-gradient(135deg,#0f0520,#2e1065)", function (prefix) {
+    const base = this.progress;
+    const radius = Math.min(this.viewport.clientWidth || 360, this.viewport.clientHeight || 640) * 0.55;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 1.8;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      const angleRad = (Math.max(-80, Math.min(80, offset * 35)) * Math.PI) / 180;
+      scr.style.transform = `translate3d(${(Math.sin(angleRad) * radius).toFixed(1)}px, ${((1 - Math.cos(angleRad)) * radius).toFixed(1)}px, ${(-abs * 200).toFixed(1)}px) scale(${(1 - Math.min(abs, 2) * 0.08).toFixed(3)})`;
+      scr.style.opacity = (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2)).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.filter = "none";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+    });
+  });
+
+  const FlipPreview = makeScreenClass("flip", 1.5, "linear-gradient(135deg,#001428,#00305a)", function (prefix) {
+    const base = this.progress;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 1.5;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      const rotateX = offset > 0 ? Math.min(offset, 1) * 90 : Math.max(offset, -1) * 90;
+      scr.style.transform = `translate3d(0, 0, ${(-abs * 220).toFixed(1)}px) rotateX(${rotateX.toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.06).toFixed(3)})`;
+      scr.style.opacity = (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3)).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.transformOrigin = offset > 0 ? "50% 0%" : "50% 100%";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+    });
+  });
+
+  // Безопасный zoom без GPU-артефактов/краша тайлов на Android WebView
+  const ZoomPreview = makeScreenClass("zoom", 1.5, "linear-gradient(135deg,#1a0208,#4a0415)", function (prefix) {
+    const base = this.progress;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 1.5;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      let scale = 1, opacity = 1;
+      if (offset > 0) {
+        scale = Math.max(0.72, 1 - offset * 0.22);
+        opacity = Math.max(0, 0.6 - offset * 0.35);
+      } else if (offset < 0) {
+        const gone = Math.min(-offset, 2);
+        scale = Math.min(1.28, 1 + gone * 0.18);
+        opacity = Math.max(0, 1 - gone * 1.4);
+      }
+      scr.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
+      scr.style.opacity = opacity.toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.filter = "none";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.6, 0.4, 1).toFixed(3);
+    });
+  });
+
+  const FanPreview = makeScreenClass("fan", 1.5, "linear-gradient(135deg,#1a0f00,#422006)", function (prefix) {
+    const base = this.progress;
+    this.screens.forEach((scr, idx) => {
+      const offset = idx - base;
+      const abs = Math.abs(offset);
+      const visible = abs <= 2.0;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
+
+      const isActive = abs < 0.5;
+      scr.style.transform = `translate3d(${(offset * 55).toFixed(1)}px, ${(-abs * 14).toFixed(1)}px, 0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.12).toFixed(3)})`;
+      scr.style.transformOrigin = "50% 100%";
+      scr.style.opacity = (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22)).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
+      scr.style.pointerEvents = isActive ? "auto" : "none";
+      scr.style.transition = "none";
+      const grid = scr.querySelector(`.${prefix}-grid`);
+      if (grid) {
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+        grid.style.transform = isActive ? "scale(1)" : "scale(0.9)";
+      }
+    });
+  });
+
+  const ANIMATION_TYPES = {
+    cube: CubePreview,
+    depth: DepthPreview,
+    platforms: PlatformsPreview,
+    stack: StackPreview,
+    arc: ArcPreview,
+    flip: FlipPreview,
+    zoom: ZoomPreview,
+    fan: FanPreview
   };
 
   function createAnimationController(type, opts) {
-    if (!type || type === "cube") return new CubePreview(opts);
-    const preset = PRESETS[type];
-    if (!preset) return new CubePreview(opts);
-    return new ScreenTrackPreview(opts, preset);
+    const normalized = THEME_ALIASES[String(type || "").toLowerCase()] || "cube";
+    const Ctor = ANIMATION_TYPES[normalized] || CubePreview;
+    return new Ctor(opts);
   }
 
   let currentTheme = null;
@@ -633,6 +787,7 @@
   let currentDock = [];
   let currentController = null;
   let dockDelegationBound = false;
+  let dndBound = false;
 
   function ensureDockDelegation(dockEl) {
     if (!dockEl || dockDelegationBound) return;
@@ -671,11 +826,216 @@
     `).join("");
   }
 
+  // Встроенный DnD (если внешний launcher.js ещё не взял управление на себя)
+  function ensureBuiltInDnD() {
+    if (dndBound || global.__launcherExternalDnD) return;
+    dndBound = true;
+
+    let timer = null;
+    let sourceEl = null;
+    let ghostEl = null;
+    let dropTarget = null;
+    let startX = 0;
+    let startY = 0;
+    let active = false;
+
+    const state = {
+      dragging: false,
+      active: false,
+      isDragging: false,
+      suppressClick: false
+    };
+    global.__launcherDnD = state;
+
+    function clearTimer() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    function clearTarget() {
+      if (dropTarget) {
+        dropTarget.classList.remove("dnd-drop-target");
+        dropTarget = null;
+      }
+    }
+
+    function destroyGhost() {
+      if (ghostEl) {
+        ghostEl.remove();
+        ghostEl = null;
+      }
+      if (sourceEl) {
+        sourceEl.classList.remove("dnd-source-dragging");
+        sourceEl = null;
+      }
+      clearTarget();
+    }
+
+    function moveGhost(x, y) {
+      if (!ghostEl) return;
+      ghostEl.style.transform = `translate3d(${(x - 32).toFixed(1)}px, ${(y - 32).toFixed(1)}px, 0) scale(1.06)`;
+    }
+
+    function startDrag(x, y) {
+      if (!sourceEl || global.__launcherExternalDnD) return;
+      active = true;
+      state.dragging = true;
+      state.active = true;
+      state.isDragging = true;
+      state.suppressClick = true;
+      global.__launcherDragging = true;
+      if (currentController && typeof currentController.resetGesture === "function") {
+        currentController.resetGesture();
+      }
+
+      sourceEl.classList.add("dnd-source-dragging");
+      ghostEl = document.createElement("div");
+      ghostEl.className = "dnd-ghost is-dragging";
+      const iconHtml = sourceEl.querySelector("[class$='-app-icon'], .dock-icon");
+      ghostEl.innerHTML = iconHtml ? iconHtml.innerHTML : (sourceEl.dataset.label || "?").slice(0, 1);
+      document.body.appendChild(ghostEl);
+      moveGhost(x, y);
+      if (navigator.vibrate) {
+        try { navigator.vibrate(18); } catch (_) {}
+      }
+    }
+
+    function findDropTarget(x, y) {
+      const dockEl = document.getElementById("dock");
+      if (dockEl) {
+        const r = dockEl.getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+          return dockEl;
+        }
+      }
+      const el = document.elementFromPoint(x, y);
+      if (!el) return null;
+      const item = el.closest("[class$='-app-item'], .dock-item");
+      return item && item !== sourceEl ? item : null;
+    }
+
+    function commitDrop(target) {
+      if (!sourceEl || !target) return;
+      const srcPkg = sourceEl.dataset.package || "";
+      const dstPkg = target.dataset.package || "";
+      const inDock = target.id === "dock" || target.classList.contains("dock-item");
+
+      if (inDock) {
+        const exists = currentDock.some((a) => a.packageName === srcPkg);
+        if (!exists && srcPkg) {
+          const nextDock = [
+            {
+              packageName: srcPkg,
+              label: sourceEl.dataset.label || "",
+              iconBase64: (sourceEl.querySelector("img")?.src || "").replace(/^data:image\/png;base64,/, "") || undefined
+            },
+            ...currentDock
+          ].slice(0, 4);
+          currentDock = nextDock;
+          renderDock();
+          if (global.AndroidBridge && typeof global.AndroidBridge.saveDockApps === "function") {
+            try { global.AndroidBridge.saveDockApps(JSON.stringify(nextDock)); } catch (_) {}
+          }
+        }
+        return;
+      }
+
+      if (srcPkg && dstPkg && srcPkg !== dstPkg) {
+        const nextPages = currentPages.map((p) => ({
+          ...p,
+          apps: (p.apps || []).map((a) => {
+            if (!a || a.__empty) return a;
+            if (a.packageName === srcPkg) return { ...a, __swap: "dst" };
+            if (a.packageName === dstPkg) return { ...a, __swap: "src" };
+            return a;
+          })
+        }));
+        const srcApp = currentPages.flatMap((p) => p.apps || []).find((a) => a && a.packageName === srcPkg);
+        const dstApp = currentPages.flatMap((p) => p.apps || []).find((a) => a && a.packageName === dstPkg);
+        if (srcApp && dstApp) {
+          nextPages.forEach((p) => {
+            p.apps = (p.apps || []).map((a) => {
+              if (!a || a.__empty) return a;
+              if (a.__swap === "dst") return dstApp;
+              if (a.__swap === "src") return srcApp;
+              return a;
+            });
+          });
+          currentPages = nextPages;
+          mountController(false, true);
+          if (global.AndroidBridge && typeof global.AndroidBridge.savePages === "function") {
+            try { global.AndroidBridge.savePages(JSON.stringify(nextPages)); } catch (_) {}
+          }
+        }
+      }
+    }
+
+    function onDown(e) {
+      if (global.__launcherExternalDnD) return;
+      const target = e.target.closest("[class$='-app-item']:not(.is-empty), .dock-item");
+      if (!target) return;
+      const pt = e.touches ? e.touches[0] : e;
+      startX = pt.clientX;
+      startY = pt.clientY;
+      sourceEl = target;
+      clearTimer();
+      timer = setTimeout(() => startDrag(startX, startY), 380);
+    }
+
+    function onMove(e) {
+      if (global.__launcherExternalDnD) return;
+      const pt = e.touches ? e.touches[0] : e;
+      if (!active) {
+        if (timer && Math.hypot(pt.clientX - startX, pt.clientY - startY) > 12) {
+          clearTimer();
+        }
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      moveGhost(pt.clientX, pt.clientY);
+      const nextTarget = findDropTarget(pt.clientX, pt.clientY);
+      if (nextTarget !== dropTarget) {
+        clearTarget();
+        dropTarget = nextTarget;
+        if (dropTarget) dropTarget.classList.add("dnd-drop-target");
+      }
+    }
+
+    function onUp() {
+      clearTimer();
+      if (!active) {
+        sourceEl = null;
+        return;
+      }
+      const target = dropTarget;
+      active = false;
+      state.dragging = false;
+      state.active = false;
+      state.isDragging = false;
+      global.__launcherDragging = false;
+      commitDrop(target);
+      destroyGhost();
+      setTimeout(() => {
+        state.suppressClick = false;
+      }, 120);
+    }
+
+    document.addEventListener("touchstart", onDown, { passive: true });
+    document.addEventListener("touchmove", onMove, { passive: false });
+    document.addEventListener("touchend", onUp, { passive: true });
+    document.addEventListener("touchcancel", onUp, { passive: true });
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }
+
   function mountController(forceRecreate = false, keepIndex = true) {
     const viewport = document.getElementById("viewport");
     if (!viewport) return;
     const pageDots = document.getElementById("pageDots");
-    const nextType = (currentTheme && (currentTheme.animation || currentTheme.id)) || "cube";
+    const nextType = resolveAnimationType(currentTheme);
     const prevIndex = currentController ? Math.round(currentController.targetIndex) : 0;
 
     if (!currentController || forceRecreate || nextType !== currentType) {
@@ -701,6 +1061,7 @@
       currentController.setPages(currentPages, keepIndex);
     }
     renderDock();
+    ensureBuiltInDnD();
   }
 
   function tryHydrateFromBridge() {
@@ -759,6 +1120,7 @@
   const bootInit = () => {
     tryHydrateFromBridge();
     mountController(true, false);
+    ensureBuiltInDnD();
     if (currentDock.length) {
       removeStaticBootLoader();
     }
