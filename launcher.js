@@ -52,6 +52,15 @@
     return Boolean(app && (app.type === "folder" || Array.isArray(app.apps)));
   }
 
+  function cloneAppItem(app) {
+    if (!app || app.__empty) return { __empty: true };
+    const copy = Object.assign({}, app);
+    if (Array.isArray(app.apps)) {
+      copy.apps = app.apps.map((sub) => (sub && !sub.__empty ? Object.assign({}, sub) : { __empty: true })).filter((sub) => !sub.__empty);
+    }
+    return copy;
+  }
+
   function ensureLoaderStyles() {
     if (document.getElementById("launcher-loader-style")) return;
     const style = document.createElement("style");
@@ -83,29 +92,51 @@
       }
       @keyframes launcherSpin { to { transform: rotate(360deg); } }
       body.launcher-dnd-active [class$="-app-item"].is-empty {
-        opacity: 0.35;
-        border: 1.5px dashed rgba(56, 189, 248, 0.45);
+        opacity: 0.55;
+        border: 1.5px dashed rgba(56, 189, 248, 0.55);
         border-radius: 18px;
       }
       body.launcher-dnd-active [class$="-app-item"].is-empty.dnd-drop-target {
         opacity: 1;
-        background: rgba(56, 189, 248, 0.14);
+        background: rgba(56, 189, 248, 0.18);
+        border-color: var(--accent, #38bdf8);
       }
       body.launcher-dnd-active .dock-slot.is-empty {
-        border: 1.5px dashed rgba(56, 189, 248, 0.45);
-        background: rgba(56, 189, 248, 0.08);
+        border: 1.5px dashed rgba(56, 189, 248, 0.55);
+        background: rgba(56, 189, 248, 0.10);
+      }
+      body.launcher-dnd-active .dock-slot.dnd-drop-target,
+      body.launcher-dnd-active [class$="-app-item"].dnd-drop-target {
+        outline: 2px solid var(--accent, #38bdf8);
+        border-radius: 18px;
       }
       .dnd-virtual-slot {
         position: fixed;
-        z-index: 840;
+        z-index: 950;
         pointer-events: none;
         border-radius: 18px;
         border: 2px dashed var(--accent, #38bdf8);
-        background: rgba(56, 189, 248, 0.14);
+        background: rgba(56, 189, 248, 0.16);
+        box-shadow: 0 0 0 2px rgba(9, 11, 16, 0.45);
         display: none;
       }
       .dnd-virtual-slot.visible {
         display: block;
+      }
+      .dnd-ghost.is-dragging {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 64px;
+        height: 64px;
+        z-index: 990;
+        pointer-events: none;
+        display: grid;
+        place-items: center;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(8px);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
       }
     `;
     document.head.appendChild(style);
@@ -860,6 +891,12 @@
       const item = e.target.closest(".dock-item");
       if (!item || !dockEl.contains(item)) return;
       if (!BasePreview.canLaunch()) return;
+      const idx = Number(item.dataset.dockIdx);
+      const app = currentDock && currentDock[idx];
+      if (isFolderItem(app)) {
+        openFolderModal(app, -1, idx);
+        return;
+      }
       if (global.AndroidBridge && global.AndroidBridge.launchApp) {
         global.AndroidBridge.launchApp(item.dataset.package || "", item.dataset.label || "");
       }
@@ -879,14 +916,28 @@
       if (!app || app.__empty) {
         return `<div class="dock-slot is-empty" data-dock-idx="${idx}" data-empty="1"></div>`;
       }
+      const isFolder = isFolderItem(app);
+      const thumbs = isFolder
+        ? `<div class="folder-mini-grid">${(app.apps || []).slice(0, 4).map((sub) =>
+            sub && sub.iconBase64
+              ? `<img src="data:image/png;base64,${sub.iconBase64}" alt="${sub.label || ""}" />`
+              : `<span>${(sub && (sub.icon || (sub.label || "?").charAt(0))) || ""}</span>`
+          ).join("")}</div>`
+        : "";
       return `
-        <div class="dock-slot dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}" data-dock-idx="${idx}">
-          <div class="dock-icon" style="background:${app.color || "var(--card)"}">
-            ${app.iconBase64
-              ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
-              : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
+        <div class="dock-slot dock-item${isFolder ? " is-folder" : ""}"
+             data-package="${app.packageName || ""}"
+             data-folder-id="${app.id || ""}"
+             data-label="${app.label || app.title || ""}"
+             data-dock-idx="${idx}">
+          <div class="dock-icon" style="background:${app.color || (isFolder ? "rgba(255,255,255,0.14)" : "var(--card)")}">
+            ${isFolder
+              ? thumbs
+              : (app.iconBase64
+                ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
+                : (app.icon || (app.label || "?").charAt(0).toUpperCase()))}
           </div>
-          <span class="dock-label">${app.label || ""}</span>
+          <span class="dock-label">${app.label || app.title || ""}</span>
         </div>
       `;
     }).join("");
@@ -926,12 +977,25 @@
 
   function getFolderByCtx(ctx) {
     if (!ctx) return null;
+    if (ctx.pageIdx === -1) {
+      const item = currentDock && currentDock[ctx.slotIdx];
+      return isFolderItem(item) ? item : null;
+    }
     const page = currentPages[ctx.pageIdx];
     const item = page && page.apps && page.apps[ctx.slotIdx];
     return isFolderItem(item) ? item : null;
   }
 
   function collapseSingleAppFolder(pageIdx, slotIdx) {
+    if (pageIdx === -1) {
+      const folder = currentDock && currentDock[slotIdx];
+      if (!isFolderItem(folder)) return;
+      if (folder.apps.length <= 1) {
+        currentDock[slotIdx] = folder.apps[0] || { __empty: true };
+        closeFolderModal();
+      }
+      return;
+    }
     const page = currentPages[pageIdx];
     const folder = page && page.apps && page.apps[slotIdx];
     if (!isFolderItem(folder)) return;
@@ -1024,7 +1088,8 @@
         btn.className = "picker-row";
         btn.textContent = app.label || app.packageName || "Приложение";
         btn.onclick = () => {
-          folder.apps.push(Object.assign({}, app));
+          folder.apps = folder.apps || [];
+          folder.apps.push(cloneAppItem(app));
           currentPages[pIdx].apps[sIdx] = { __empty: true };
           picker.remove();
           persistState();
@@ -1232,21 +1297,49 @@
         currentDock = normalizeDock(currentDock);
         const app = currentDock[sourceMeta.dockIdx];
         if (!app || app.__empty) return null;
+        const cloned = cloneAppItem(app);
         currentDock[sourceMeta.dockIdx] = { __empty: true };
-        return app;
+        return cloned;
       }
       if (sourceMeta.kind === "folder") {
-        const folder = currentPages[sourceMeta.folderPageIdx]?.apps?.[sourceMeta.folderSlotIdx];
-        if (!isFolderItem(folder)) return null;
+        const folder = sourceMeta.folderPageIdx === -1
+          ? currentDock?.[sourceMeta.folderSlotIdx]
+          : currentPages[sourceMeta.folderPageIdx]?.apps?.[sourceMeta.folderSlotIdx];
+        if (!isFolderItem(folder) || !Array.isArray(folder.apps)) return null;
         const [app] = folder.apps.splice(sourceMeta.folderAppIdx, 1);
+        if (!app) return null;
+        const cloned = cloneAppItem(app);
         collapseSingleAppFolder(sourceMeta.folderPageIdx, sourceMeta.folderSlotIdx);
-        return app;
+        return cloned;
       }
       const page = currentPages[sourceMeta.pageIdx];
       const app = page && page.apps && page.apps[sourceMeta.slotIdx];
       if (!app || app.__empty) return null;
+      const cloned = cloneAppItem(app);
       page.apps[sourceMeta.slotIdx] = { __empty: true };
-      return app;
+      return cloned;
+    }
+
+    function restoreSourceApp(srcApp) {
+      if (!sourceMeta || !srcApp || srcApp.__empty) return;
+      if (sourceMeta.kind === "dock") {
+        currentDock[sourceMeta.dockIdx] = cloneAppItem(srcApp);
+        return;
+      }
+      if (sourceMeta.kind === "folder") {
+        const folder = sourceMeta.folderPageIdx === -1
+          ? currentDock?.[sourceMeta.folderSlotIdx]
+          : currentPages[sourceMeta.folderPageIdx]?.apps?.[sourceMeta.folderSlotIdx];
+        if (isFolderItem(folder)) {
+          folder.apps = folder.apps || [];
+          const insertIdx = Math.min(Math.max(0, sourceMeta.folderAppIdx || 0), folder.apps.length);
+          folder.apps.splice(insertIdx, 0, cloneAppItem(srcApp));
+          return;
+        }
+      }
+      if (sourceMeta.kind === "grid" && currentPages[sourceMeta.pageIdx]) {
+        currentPages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = cloneAppItem(srcApp);
+      }
     }
 
     function commitDrop(target) {
@@ -1258,15 +1351,20 @@
       const srcApp = extractSourceApp();
       if (!srcApp) return;
 
+      const finish = () => {
+        renderDock();
+        persistState();
+        mountController(false, true);
+      };
+
       if (!target) {
         if (sourceMeta.kind === "folder") {
           const slot = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
-          pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
-          persistState();
-          mountController(false, true);
-        } else if (sourceMeta.kind === "dock") {
-          renderDock();
-          persistState();
+          pages[slot.pageIdx].apps[slot.slotIdx] = cloneAppItem(srcApp);
+          finish();
+        } else {
+          restoreSourceApp(srcApp);
+          finish();
         }
         return;
       }
@@ -1277,13 +1375,11 @@
         const existing = pages[pageIdx].apps[slotIdx];
         if (existing && !existing.__empty) {
           const free = findFirstEmptySlot(pages, pageIdx);
-          pages[free.pageIdx].apps[free.slotIdx] = srcApp;
+          pages[free.pageIdx].apps[free.slotIdx] = cloneAppItem(srcApp);
         } else {
-          pages[pageIdx].apps[slotIdx] = srcApp;
+          pages[pageIdx].apps[slotIdx] = cloneAppItem(srcApp);
         }
-        renderDock();
-        persistState();
-        mountController(false, true);
+        finish();
         return;
       }
 
@@ -1293,81 +1389,84 @@
       const dstIsEmpty = target.dataset.empty === "1";
 
       if (isDockTarget) {
-        if (isFolderItem(srcApp)) {
-          const slot = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
-          pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
-        } else {
-          const rawDockIdx = Number(target.dataset.dockIdx);
-          const insertAt = isNaN(rawDockIdx)
-            ? currentDock.findIndex((a) => !a || a.__empty)
-            : Math.max(0, Math.min(DOCK_SIZE - 1, rawDockIdx));
-          const targetIdx = insertAt === -1 ? DOCK_SIZE - 1 : insertAt;
+        const rawDockIdx = Number(target.dataset.dockIdx);
+        const insertAt = isNaN(rawDockIdx)
+          ? currentDock.findIndex((a) => !a || a.__empty)
+          : Math.max(0, Math.min(DOCK_SIZE - 1, rawDockIdx));
+        const targetIdx = insertAt === -1 ? DOCK_SIZE - 1 : insertAt;
 
-          const existingIdx = currentDock.findIndex((a) => a && !a.__empty && a.packageName === srcApp.packageName);
-          const prevAtTarget = currentDock[targetIdx];
-          if (existingIdx !== -1) currentDock[existingIdx] = { __empty: true };
+        const existingIdx = srcApp.packageName
+          ? currentDock.findIndex((a) => a && !a.__empty && !isFolderItem(a) && a.packageName === srcApp.packageName)
+          : -1;
+        const prevAtTarget = currentDock[targetIdx];
+        if (existingIdx !== -1 && existingIdx !== targetIdx) {
+          currentDock[existingIdx] = { __empty: true };
+        }
 
-          currentDock[targetIdx] = srcApp;
+        currentDock[targetIdx] = cloneAppItem(srcApp);
 
-          if (prevAtTarget && !prevAtTarget.__empty && existingIdx !== targetIdx) {
-            if (sourceMeta.kind === "grid" && pages[sourceMeta.pageIdx]) {
-              pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = prevAtTarget;
-            } else {
-              const free = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
-              pages[free.pageIdx].apps[free.slotIdx] = prevAtTarget;
-            }
+        if (prevAtTarget && !prevAtTarget.__empty && existingIdx !== targetIdx) {
+          if (sourceMeta.kind === "grid" && pages[sourceMeta.pageIdx]) {
+            pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = cloneAppItem(prevAtTarget);
+          } else if (sourceMeta.kind === "dock" && currentDock[sourceMeta.dockIdx]?.__empty) {
+            currentDock[sourceMeta.dockIdx] = cloneAppItem(prevAtTarget);
+          } else {
+            const free = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
+            pages[free.pageIdx].apps[free.slotIdx] = cloneAppItem(prevAtTarget);
           }
         }
-        renderDock();
-        persistState();
-        mountController(false, true);
+        finish();
         return;
       }
 
-      if (isNaN(dstPageIdx) || isNaN(dstSlotIdx) || !pages[dstPageIdx]) return;
+      if (isNaN(dstPageIdx) || isNaN(dstSlotIdx) || !pages[dstPageIdx]) {
+        restoreSourceApp(srcApp);
+        finish();
+        return;
+      }
       const dstApp = pages[dstPageIdx].apps[dstSlotIdx];
 
       if (!dstApp || dstApp.__empty || dstIsEmpty) {
-        pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
-        renderDock();
-        persistState();
-        mountController(false, true);
+        pages[dstPageIdx].apps[dstSlotIdx] = cloneAppItem(srcApp);
+        finish();
         return;
       }
 
-      if (isFolderItem(dstApp) && !isFolderItem(srcApp)) {
-        dstApp.apps = dstApp.apps || [];
-        if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) {
-          dstApp.apps.push(srcApp);
+      const dstClone = cloneAppItem(dstApp);
+
+      if (isFolderItem(dstClone) && !isFolderItem(srcApp)) {
+        dstClone.apps = dstClone.apps || [];
+        if (!dstClone.apps.some((a) => a.packageName === srcApp.packageName)) {
+          dstClone.apps.push(cloneAppItem(srcApp));
         }
-        renderDock();
-        persistState();
-        mountController(false, true);
+        pages[dstPageIdx].apps[dstSlotIdx] = dstClone;
+        finish();
         return;
       }
 
-      if (!isFolderItem(dstApp) && !isFolderItem(srcApp)) {
+      if (!isFolderItem(dstClone) && !isFolderItem(srcApp)) {
         const title = `Папка ${folderCounter++}`;
         pages[dstPageIdx].apps[dstSlotIdx] = {
           type: "folder",
           id: "folder_" + (folderCounter - 1),
           title,
           label: title,
-          apps: [dstApp, srcApp]
+          apps: [dstClone, cloneAppItem(srcApp)]
         };
-        renderDock();
-        persistState();
-        mountController(false, true);
+        finish();
         return;
       }
 
-      pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
+      pages[dstPageIdx].apps[dstSlotIdx] = cloneAppItem(srcApp);
       if (sourceMeta.kind === "grid" && pages[sourceMeta.pageIdx]) {
-        pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = dstApp;
+        pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = dstClone;
+      } else if (sourceMeta.kind === "dock") {
+        currentDock[sourceMeta.dockIdx] = dstClone;
+      } else {
+        const free = findFirstEmptySlot(pages, dstPageIdx);
+        pages[free.pageIdx].apps[free.slotIdx] = dstClone;
       }
-      renderDock();
-      persistState();
-      mountController(false, true);
+      finish();
     }
 
     function onDown(e) {
@@ -1458,6 +1557,8 @@
         } else if (dropTarget && dropTarget.classList) {
           dropTarget.classList.add("dnd-drop-target");
         }
+      } else if (nextTarget && nextTarget.__virtual) {
+        showVirtualSlotHighlight(nextTarget.rect);
       }
     }
 
