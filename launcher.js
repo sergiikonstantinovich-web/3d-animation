@@ -1,10 +1,39 @@
 (function (global) {
   "use strict";
 
-  if (global.__launcherAnimationsLoaded) return;
-  global.__launcherAnimationsLoaded = true;
+  if (global.__launcherCoreLoaded) return;
+  global.__launcherCoreLoaded = true;
 
   const DEFAULT_PAGES = [];
+  const GRID_COLS = 4;
+  const GRID_ROWS = 6;
+  const GRID_SIZE = GRID_COLS * GRID_ROWS;
+  const DOCK_SIZE = 4;
+
+  const THEME_ALIASES = {
+    mint: "stack",
+    emerald: "stack",
+    "изумруд": "stack",
+    zoom: "zoom",
+    "приближение": "zoom",
+    cube: "cube",
+    "куб": "cube",
+    depth: "depth",
+    platforms: "platforms",
+    stack: "stack",
+    arc: "arc",
+    flip: "flip",
+    fan: "fan"
+  };
+
+  function resolveAnimationType(theme) {
+    const raw = String(
+      (theme && (theme.animation || theme.type || theme.id)) || "cube"
+    )
+      .trim()
+      .toLowerCase();
+    return THEME_ALIASES[raw] || "cube";
+  }
 
   function isDnDActive() {
     const dnd = global.__launcherDnD;
@@ -17,6 +46,10 @@
   function isClickSuppressed() {
     const dnd = global.__launcherDnD;
     return Boolean(isDnDActive() || (dnd && dnd.suppressClick));
+  }
+
+  function isFolderItem(app) {
+    return Boolean(app && (app.type === "folder" || Array.isArray(app.apps)));
   }
 
   function ensureLoaderStyles() {
@@ -39,9 +72,7 @@
         opacity: 1;
         transition: opacity 0.18s ease;
       }
-      .launcher-loader.is-hidden {
-        opacity: 0;
-      }
+      .launcher-loader.is-hidden { opacity: 0; }
       .launcher-loader-spinner {
         width: 32px;
         height: 32px;
@@ -50,9 +81,30 @@
         border-top-color: var(--accent, #38bdf8);
         animation: launcherSpin 0.8s linear infinite;
       }
-      @keyframes launcherSpin {
-        to { transform: rotate(360deg); }
+      @keyframes launcherSpin { to { transform: rotate(360deg); } }
+      body.launcher-dnd-active [class$="-app-item"].is-empty {
+        opacity: 0.35;
+        border: 1.5px dashed rgba(56, 189, 248, 0.45);
+        border-radius: 18px;
       }
+      body.launcher-dnd-active [class$="-app-item"].is-empty.dnd-drop-target {
+        opacity: 1;
+        background: rgba(56, 189, 248, 0.14);
+      }
+      body.launcher-dnd-active .dock-slot.is-empty {
+        border: 1.5px dashed rgba(56, 189, 248, 0.45);
+        background: rgba(56, 189, 248, 0.08);
+      }
+      .dnd-virtual-slot {
+        position: fixed;
+        z-index: 840;
+        pointer-events: none;
+        border-radius: 18px;
+        border: 2px dashed var(--accent, #38bdf8);
+        background: rgba(56, 189, 248, 0.14);
+        display: none;
+      }
+      .dnd-virtual-slot.visible { display: block; }
     `;
     document.head.appendChild(style);
   }
@@ -91,19 +143,55 @@
       document.dispatchEvent(new CustomEvent("launcher:rendered", { detail }));
     } catch (_) {}
     if (typeof global.__launcherOnRendered === "function") {
-      try {
-        global.__launcherOnRendered(detail);
-      } catch (_) {}
+      try { global.__launcherOnRendered(detail); } catch (_) {}
     }
+  }
+
+  function normalizePages(rawPages) {
+    if (!Array.isArray(rawPages)) return [];
+    return rawPages.map((page) => {
+      const apps = Array.isArray(page && page.apps) ? page.apps.slice(0, GRID_SIZE) : [];
+      while (apps.length < GRID_SIZE) apps.push({ __empty: true });
+      return Object.assign({}, page, { apps });
+    });
+  }
+
+  function normalizeDock(rawDock) {
+    const list = Array.isArray(rawDock) ? rawDock.slice(0, DOCK_SIZE) : [];
+    const slots = [];
+    for (let i = 0; i < DOCK_SIZE; i++) {
+      const item = list[i];
+      slots.push(!item || item.__empty ? { __empty: true } : item);
+    }
+    return slots;
+  }
+
+  function compactDockForSave(dockSlots) {
+    return (Array.isArray(dockSlots) ? dockSlots : []).filter((a) => a && !a.__empty);
+  }
+
+  function findFirstEmptySlot(pages, preferredPageIdx = 0) {
+    if (preferredPageIdx >= 0 && preferredPageIdx < pages.length) {
+      const idx = (pages[preferredPageIdx].apps || []).findIndex((a) => !a || a.__empty);
+      if (idx !== -1) return { pageIdx: preferredPageIdx, slotIdx: idx };
+    }
+    for (let p = 0; p < pages.length; p++) {
+      const idx = (pages[p].apps || []).findIndex((a) => !a || a.__empty);
+      if (idx !== -1) return { pageIdx: p, slotIdx: idx };
+    }
+    const newPage = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+    pages.push(newPage);
+    return { pageIdx: pages.length - 1, slotIdx: 0 };
   }
 
   // ==================== БАЗОВЫЙ КЛАСС ====================
   class BasePreview {
-    constructor({ viewport, pageDots, pages, onLaunchApp }) {
+    constructor({ viewport, pageDots, pages, onLaunchApp, onOpenFolder }) {
       this.viewport = viewport;
       this.pageDots = pageDots;
-      this.pages = Array.isArray(pages) ? pages : [];
+      this.pages = normalizePages(pages);
       this.onLaunchApp = typeof onLaunchApp === "function" ? onLaunchApp : null;
+      this.onOpenFolder = typeof onOpenFolder === "function" ? onOpenFolder : null;
 
       this.progress = 0;
       this.targetIndex = 0;
@@ -132,6 +220,15 @@
 
     renderIcon(app) {
       if (!app || app.__empty) return "";
+      if (isFolderItem(app)) {
+        const thumbs = (app.apps || []).slice(0, 4).map((sub) => {
+          if (sub && sub.iconBase64) {
+            return `<img src="data:image/png;base64,${sub.iconBase64}" alt="${sub.label || ""}" />`;
+          }
+          return `<span>${(sub && (sub.icon || (sub.label || "?").charAt(0))) || ""}</span>`;
+        }).join("");
+        return `<div class="folder-mini-grid">${thumbs}</div>`;
+      }
       if (app.iconBase64) {
         return `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`;
       }
@@ -139,22 +236,28 @@
       return (app.label || "?").charAt(0).toUpperCase();
     }
 
-    renderAppItem(prefix, app) {
+    renderAppItem(prefix, app, pageIdx, slotIdx) {
       if (!app || app.__empty) {
-        return `<div class="${prefix}-app-item is-empty" data-empty="1"></div>`;
+        return `<div class="${prefix}-app-item is-empty" data-empty="1" data-page="${pageIdx}" data-slot="${slotIdx}"></div>`;
       }
+      const isFolder = isFolderItem(app);
       return `
-        <div class="${prefix}-app-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}">
-          <div class="${prefix}-app-icon" style="background:${app.color || "var(--card)"}">
+        <div class="${prefix}-app-item${isFolder ? " is-folder" : ""}"
+             data-package="${app.packageName || ""}"
+             data-folder-id="${app.id || ""}"
+             data-label="${app.label || app.title || ""}"
+             data-page="${pageIdx}"
+             data-slot="${slotIdx}">
+          <div class="${prefix}-app-icon" style="background:${app.color || (isFolder ? "rgba(255,255,255,0.14)" : "var(--card)")}">
             ${this.renderIcon(app)}
           </div>
-          <span class="${prefix}-app-name">${app.label || ""}</span>
+          <span class="${prefix}-app-name">${app.label || app.title || ""}</span>
         </div>
       `;
     }
 
     setPages(pages, keepIndex = true) {
-      this.pages = Array.isArray(pages) ? pages : [];
+      this.pages = normalizePages(pages);
       const maxIdx = Math.max(0, this.pages.length - 1);
       const nextIdx = keepIndex
         ? BasePreview.clamp(Math.round(this.targetIndex), 0, maxIdx)
@@ -218,7 +321,6 @@
         }
         const dx = x - this.startX;
         const dy = y - this.startY;
-
         if (!this.swipeLocked) {
           if (Math.hypot(dx, dy) < 12) return;
           if (Math.abs(dx) > Math.abs(dy) * 1.35) {
@@ -303,7 +405,6 @@
       this.viewport.addEventListener("touchmove", this._bound.onTouchMove, { passive: false });
       this.viewport.addEventListener("touchend", this._bound.end, { passive: true });
       this.viewport.addEventListener("touchcancel", this._bound.end, { passive: true });
-
       this.viewport.addEventListener("mousedown", this._bound.onMouseDown);
       global.addEventListener("mousemove", this._bound.onMouseMove);
       global.addEventListener("mouseup", this._bound.end);
@@ -340,7 +441,7 @@
     layout() {}
   }
 
-  // ==================== 1. КУБ ====================
+  // ==================== 1–8. ЭКРАНЫ ====================
   class CubePreview extends BasePreview {
     constructor(opts) {
       super(opts);
@@ -384,37 +485,35 @@
       this.pages.forEach((page, idx) => {
         const face = document.createElement("section");
         face.className = "fs-screen-face";
+        face.dataset.pageIndex = String(idx);
         face.style.backfaceVisibility = "hidden";
         face.style.webkitBackfaceVisibility = "hidden";
 
-        const appsHtml = (page.apps || []).map((app) => this.renderAppItem("fs", app)).join("");
-        face.innerHTML = `
-          <div class="fs-app-grid">${appsHtml}</div>
-          <div class="fs-shade-overlay"></div>
-        `;
-
-        const gridEl = face.querySelector(".fs-app-grid");
-        if (gridEl) gridEl.style.willChange = "transform, opacity";
+        const appsHtml = (page.apps || [])
+          .map((app, sIdx) => this.renderAppItem("fs", app, idx, sIdx))
+          .join("");
+        face.innerHTML = `<div class="fs-app-grid">${appsHtml}</div><div class="fs-shade-overlay"></div>`;
 
         this.prism.appendChild(face);
         this.faces.push({
           el: face,
           shade: face.querySelector(".fs-shade-overlay"),
-          grid: gridEl
+          grid: face.querySelector(".fs-app-grid")
         });
 
-        if (this.onLaunchApp) {
-          face.querySelectorAll(".fs-app-item:not(.is-empty)").forEach((item) => {
-            item.addEventListener("click", () => {
-              if (!BasePreview.canLaunch()) return;
-              if (Math.abs(idx - this.progress) > 0.5) return;
-              this.onLaunchApp({
-                packageName: item.dataset.package,
-                label: item.dataset.label
-              });
-            });
+        face.querySelectorAll(".fs-app-item:not(.is-empty)").forEach((item) => {
+          item.addEventListener("click", () => {
+            if (!BasePreview.canLaunch()) return;
+            if (Math.abs(idx - this.progress) > 0.5) return;
+            const slotIdx = Number(item.dataset.slot);
+            const app = page.apps && page.apps[slotIdx];
+            if (isFolderItem(app) && this.onOpenFolder) {
+              this.onOpenFolder(app, idx, slotIdx);
+            } else if (this.onLaunchApp) {
+              this.onLaunchApp({ packageName: item.dataset.package, label: item.dataset.label });
+            }
           });
-        }
+        });
 
         if (this.pageDots) {
           const dot = document.createElement("span");
@@ -442,9 +541,13 @@
       this.prism.style.transform = `translateZ(${-radius}px) rotateY(${angle.toFixed(3)}deg)`;
 
       this.faces.forEach((f, idx) => {
-        f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
         const diff = this.progress - idx;
         const absDiff = Math.abs(diff);
+        const visible = absDiff <= 1.5;
+        f.el.style.visibility = visible ? "visible" : "hidden";
+        if (!visible) return;
+
+        f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
         const isActive = absDiff < 0.5;
         const darkness = BasePreview.clamp((absDiff * 90) / 90, 0, 1) * 0.55;
         f.shade.style.background = `rgba(0,0,0,${darkness.toFixed(3)})`;
@@ -458,19 +561,11 @@
         }
       });
 
-      if (this.parallaxArt) {
-        const vw = this.viewport.clientWidth || 360;
-        const maxShift = Math.max(this.parallaxArt.offsetWidth - vw, 0);
-        const norm = this.pages.length > 1 ? this.progress / (this.pages.length - 1) : 0;
-        this.parallaxArt.style.transform = `translate3d(${(-norm * maxShift).toFixed(1)}px,0,0)`;
-      }
-
       const active = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
       this.dots.forEach((d, i) => d.classList.toggle("active", i === active));
     }
   }
 
-  // ==================== 2–8. ЭКРАНЫ ====================
   function makeScreenClass(prefix, sensitivity, defaultBg, layoutFn) {
     return class extends BasePreview {
       constructor(opts) {
@@ -503,30 +598,30 @@
         this.pages.forEach((page, idx) => {
           const screen = document.createElement("section");
           screen.className = `${prefix}-screen`;
+          screen.dataset.pageIndex = String(idx);
           screen.style.backfaceVisibility = "hidden";
           screen.style.webkitBackfaceVisibility = "hidden";
-          screen.style.willChange = "transform, opacity";
 
-          const appsHtml = (page.apps || []).map((app) => this.renderAppItem(prefix, app)).join("");
+          const appsHtml = (page.apps || [])
+            .map((app, sIdx) => this.renderAppItem(prefix, app, idx, sIdx))
+            .join("");
           screen.innerHTML = `<div class="${prefix}-grid">${appsHtml}</div>`;
-          const gridEl = screen.querySelector(`.${prefix}-grid`);
-          if (gridEl) gridEl.style.willChange = "opacity, transform";
-
           track.appendChild(screen);
           this.screens.push(screen);
 
-          if (this.onLaunchApp) {
-            screen.querySelectorAll(`.${prefix}-app-item:not(.is-empty)`).forEach((item) => {
-              item.addEventListener("click", () => {
-                if (!BasePreview.canLaunch()) return;
-                if (Math.abs(idx - this.progress) > 0.5) return;
-                this.onLaunchApp({
-                  packageName: item.dataset.package,
-                  label: item.dataset.label
-                });
-              });
+          screen.querySelectorAll(`.${prefix}-app-item:not(.is-empty)`).forEach((item) => {
+            item.addEventListener("click", () => {
+              if (!BasePreview.canLaunch()) return;
+              if (Math.abs(idx - this.progress) > 0.5) return;
+              const slotIdx = Number(item.dataset.slot);
+              const app = page.apps && page.apps[slotIdx];
+              if (isFolderItem(app) && this.onOpenFolder) {
+                this.onOpenFolder(app, idx, slotIdx);
+              } else if (this.onLaunchApp) {
+                this.onLaunchApp({ packageName: item.dataset.package, label: item.dataset.label });
+              }
             });
-          }
+          });
 
           if (this.pageDots) {
             const dot = document.createElement("span");
@@ -560,31 +655,20 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 1.6;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
-      let z = 0, y = 0, scale = 1, opacity = 1, blur = 0;
-      if (offset > 0) {
-        z = -Math.min(offset, 2) * 500;
-        scale = 1 - Math.min(offset, 2) * 0.12;
-        opacity = Math.max(0, 0.35 - (offset - 1) * 0.1);
-        blur = this.isDragging ? 0 : Math.min(14, offset * 14);
-      } else if (offset < 0) {
-        const gone = Math.min(-offset, 2);
-        z = gone * 200;
-        y = gone * 120;
-        scale = 1 + gone * 0.15;
-        opacity = Math.max(0, 1 - gone * 1.5);
-        blur = this.isDragging ? 0 : gone * 8;
-      }
-      scr.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale})`;
+      let z = 0, y = 0, scale = 1, opacity = 1;
+      if (offset > 0) { z = -Math.min(offset, 2) * 320; scale = 1 - Math.min(offset, 2) * 0.1; opacity = Math.max(0, 0.45 - (offset - 1) * 0.15); }
+      else if (offset < 0) { const gone = Math.min(-offset, 2); z = gone * 140; y = gone * 90; scale = 1 + gone * 0.1; opacity = Math.max(0, 1 - gone * 1.5); }
+      scr.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale.toFixed(3)})`;
       scr.style.opacity = opacity.toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      scr.style.filter = blur > 0.5 ? `blur(${blur.toFixed(1)}px)` : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) {
-        grid.style.opacity = BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
-      }
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
     });
   });
 
@@ -593,23 +677,22 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 1.6;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
-      const depthY = offset > 0 ? -offset * 140 : 0;
-      const depthZ = offset > 0 ? -offset * 260 : 0;
-      const scale = isActive ? 1 : Math.max(0.7, 1 - abs * 0.12);
-      const opacity = isActive ? 1 : Math.max(0, 0.55 - abs * 0.15);
-      const blur = (isActive || this.isDragging) ? 0 : Math.min(6, abs * 2);
+      const depthY = offset > 0 ? -offset * 120 : 0;
+      const depthZ = offset > 0 ? -offset * 200 : 0;
+      const scale = isActive ? 1 : Math.max(0.75, 1 - abs * 0.1);
+      const opacity = isActive ? 1 : Math.max(0, 0.55 - abs * 0.18);
       const gone = Math.max(-offset, 0);
-      scr.style.transform = `translate3d(0, ${(depthY + gone * 260).toFixed(1)}px, ${(depthZ + gone * 200).toFixed(1)}px) scale(${scale})`;
+      scr.style.transform = `translate3d(0, ${(depthY + gone * 200).toFixed(1)}px, ${(depthZ + gone * 140).toFixed(1)}px) scale(${scale.toFixed(3)})`;
       scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : opacity).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      scr.style.filter = blur > 0 ? `blur(${blur.toFixed(1)}px)` : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) {
-        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
-      }
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
     });
   });
 
@@ -618,46 +701,44 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 2.2;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
-      const z = -Math.max(offset, 0) * 140;
-      const y = Math.max(offset, 0) * 28;
-      const x = Math.max(offset, 0) * 10;
-      const scale = 1 - Math.max(offset, 0) * 0.08;
+      const z = -Math.max(offset, 0) * 120;
+      const y = Math.max(offset, 0) * 24;
+      const x = Math.max(offset, 0) * 8;
+      const scale = 1 - Math.max(offset, 0) * 0.07;
       const rotateZ = -Math.max(offset, 0) * 1.5;
       const gone = Math.max(-offset, 0);
-      scr.style.transform = `translate3d(${(x - gone * 360).toFixed(1)}px, ${(y + gone * 100).toFixed(1)}px, ${z.toFixed(1)}px) rotateZ(${(rotateZ - gone * 20).toFixed(1)}deg) scale(${scale})`;
+      scr.style.transform = `translate3d(${(x - gone * 320).toFixed(1)}px, ${(y + gone * 80).toFixed(1)}px, ${z.toFixed(1)}px) rotateZ(${(rotateZ - gone * 16).toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : 1).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(offset * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      const blur = (isActive || this.isDragging) ? 0 : Math.min(12, abs * 4);
-      scr.style.filter = blur > 0 ? `blur(${blur.toFixed(1)}px)` : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) {
-        grid.style.opacity = BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3);
-      }
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3);
     });
   });
 
   const ArcPreview = makeScreenClass("arc", 1.5, "linear-gradient(135deg,#0f0520,#2e1065)", function (prefix) {
     const base = this.progress;
-    const radius = Math.min(this.viewport.clientWidth || 360, this.viewport.clientHeight || 640) * 0.6;
+    const radius = Math.min(this.viewport.clientWidth || 360, this.viewport.clientHeight || 640) * 0.55;
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 1.8;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
       const angleRad = (Math.max(-80, Math.min(80, offset * 35)) * Math.PI) / 180;
-      scr.style.transform = `translate3d(${(Math.sin(angleRad) * radius).toFixed(1)}px, ${((1 - Math.cos(angleRad)) * radius).toFixed(1)}px, ${(-abs * 260).toFixed(1)}px) scale(${1 - Math.min(abs, 2) * 0.1})`;
+      scr.style.transform = `translate3d(${(Math.sin(angleRad) * radius).toFixed(1)}px, ${((1 - Math.cos(angleRad)) * radius).toFixed(1)}px, ${(-abs * 200).toFixed(1)}px) scale(${(1 - Math.min(abs, 2) * 0.08).toFixed(3)})`;
       scr.style.opacity = (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2)).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
-      const blur = (isActive || this.isDragging) ? 0 : Math.min(8, abs * 3);
-      scr.style.filter = blur > 0 ? `blur(${blur.toFixed(1)}px)` : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) {
-        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
-      }
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
     });
   });
 
@@ -666,18 +747,19 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 1.5;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
       const rotateX = offset > 0 ? Math.min(offset, 1) * 90 : Math.max(offset, -1) * 90;
-      scr.style.transform = `translate3d(0, 0, ${(-abs * 300).toFixed(1)}px) rotateX(${rotateX.toFixed(1)}deg) scale(${1 - Math.min(abs, 2) * 0.08})`;
+      scr.style.transform = `translate3d(0, 0, ${(-abs * 220).toFixed(1)}px) rotateX(${rotateX.toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.06).toFixed(3)})`;
       scr.style.opacity = (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3)).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transformOrigin = offset > 0 ? "50% 0%" : "50% 100%";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) {
-        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
-      }
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
     });
   });
 
@@ -686,19 +768,20 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 1.5;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
-      let scale = 1, z = 0, opacity = 1;
-      if (offset > 0) { scale = Math.max(0.55, 1 - offset * 0.35); z = -offset * 400; opacity = Math.max(0, 0.6 - offset * 0.3); }
-      else if (offset < 0) { const gone = Math.min(-offset, 2); scale = 1 + gone * 0.4; z = gone * 300; opacity = Math.max(0, 1 - gone * 1.5); }
-      scr.style.transform = `translate3d(0, 0, ${z.toFixed(1)}px) scale(${scale})`;
+      let scale = 1, opacity = 1;
+      if (offset > 0) { scale = Math.max(0.72, 1 - offset * 0.22); opacity = Math.max(0, 0.6 - offset * 0.35); }
+      else if (offset < 0) { const gone = Math.min(-offset, 2); scale = Math.min(1.28, 1 + gone * 0.18); opacity = Math.max(0, 1 - gone * 1.4); }
+      scr.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
       scr.style.opacity = opacity.toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) {
-        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
-      }
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.6, 0.4, 1).toFixed(3);
     });
   });
 
@@ -707,8 +790,11 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
+      const visible = abs <= 2.0;
+      scr.style.visibility = visible ? "visible" : "hidden";
+      if (!visible) return;
       const isActive = abs < 0.5;
-      scr.style.transform = `translate3d(${(offset * 55).toFixed(1)}px, ${(-abs * 14).toFixed(1)}px, 0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${1 - Math.min(abs, 2) * 0.14})`;
+      scr.style.transform = `translate3d(${(offset * 55).toFixed(1)}px, ${(-abs * 14).toFixed(1)}px, 0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.12).toFixed(3)})`;
       scr.style.transformOrigin = "50% 100%";
       scr.style.opacity = (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22)).toFixed(2);
       scr.style.zIndex = String(20 - Math.round(abs * 10));
@@ -717,7 +803,7 @@
       const grid = scr.querySelector(`.${prefix}-grid`);
       if (grid) {
         grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
-        grid.style.transform = isActive ? "scale(1)" : "scale(0.85)";
+        grid.style.transform = isActive ? "scale(1)" : "scale(0.9)";
       }
     });
   });
@@ -734,59 +820,40 @@
   };
 
   function createAnimationController(type, opts) {
-    const Ctor = ANIMATION_TYPES[type] || CubePreview;
+    const normalized = THEME_ALIASES[String(type || "").toLowerCase()] || "cube";
+    const Ctor = ANIMATION_TYPES[normalized] || CubePreview;
     return new Ctor(opts);
   }
 
   let currentTheme = null;
   let currentType = "cube";
   let currentPages = DEFAULT_PAGES;
-  let currentDock = [];
+  let currentDock = normalizeDock([]);
   let currentController = null;
-  let dockDelegationBound = false;
+  let folderCounter = 1;
+  let openFolderCtx = null;
 
-  function ensureDockDelegation(dockEl) {
-    if (!dockEl || dockDelegationBound) return;
-    dockDelegationBound = true;
-    dockEl.addEventListener("click", (e) => {
-      const item = e.target.closest(".dock-item");
-      if (!item || !dockEl.contains(item)) return;
-      if (!BasePreview.canLaunch()) return;
-      if (global.AndroidBridge && global.AndroidBridge.launchApp) {
-        global.AndroidBridge.launchApp(item.dataset.package || "", item.dataset.label || "");
-      }
-    });
+  function persistState() {
+    if (!global.AndroidBridge) return;
+    if (typeof global.AndroidBridge.savePages === "function") {
+      try { global.AndroidBridge.savePages(JSON.stringify(currentPages)); } catch (_) {}
+    }
+    if (typeof global.AndroidBridge.saveDockApps === "function") {
+      try { global.AndroidBridge.saveDockApps(JSON.stringify(compactDockForSave(currentDock))); } catch (_) {}
+    }
   }
 
-  function renderDock() {
-    const dockEl = document.getElementById("dock");
-    if (!dockEl) return;
-    ensureDockDelegation(dockEl);
-
-    const items = Array.isArray(currentDock) ? currentDock.slice(0, 4) : [];
-    dockEl.classList.toggle("visible", items.length > 0);
-    if (!items.length) {
-      dockEl.innerHTML = "";
-      return;
+  function renderDockBridge() {
+    if (global.LauncherDock && typeof global.LauncherDock.render === "function") {
+      global.LauncherDock.render();
     }
-
-    dockEl.innerHTML = items.map((app) => `
-      <div class="dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}">
-        <div class="dock-icon" style="background:${app.color || "var(--card)"}">
-          ${app.iconBase64
-            ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
-            : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
-        </div>
-        <span class="dock-label">${app.label || ""}</span>
-      </div>
-    `).join("");
   }
 
   function mountController(forceRecreate = false, keepIndex = true) {
     const viewport = document.getElementById("viewport");
     if (!viewport) return;
     const pageDots = document.getElementById("pageDots");
-    const nextType = (currentTheme && (currentTheme.animation || currentTheme.id)) || "cube";
+    const nextType = resolveAnimationType(currentTheme);
     const prevIndex = currentController ? Math.round(currentController.targetIndex) : 0;
 
     if (!currentController || forceRecreate || nextType !== currentType) {
@@ -803,6 +870,11 @@
           if (global.AndroidBridge && global.AndroidBridge.launchApp) {
             global.AndroidBridge.launchApp(app.packageName || "", app.label || "");
           }
+        },
+        onOpenFolder: (folder, pageIdx, slotIdx) => {
+          if (global.LauncherFolders && typeof global.LauncherFolders.open === "function") {
+            global.LauncherFolders.open(folder, pageIdx, slotIdx);
+          }
         }
       });
       global.__launcherController = currentController;
@@ -811,7 +883,7 @@
       currentController.theme = currentTheme || {};
       currentController.setPages(currentPages, keepIndex);
     }
-    renderDock();
+    renderDockBridge();
   }
 
   function tryHydrateFromBridge() {
@@ -823,9 +895,7 @@
         const rawTheme = bridge.getAppliedTheme();
         if (rawTheme) {
           const parsedTheme = typeof rawTheme === "string" ? JSON.parse(rawTheme) : rawTheme;
-          if (parsedTheme && typeof parsedTheme === "object") {
-            currentTheme = parsedTheme;
-          }
+          if (parsedTheme && typeof parsedTheme === "object") currentTheme = parsedTheme;
         }
       }
     } catch (_) {}
@@ -835,14 +905,39 @@
         const rawDock = bridge.getDockApps();
         if (rawDock) {
           const parsedDock = typeof rawDock === "string" ? JSON.parse(rawDock) : rawDock;
-          if (Array.isArray(parsedDock)) {
-            currentDock = parsedDock;
-          }
+          if (Array.isArray(parsedDock)) currentDock = normalizeDock(parsedDock);
         }
       }
     } catch (_) {}
   }
 
+  const host = {
+    GRID_COLS,
+    GRID_ROWS,
+    GRID_SIZE,
+    DOCK_SIZE,
+    isFolderItem,
+    normalizePages,
+    normalizeDock,
+    compactDockForSave,
+    findFirstEmptySlot,
+    persistState,
+    mountController,
+    renderDock: renderDockBridge,
+    get theme() { return currentTheme; },
+    set theme(v) { currentTheme = v; },
+    get pages() { return currentPages; },
+    set pages(v) { currentPages = normalizePages(v); },
+    get dock() { return currentDock; },
+    set dock(v) { currentDock = normalizeDock(v); },
+    get controller() { return currentController; },
+    get folderCounter() { return folderCounter; },
+    set folderCounter(v) { folderCounter = v; },
+    get openFolderCtx() { return openFolderCtx; },
+    set openFolderCtx(v) { openFolderCtx = v; }
+  };
+
+  global.__launcherHost = host;
   global.DEFAULT_PAGES = DEFAULT_PAGES;
   global.createAnimationController = createAnimationController;
   global.LauncherAPI = Object.assign({}, global.LauncherAPI, {
@@ -852,27 +947,25 @@
     },
     setPages(pages) {
       if (Array.isArray(pages)) {
-        currentPages = pages;
+        currentPages = normalizePages(pages);
         mountController(false, true);
         if (pages.length) removeStaticBootLoader();
       }
     },
     setDock(dock, resetDock = false) {
-      currentDock = Array.isArray(dock) ? dock : [];
-      if (resetDock) {
-        dockDelegationBound = false;
+      currentDock = normalizeDock(dock);
+      if (resetDock && global.LauncherDock && typeof global.LauncherDock.resetDelegation === "function") {
+        global.LauncherDock.resetDelegation();
       }
-      renderDock();
-      if (currentDock.length) removeStaticBootLoader();
+      renderDockBridge();
+      if (compactDockForSave(currentDock).length) removeStaticBootLoader();
     }
   });
 
   const bootInit = () => {
     tryHydrateFromBridge();
     mountController(true, false);
-    if (currentDock.length) {
-      removeStaticBootLoader();
-    }
+    if (compactDockForSave(currentDock).length) removeStaticBootLoader();
   };
 
   if (document.readyState === "loading") {
