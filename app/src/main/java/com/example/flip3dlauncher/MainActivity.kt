@@ -1,7 +1,10 @@
 package com.example.flip3dlauncher
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +14,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
 
@@ -23,6 +27,24 @@ class MainActivity : AppCompatActivity() {
     private val themesUrl = "file:///android_asset/public/index.html"
 
     private var pendingResetDockOnNextLoad = false
+    private var packageReceiverRegistered = false
+
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!::webView.isInitialized || isFinishing || isDestroyed) return
+            val action = intent?.action ?: return
+            if (
+                action == Intent.ACTION_PACKAGE_ADDED ||
+                action == Intent.ACTION_PACKAGE_REPLACED ||
+                action == Intent.ACTION_PACKAGE_REMOVED
+            ) {
+                val currentUrl = webView.url.orEmpty()
+                if (currentUrl.endsWith("launcher.html")) {
+                    loadRealApps(webView, resetDock = false)
+                }
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,6 +104,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        registerPackageChangeReceiver()
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!::webView.isInitialized) {
@@ -109,6 +133,28 @@ class MainActivity : AppCompatActivity() {
 
         // Старт всегда в выбор тем (index.html)
         webView.loadUrl(themesUrl)
+    }
+
+    private fun registerPackageChangeReceiver() {
+        if (packageReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.RECEIVER_EXPORTED
+        } else {
+            0
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(packageChangeReceiver, filter, flags)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(packageChangeReceiver, filter)
+        }
+        packageReceiverRegistered = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -234,6 +280,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (packageReceiverRegistered) {
+            try {
+                unregisterReceiver(packageChangeReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            packageReceiverRegistered = false
+        }
         webView.removeJavascriptInterface("AndroidBridge")
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()

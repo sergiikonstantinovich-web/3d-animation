@@ -1026,6 +1026,14 @@
     return el;
   }
 
+  function isInsideIconCore(x, y, rect) {
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.45;
+    const rx = rect.width * 0.34;
+    const ry = rect.height * 0.34;
+    return Math.abs(x - cx) <= rx && Math.abs(y - cy) <= ry;
+  }
+
   function ensureBuiltInDnD() {
     if (dndBound || global.__launcherExternalDnD) return;
     dndBound = true;
@@ -1034,10 +1042,12 @@
     let sourceMeta = null;
     let ghostEl = null;
     let dropTarget = null;
-    let virtualSlot = null; // { pageIdx, slotIdx, rect }
+    let virtualSlot = null;
     let dropLockUntil = 0;
     let startX = 0;
     let startY = 0;
+    let lastX = 0;
+    let lastY = 0;
     let active = false;
     let folderCardRect = null;
 
@@ -1049,10 +1059,10 @@
     }
 
     function clearTarget() {
-      if (dropTarget) {
+      if (dropTarget && dropTarget.classList) {
         dropTarget.classList.remove("dnd-drop-target");
-        dropTarget = null;
       }
+      dropTarget = null;
       virtualSlot = null;
       const vEl = document.getElementById("launcherVirtualSlot");
       if (vEl) vEl.classList.remove("visible");
@@ -1161,7 +1171,13 @@
             if (sourceMeta && sourceMeta.kind === "grid" && sourceMeta.pageIdx === pageIdx && sourceMeta.slotIdx === slotIdx) {
               return null;
             }
-            return existingEl;
+            const iconEl = existingEl.querySelector("[class$='-app-icon']") || existingEl;
+            const ir = iconEl.getBoundingClientRect();
+            if (isInsideIconCore(x, y, ir)) {
+              return existingEl;
+            }
+            virtualSlot = { pageIdx, slotIdx, rect };
+            return { __virtual: true, pageIdx, slotIdx, rect };
           }
 
           virtualSlot = { pageIdx, slotIdx, rect };
@@ -1228,7 +1244,14 @@
       if (target.__virtual) {
         const { pageIdx, slotIdx } = target;
         if (!pages[pageIdx]) pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
-        pages[pageIdx].apps[slotIdx] = srcApp;
+        const existing = pages[pageIdx].apps[slotIdx];
+        if (existing && !existing.__empty) {
+          // Свободное смещение: кладём в ближайший пустой слот страницы
+          const free = findFirstEmptySlot(pages, pageIdx);
+          pages[free.pageIdx].apps[free.slotIdx] = srcApp;
+        } else {
+          pages[pageIdx].apps[slotIdx] = srcApp;
+        }
         persistState();
         mountController(false, true);
         return;
@@ -1312,6 +1335,8 @@
       const pt = e.touches ? e.touches[0] : e;
       startX = pt.clientX;
       startY = pt.clientY;
+      lastX = startX;
+      lastY = startY;
 
       if (folderItem && openFolderCtx) {
         sourceMeta = {
@@ -1343,6 +1368,9 @@
     function onMove(e) {
       if (global.__launcherExternalDnD) return;
       const pt = e.touches ? e.touches[0] : e;
+      lastX = pt.clientX;
+      lastY = pt.clientY;
+
       if (!active) {
         if (timer && Math.hypot(pt.clientX - startX, pt.clientY - startY) > 12) {
           clearTimer();
@@ -1376,22 +1404,26 @@
       if (nextTarget !== dropTarget && !sameVirtual && (now >= dropLockUntil || !dropTarget)) {
         clearTarget();
         dropTarget = nextTarget;
-        dropLockUntil = now + 90;
+        dropLockUntil = now + 70;
         if (dropTarget && dropTarget.__virtual) {
           showVirtualSlotHighlight(dropTarget.rect);
-        } else if (dropTarget) {
+        } else if (dropTarget && dropTarget.classList) {
           dropTarget.classList.add("dnd-drop-target");
         }
       }
     }
 
-    function onUp() {
+    function onUp(e) {
       clearTimer();
       if (!active) {
         sourceMeta = null;
         return;
       }
-      const target = dropTarget;
+      const pt = (e && e.changedTouches && e.changedTouches[0]) || e;
+      const finalX = pt && typeof pt.clientX === "number" ? pt.clientX : lastX;
+      const finalY = pt && typeof pt.clientY === "number" ? pt.clientY : lastY;
+      const target = findDropTarget(finalX, finalY) || dropTarget;
+
       active = false;
       state.dragging = false;
       state.active = false;
