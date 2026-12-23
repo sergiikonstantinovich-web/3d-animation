@@ -5,10 +5,41 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Темы</title>
   
-   <link rel="stylesheet" href="styles.css"/>
+  <link rel="stylesheet" href="styles.css"/>
   <link rel="stylesheet" href="index.css"/>
+  <style>
+    .page-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      background: var(--bg, #090b10);
+      opacity: 1;
+      transition: opacity 0.22s ease;
+    }
+    .page-loader.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .page-loader__ring {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 3.5px solid rgba(255, 255, 255, 0.16);
+      border-top-color: var(--accent, #38bdf8);
+      animation: pageLoaderSpin 0.8s linear infinite;
+    }
+    @keyframes pageLoaderSpin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
 </head>
 <body>
+  <div class="page-loader" id="pageLoader" aria-label="Загрузка">
+    <div class="page-loader__ring"></div>
+  </div>
+
   <header class="themes-header" id="themesHeader">
     <h1>Темы</h1>
   </header>
@@ -34,5 +65,30 @@
   <script>eruda.init();</script>
   <script src="index-animations.js"></script>
   <script src="index.js"></script>
+  <script>
+    (function () {
+      var loader = document.getElementById("pageLoader");
+      if (!loader) return;
+      var dismissed = false;
+
+      function hideLoader() {
+        if (dismissed) return;
+        dismissed = true;
+        loader.classList.add("is-hidden");
+        setTimeout(function () {
+          if (loader && loader.parentNode) loader.parentNode.removeChild(loader);
+        }, 250);
+      }
+
+      document.addEventListener("DOMContentLoaded", function () {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(hideLoader);
+        });
+      }, { once: true });
+
+      window.addEventListener("load", hideLoader, { once: true });
+      setTimeout(hideLoader, 2500);
+    })();
+  </script>
 </body>
 </html>
