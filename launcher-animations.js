@@ -8,6 +8,7 @@
   const GRID_COLS = 4;
   const GRID_ROWS = 6;
   const GRID_SIZE = GRID_COLS * GRID_ROWS;
+  const DOCK_SIZE = 4;
 
   const THEME_ALIASES = {
     mint: "stack",
@@ -90,6 +91,10 @@
         opacity: 1;
         background: rgba(56, 189, 248, 0.14);
       }
+      body.launcher-dnd-active .dock-slot.is-empty {
+        border: 1.5px dashed rgba(56, 189, 248, 0.45);
+        background: rgba(56, 189, 248, 0.08);
+      }
       .dnd-virtual-slot {
         position: fixed;
         z-index: 840;
@@ -151,6 +156,24 @@
       while (apps.length < GRID_SIZE) apps.push({ __empty: true });
       return Object.assign({}, page, { apps });
     });
+  }
+
+  function normalizeDock(rawDock) {
+    const list = Array.isArray(rawDock) ? rawDock.slice(0, DOCK_SIZE) : [];
+    const slots = [];
+    for (let i = 0; i < DOCK_SIZE; i++) {
+      const item = list[i];
+      if (!item || item.__empty) {
+        slots.push({ __empty: true });
+      } else {
+        slots.push(item);
+      }
+    }
+    return slots;
+  }
+
+  function compactDockForSave(dockSlots) {
+    return (Array.isArray(dockSlots) ? dockSlots : []).filter((a) => a && !a.__empty);
   }
 
   function findFirstEmptySlot(pages, preferredPageIdx = 0) {
@@ -812,7 +835,7 @@
   let currentTheme = null;
   let currentType = "cube";
   let currentPages = DEFAULT_PAGES;
-  let currentDock = [];
+  let currentDock = normalizeDock([]);
   let currentController = null;
   let dockDelegationBound = false;
   let dndBound = false;
@@ -825,7 +848,7 @@
         try { global.AndroidBridge.savePages(JSON.stringify(currentPages)); } catch (_) {}
       }
       if (typeof global.AndroidBridge.saveDockApps === "function") {
-        try { global.AndroidBridge.saveDockApps(JSON.stringify(currentDock)); } catch (_) {}
+        try { global.AndroidBridge.saveDockApps(JSON.stringify(compactDockForSave(currentDock))); } catch (_) {}
       }
     }
   }
@@ -848,23 +871,25 @@
     if (!dockEl) return;
     ensureDockDelegation(dockEl);
 
-    const items = Array.isArray(currentDock) ? currentDock.slice(0, 4) : [];
-    dockEl.classList.toggle("visible", items.length > 0);
-    if (!items.length) {
-      dockEl.innerHTML = "";
-      return;
-    }
+    const slots = normalizeDock(currentDock);
+    currentDock = slots;
+    dockEl.classList.add("visible");
 
-    dockEl.innerHTML = items.map((app, idx) => `
-      <div class="dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}" data-dock-idx="${idx}">
-        <div class="dock-icon" style="background:${app.color || "var(--card)"}">
-          ${app.iconBase64
-            ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
-            : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
+    dockEl.innerHTML = slots.map((app, idx) => {
+      if (!app || app.__empty) {
+        return `<div class="dock-slot is-empty" data-dock-idx="${idx}" data-empty="1"></div>`;
+      }
+      return `
+        <div class="dock-slot dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}" data-dock-idx="${idx}">
+          <div class="dock-icon" style="background:${app.color || "var(--card)"}">
+            ${app.iconBase64
+              ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`
+              : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
+          </div>
+          <span class="dock-label">${app.label || ""}</span>
         </div>
-        <span class="dock-label">${app.label || ""}</span>
-      </div>
-    `).join("");
+      `;
+    }).join("");
   }
 
   // ==================== МОДАЛКА ПАПКИ ====================
@@ -1137,11 +1162,11 @@
       const dockEl = document.getElementById("dock");
       if (dockEl) {
         const r = dockEl.getBoundingClientRect();
-        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
-          const items = Array.from(dockEl.querySelectorAll(".dock-item"));
-          const hit = items.find((it) => {
-            const ir = it.getBoundingClientRect();
-            return x >= ir.left - 6 && x <= ir.right + 6 && y >= ir.top - 6 && y <= ir.bottom + 6;
+        if (x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8) {
+          const slots = Array.from(dockEl.querySelectorAll(".dock-slot"));
+          const hit = slots.find((sl) => {
+            const sr = sl.getBoundingClientRect();
+            return x >= sr.left - 6 && x <= sr.right + 6 && y >= sr.top - 6 && y <= sr.bottom + 6;
           });
           return hit || dockEl;
         }
@@ -1204,9 +1229,10 @@
     function extractSourceApp() {
       if (!sourceMeta) return null;
       if (sourceMeta.kind === "dock") {
+        currentDock = normalizeDock(currentDock);
         const app = currentDock[sourceMeta.dockIdx];
-        if (!app) return null;
-        currentDock.splice(sourceMeta.dockIdx, 1);
+        if (!app || app.__empty) return null;
+        currentDock[sourceMeta.dockIdx] = { __empty: true };
         return app;
       }
       if (sourceMeta.kind === "folder") {
@@ -1227,6 +1253,7 @@
       if (!sourceMeta) return;
       const pages = normalizePages(currentPages);
       currentPages = pages;
+      currentDock = normalizeDock(currentDock);
 
       const srcApp = extractSourceApp();
       if (!srcApp) return;
@@ -1237,6 +1264,9 @@
           pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
           persistState();
           mountController(false, true);
+        } else if (sourceMeta.kind === "dock") {
+          renderDock();
+          persistState();
         }
         return;
       }
@@ -1246,18 +1276,18 @@
         if (!pages[pageIdx]) pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
         const existing = pages[pageIdx].apps[slotIdx];
         if (existing && !existing.__empty) {
-          // Свободное смещение: кладём в ближайший пустой слот страницы
           const free = findFirstEmptySlot(pages, pageIdx);
           pages[free.pageIdx].apps[free.slotIdx] = srcApp;
         } else {
           pages[pageIdx].apps[slotIdx] = srcApp;
         }
+        renderDock();
         persistState();
         mountController(false, true);
         return;
       }
 
-      const isDockTarget = target.id === "dock" || target.classList.contains("dock-item");
+      const isDockTarget = target.id === "dock" || target.classList.contains("dock-slot") || target.classList.contains("dock-item");
       const dstPageIdx = Number(target.dataset.page);
       const dstSlotIdx = Number(target.dataset.slot);
       const dstIsEmpty = target.dataset.empty === "1";
@@ -1267,12 +1297,26 @@
           const slot = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
           pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
         } else {
-          const dockIdx = target.classList.contains("dock-item") ? Number(target.dataset.dockIdx) : currentDock.length;
-          const existingIdx = currentDock.findIndex((a) => a && a.packageName === srcApp.packageName);
-          if (existingIdx !== -1) currentDock.splice(existingIdx, 1);
-          const insertAt = Math.max(0, Math.min(3, isNaN(dockIdx) ? currentDock.length : dockIdx));
-          currentDock.splice(insertAt, 0, srcApp);
-          currentDock = currentDock.slice(0, 4);
+          const rawDockIdx = Number(target.dataset.dockIdx);
+          const insertAt = isNaN(rawDockIdx)
+            ? currentDock.findIndex((a) => !a || a.__empty)
+            : Math.max(0, Math.min(DOCK_SIZE - 1, rawDockIdx));
+          const targetIdx = insertAt === -1 ? DOCK_SIZE - 1 : insertAt;
+
+          const existingIdx = currentDock.findIndex((a) => a && !a.__empty && a.packageName === srcApp.packageName);
+          const prevAtTarget = currentDock[targetIdx];
+          if (existingIdx !== -1) currentDock[existingIdx] = { __empty: true };
+
+          currentDock[targetIdx] = srcApp;
+
+          if (prevAtTarget && !prevAtTarget.__empty && existingIdx !== targetIdx) {
+            if (sourceMeta.kind === "grid" && pages[sourceMeta.pageIdx]) {
+              pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = prevAtTarget;
+            } else {
+              const free = findFirstEmptySlot(pages, currentController ? Math.round(currentController.targetIndex) : 0);
+              pages[free.pageIdx].apps[free.slotIdx] = prevAtTarget;
+            }
+          }
         }
         renderDock();
         persistState();
@@ -1285,6 +1329,7 @@
 
       if (!dstApp || dstApp.__empty || dstIsEmpty) {
         pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
+        renderDock();
         persistState();
         mountController(false, true);
         return;
@@ -1295,6 +1340,7 @@
         if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) {
           dstApp.apps.push(srcApp);
         }
+        renderDock();
         persistState();
         mountController(false, true);
         return;
@@ -1309,6 +1355,7 @@
           label: title,
           apps: [dstApp, srcApp]
         };
+        renderDock();
         persistState();
         mountController(false, true);
         return;
@@ -1318,6 +1365,7 @@
       if (sourceMeta.kind === "grid" && pages[sourceMeta.pageIdx]) {
         pages[sourceMeta.pageIdx].apps[sourceMeta.slotIdx] = dstApp;
       }
+      renderDock();
       persistState();
       mountController(false, true);
     }
@@ -1498,7 +1546,7 @@
         const rawDock = bridge.getDockApps();
         if (rawDock) {
           const parsedDock = typeof rawDock === "string" ? JSON.parse(rawDock) : rawDock;
-          if (Array.isArray(parsedDock)) currentDock = parsedDock.slice(0, 4);
+          if (Array.isArray(parsedDock)) currentDock = normalizeDock(parsedDock);
         }
       }
     } catch (_) {}
@@ -1519,10 +1567,10 @@
       }
     },
     setDock(dock, resetDock = false) {
-      currentDock = Array.isArray(dock) ? dock.slice(0, 4) : [];
+      currentDock = normalizeDock(dock);
       if (resetDock) dockDelegationBound = false;
       renderDock();
-      if (currentDock.length) removeStaticBootLoader();
+      if (compactDockForSave(currentDock).length) removeStaticBootLoader();
     }
   });
 
@@ -1530,7 +1578,7 @@
     tryHydrateFromBridge();
     mountController(true, false);
     ensureBuiltInDnD();
-    if (currentDock.length) removeStaticBootLoader();
+    if (compactDockForSave(currentDock).length) removeStaticBootLoader();
   };
 
   if (document.readyState === "loading") {

@@ -56,10 +56,13 @@ body {
   bottom: calc(56px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(48px, 1fr));
+  align-items: end;
+  justify-items: center;
   gap: 18px;
+  min-width: 260px;
+  min-height: 76px;
   padding: 10px 18px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -74,11 +77,7 @@ body {
   max-width: calc(100vw - 32px);
 }
 
-.dock:empty {
-  opacity: 0;
-  pointer-events: none;
-}
-
+.dock:empty,
 .dock.visible {
   opacity: 1;
   pointer-events: auto;
@@ -88,14 +87,28 @@ body {
   transform: translateX(-50%);
 }
 
-.dock-item {
+.dock-slot {
+  width: 52px;
+  min-height: 64px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  cursor: pointer;
   flex-shrink: 0;
   -webkit-touch-callout: none;
+}
+
+.dock-slot.is-empty {
+  height: 48px;
+  align-self: center;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dock-item {
+  cursor: pointer;
 }
 
 .dock-item:active .dock-icon {
@@ -140,8 +153,17 @@ body {
 
 @media (max-width: 360px) {
   .dock {
+    grid-template-columns: repeat(4, minmax(42px, 1fr));
     gap: 12px;
+    min-width: 224px;
     padding: 8px 14px;
+  }
+  .dock-slot {
+    width: 44px;
+    min-height: 56px;
+  }
+  .dock-slot.is-empty {
+    height: 42px;
   }
   .dock-icon {
     width: 42px;
