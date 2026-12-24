@@ -1,11 +1,7 @@
 html,
 body {
-  width: 100%;
   height: 100%;
-  margin: 0;
-  padding: 0;
   overflow: hidden;
-  background: var(--bg, #090b10);
 }
 
 body {
@@ -24,32 +20,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   position: relative;
-  z-index: 1;
-  background: var(--bg, #090b10);
-}
-
-.viewport-3d > [class$="-track"] {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  -webkit-transform-style: preserve-3d;
-}
-
-.viewport-3d [class$="-screen"] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-}
-
-.depth-track {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  -webkit-transform-style: preserve-3d;
+  background: var(--bg);
 }
 
 .page-dots {
@@ -60,7 +31,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  z-index: 20;
+  z-index: 10;
   padding: 6px 12px;
 }
 
@@ -217,17 +188,13 @@ body {
   .zoom-screen,
   .fan-screen
 ) {
-  position: relative;
-  z-index: 2;
   padding: calc(22px + env(safe-area-inset-top)) 14px calc(152px + env(safe-area-inset-bottom));
   justify-content: center;
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
-  background: transparent;
-  backface-visibility: visible;
-  -webkit-backface-visibility: visible;
-  opacity: 1;
-  visibility: visible;
+  background: var(--bg, #090b10);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 :is(body, .real-launcher) :is(
@@ -290,8 +257,6 @@ body {
   gap: 4px;
   box-sizing: border-box;
   -webkit-touch-callout: none;
-  opacity: 1;
-  visibility: visible;
 }
 
 :is(body, .real-launcher) :is(
@@ -320,8 +285,6 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
-  opacity: 1;
-  visibility: visible;
   -webkit-user-drag: none;
 }
 
@@ -342,7 +305,6 @@ body {
   height: 2.3em;
   min-height: 2.3em;
   max-height: 2.3em;
-  color: var(--text, #f9fafb);
   text-align: center;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   white-space: normal;
@@ -635,7 +597,7 @@ body {
 
 [class$="-app-item"].is-empty {
   visibility: visible;
-  opacity: 0.18;
+  opacity: 0;
   pointer-events: auto;
   background: transparent;
 }
