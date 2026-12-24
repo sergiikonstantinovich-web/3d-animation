@@ -15,10 +15,19 @@
     constructor() {
       this.currentType = "cube";
       this.bound = false;
-      this.timer = null; this.sourceMeta = null; this.sourceIsFolder = false;
-      this.ghostEl = null; this.dropTarget = null; this.virtualSlot = null;
-      this.dropLockUntil = 0; this.startX = 0; this.startY = 0;
-      this.lastX = 0; this.lastY = 0; this.active = false; this.folderCardRect = null;
+      this.timer = null;
+      this.sourceMeta = null;
+      this.sourceIsFolder = false;
+      this.ghostEl = null;
+      this.dropTarget = null;
+      this.virtualSlot = null;
+      this.dropLockUntil = 0;
+      this.startX = 0;
+      this.startY = 0;
+      this.lastX = 0;
+      this.lastY = 0;
+      this.active = false;
+      this.folderCardRect = null;
       this.state = { dragging: false, active: false, isDragging: false, suppressClick: false };
       global.__launcherDnD = this.state;
 
@@ -37,11 +46,27 @@
     }
 
     isInsideIconCore(x, y, rect) {
-      const cx = rect.left + rect.width * 0.5, cy = rect.top + rect.height * 0.45;
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.45;
       return Math.abs(x - cx) <= rect.width * 0.34 && Math.abs(y - cy) <= rect.height * 0.34;
     }
 
-    clearTimer() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+    clearTimer() {
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+    }
+
+    setEmptySlotsHighlight(enabled) {
+      document.querySelectorAll(".dnd-empty-hint").forEach((el) => el.classList.remove("dnd-empty-hint"));
+      if (!enabled) return;
+      const gridEl = this.findActiveGridEl();
+      if (!gridEl) return;
+      gridEl.querySelectorAll("[class$='-app-item'].is-empty").forEach((el) => {
+        el.classList.add("dnd-empty-hint");
+      });
+    }
 
     clearTarget() {
       if (this.dropTarget?.classList) {
@@ -55,8 +80,14 @@
 
     destroyGhost() {
       document.body.classList.remove("launcher-dnd-active", "launcher-dnd-folder");
-      if (this.ghostEl) { this.ghostEl.remove(); this.ghostEl = null; }
-      if (this.sourceMeta?.el) this.sourceMeta.el.classList.remove("dnd-source-dragging");
+      this.setEmptySlotsHighlight(false);
+      if (this.ghostEl) {
+        this.ghostEl.remove();
+        this.ghostEl = null;
+      }
+      if (this.sourceMeta?.el) {
+        this.sourceMeta.el.classList.remove("dnd-source-dragging");
+      }
       this.clearTarget();
       this.sourceMeta = null;
       this.sourceIsFolder = false;
@@ -65,9 +96,8 @@
     }
 
     moveGhost(x, y) {
-      if (this.ghostEl) {
-        this.ghostEl.style.transform = `translate3d(${(x - 32).toFixed(1)}px,${(y - 32).toFixed(1)}px,0) scale(1.06)`;
-      }
+      if (!this.ghostEl) return;
+      this.ghostEl.style.transform = `translate3d(${(x - 32).toFixed(1)}px,${(y - 32).toFixed(1)}px,0) scale(1.06)`;
     }
 
     isSourceFolderMeta(meta) {
@@ -81,10 +111,16 @@
       this.sourceIsFolder = this.isSourceFolderMeta(this.sourceMeta);
       if (typeof store.setDraggingFolder === "function") store.setDraggingFolder(this.sourceIsFolder);
 
-      this.active = this.state.dragging = this.state.active = this.state.isDragging = this.state.suppressClick = true;
+      this.active = true;
+      this.state.dragging = true;
+      this.state.active = true;
+      this.state.isDragging = true;
+      this.state.suppressClick = true;
       global.__launcherDragging = true;
+
       document.body.classList.add("launcher-dnd-active");
       if (this.sourceIsFolder) document.body.classList.add("launcher-dnd-folder");
+      this.setEmptySlotsHighlight(true);
 
       if (store.controller?.resetGesture) store.controller.resetGesture();
       if (this.sourceMeta.kind === "folder") {
@@ -99,7 +135,9 @@
       this.ghostEl.innerHTML = iconHtml ? iconHtml.innerHTML : (this.sourceMeta.el.dataset.label || "?").slice(0, 1);
       document.body.appendChild(this.ghostEl);
       this.moveGhost(x, y);
-      if (navigator.vibrate) { try { navigator.vibrate(18); } catch (_) {} }
+      if (navigator.vibrate) {
+        try { navigator.vibrate(18); } catch (_) {}
+      }
     }
 
     findActiveGridEl() {
@@ -107,14 +145,18 @@
       if (!vp) return null;
       const grids = Array.from(vp.querySelectorAll(".fs-app-grid, [class$='-grid']"));
       const cx = (vp.clientWidth || window.innerWidth || 360) * 0.5;
-      let best = null, bestDist = Infinity;
+      let best = null;
+      let bestDist = Infinity;
       for (const g of grids) {
         const screen = g.closest(".fs-screen-face, [class$='-screen']");
         if (screen && getComputedStyle(screen).visibility === "hidden") continue;
         const r = g.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
         const dist = Math.abs(r.left + r.width * 0.5 - cx);
-        if (dist < bestDist) { bestDist = dist; best = g; }
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = g;
+        }
       }
       return best;
     }
@@ -144,11 +186,16 @@
           const row = Math.min(GRID_ROWS - 1, Math.max(0, Math.floor(((y - gr.top) / gr.height) * GRID_ROWS)));
           const slotIdx = row * GRID_COLS + col;
           const screen = gridEl.closest("[data-page-index]");
-          const pageIdx = screen ? Number(screen.dataset.pageIndex) : (store.controller ? Math.round(store.controller.targetIndex) : 0);
-          const cellW = gr.width / GRID_COLS, cellH = gr.height / GRID_ROWS;
+          const pageIdx = screen
+            ? Number(screen.dataset.pageIndex)
+            : (store.controller ? Math.round(store.controller.targetIndex) : 0);
+
+          const cellW = gr.width / GRID_COLS;
+          const cellH = gr.height / GRID_ROWS;
           const rect = { left: gr.left + col * cellW, top: gr.top + row * cellH, width: cellW, height: cellH };
 
-          const sameCell = this.sourceMeta?.kind === "grid" &&
+          const sameCell =
+            this.sourceMeta?.kind === "grid" &&
             this.sourceMeta.pageIdx === pageIdx &&
             this.sourceMeta.slotIdx === slotIdx;
 
@@ -170,6 +217,7 @@
             const iconEl = existingEl.querySelector("[class$='-app-icon']") || existingEl;
             if (this.isInsideIconCore(x, y, iconEl.getBoundingClientRect())) return existingEl;
           }
+
           this.virtualSlot = { pageIdx, slotIdx, rect };
           return { __virtual: true, pageIdx, slotIdx, rect, el: existingEl || null };
         }
@@ -189,6 +237,24 @@
       vEl.style.height = `${Math.max(24, rect.height - 8).toFixed(1)}px`;
       vEl.classList.toggle("is-invalid", Boolean(invalid));
       vEl.classList.add("visible");
+    }
+
+    applyTargetHighlight(target) {
+      this.clearTarget();
+      this.dropTarget = target;
+      if (!target) return;
+
+      if (target.__invalid) {
+        if (target.rect) this.showVirtualSlotHighlight(target.rect, true);
+        if (target.el?.classList) target.el.classList.add("dnd-drop-invalid");
+        return;
+      }
+      if (target.__virtual) {
+        this.showVirtualSlotHighlight(target.rect, false);
+        if (target.el?.classList) target.el.classList.add("dnd-drop-target");
+        return;
+      }
+      if (target.classList) target.classList.add("dnd-drop-target");
     }
 
     extractSourceApp() {
@@ -213,8 +279,7 @@
     }
 
     commitDrop(target) {
-      if (!this.sourceMeta) return;
-      if (target && target.__invalid) return;
+      if (!this.sourceMeta || target?.__invalid) return;
 
       store.pages = normalizePages(store.pages);
       const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
@@ -223,7 +288,9 @@
         if (!target || !target.__virtual) return;
         const { pageIdx, slotIdx } = target;
         if (this.sourceMeta.kind === "grid" && this.sourceMeta.pageIdx === pageIdx && this.sourceMeta.slotIdx === slotIdx) return;
-        if (!store.pages[pageIdx]) store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        if (!store.pages[pageIdx]) {
+          store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        }
         const dstApp = store.pages[pageIdx].apps[slotIdx];
         if (dstApp && !dstApp.__empty) return;
 
@@ -243,20 +310,27 @@
         if (this.sourceMeta.kind === "folder") {
           const slot = findFirstEmptySlot(store.pages, fallbackPage);
           store.pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
-          store.persist(true); this.mount(false, true);
+          store.persist(true);
+          this.mount(false, true);
         } else if (this.sourceMeta.kind === "dock") {
-          global.LauncherDock?.render(); store.persist(false);
+          global.LauncherDock?.render();
+          store.persist(false);
         }
         return;
       }
 
       if (target.__virtual) {
         const { pageIdx, slotIdx } = target;
-        if (!store.pages[pageIdx]) store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        if (!store.pages[pageIdx]) {
+          store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        }
         const dst = store.pages[pageIdx].apps[slotIdx] && !store.pages[pageIdx].apps[slotIdx].__empty
-          ? findFirstEmptySlot(store.pages, pageIdx) : { pageIdx, slotIdx };
+          ? findFirstEmptySlot(store.pages, pageIdx)
+          : { pageIdx, slotIdx };
         store.pages[dst.pageIdx].apps[dst.slotIdx] = srcApp;
-        global.LauncherDock?.render(); store.persist(true); this.mount(false, true);
+        global.LauncherDock?.render();
+        store.persist(true);
+        this.mount(false, true);
         return;
       }
 
@@ -267,54 +341,58 @@
           store.pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
         } else {
           const rawDockIdx = Number(target.dataset.dockIdx);
-          const insertAt = isNaN(rawDockIdx) ? store.dock.findIndex((a) => !a || a.__empty) : Math.max(0, Math.min(DOCK_SIZE - 1, rawDockIdx));
+          const insertAt = isNaN(rawDockIdx)
+            ? store.dock.findIndex((a) => !a || a.__empty)
+            : Math.max(0, Math.min(DOCK_SIZE - 1, rawDockIdx));
           const targetIdx = insertAt === -1 ? DOCK_SIZE - 1 : insertAt;
           const existingIdx = store.dock.findIndex((a) => a && !a.__empty && a.packageName === srcApp.packageName);
           const prevAtTarget = store.dock[targetIdx];
           if (existingIdx !== -1) store.dock[existingIdx] = { __empty: true };
           store.dock[targetIdx] = srcApp;
           if (prevAtTarget && !prevAtTarget.__empty && existingIdx !== targetIdx) {
-            if (this.sourceMeta.kind === "grid" && store.pages[this.sourceMeta.pageIdx]) store.pages[this.sourceMeta.pageIdx].apps[this.sourceMeta.slotIdx] = prevAtTarget;
-            else { const free = findFirstEmptySlot(store.pages, fallbackPage); store.pages[free.pageIdx].apps[free.slotIdx] = prevAtTarget; }
+            if (this.sourceMeta.kind === "grid" && store.pages[this.sourceMeta.pageIdx]) {
+              store.pages[this.sourceMeta.pageIdx].apps[this.sourceMeta.slotIdx] = prevAtTarget;
+            } else {
+              const free = findFirstEmptySlot(store.pages, fallbackPage);
+              store.pages[free.pageIdx].apps[free.slotIdx] = prevAtTarget;
+            }
           }
         }
-        global.LauncherDock?.render(); store.persist(true); this.mount(false, true);
+        global.LauncherDock?.render();
+        store.persist(true);
+        this.mount(false, true);
         return;
       }
 
-      const dstPageIdx = Number(target.dataset.page), dstSlotIdx = Number(target.dataset.slot);
+      const dstPageIdx = Number(target.dataset.page);
+      const dstSlotIdx = Number(target.dataset.slot);
       if (isNaN(dstPageIdx) || isNaN(dstSlotIdx) || !store.pages[dstPageIdx]) return;
       const dstApp = store.pages[dstPageIdx].apps[dstSlotIdx];
-      if (!dstApp || dstApp.__empty || target.dataset.empty === "1") store.pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
-      else if (isFolderItem(dstApp) && !isFolderItem(srcApp)) {
+
+      if (!dstApp || dstApp.__empty || target.dataset.empty === "1") {
+        store.pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
+      } else if (isFolderItem(dstApp) && !isFolderItem(srcApp)) {
         dstApp.apps = dstApp.apps || [];
         if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) dstApp.apps.push(srcApp);
       } else if (!isFolderItem(dstApp) && !isFolderItem(srcApp)) {
         const meta = store.nextFolderId();
-        store.pages[dstPageIdx].apps[dstSlotIdx] = { type: "folder", id: `folder_${meta.id}`, title: meta.title, label: meta.title, apps: [dstApp, srcApp] };
+        store.pages[dstPageIdx].apps[dstSlotIdx] = {
+          type: "folder",
+          id: `folder_${meta.id}`,
+          title: meta.title,
+          label: meta.title,
+          apps: [dstApp, srcApp]
+        };
       } else {
         store.pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
-        if (this.sourceMeta.kind === "grid" && store.pages[this.sourceMeta.pageIdx]) store.pages[this.sourceMeta.pageIdx].apps[this.sourceMeta.slotIdx] = dstApp;
+        if (this.sourceMeta.kind === "grid" && store.pages[this.sourceMeta.pageIdx]) {
+          store.pages[this.sourceMeta.pageIdx].apps[this.sourceMeta.slotIdx] = dstApp;
+        }
       }
-      global.LauncherDock?.render(); store.persist(true); this.mount(false, true);
-    }
 
-    applyTargetHighlight(target) {
-      this.clearTarget();
-      this.dropTarget = target;
-      if (!target) return;
-
-      if (target.__invalid) {
-        if (target.rect) this.showVirtualSlotHighlight(target.rect, true);
-        if (target.el?.classList) target.el.classList.add("dnd-drop-invalid");
-        return;
-      }
-      if (target.__virtual) {
-        this.showVirtualSlotHighlight(target.rect, false);
-        if (target.el?.classList) target.el.classList.add("dnd-drop-target");
-        return;
-      }
-      if (target.classList) target.classList.add("dnd-drop-target");
+      global.LauncherDock?.render();
+      store.persist(true);
+      this.mount(false, true);
     }
 
     bindEvents() {
@@ -326,10 +404,18 @@
         const target = e.target.closest(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)");
         if (!target) return;
         const pt = e.touches ? e.touches[0] : e;
-        this.startX = this.lastX = pt.clientX; this.startY = this.lastY = pt.clientY;
+        this.startX = this.lastX = pt.clientX;
+        this.startY = this.lastY = pt.clientY;
         const ctx = store.openFolderCtx;
+
         if (target.classList.contains("folder-item") && ctx) {
-          this.sourceMeta = { kind: "folder", folderPageIdx: ctx.pageIdx, folderSlotIdx: ctx.slotIdx, folderAppIdx: Number(target.dataset.folderAppIdx), el: target };
+          this.sourceMeta = {
+            kind: "folder",
+            folderPageIdx: ctx.pageIdx,
+            folderSlotIdx: ctx.slotIdx,
+            folderAppIdx: Number(target.dataset.folderAppIdx),
+            el: target
+          };
         } else if (target.classList.contains("dock-item")) {
           this.sourceMeta = { kind: "dock", dockIdx: Number(target.dataset.dockIdx), el: target };
         } else {
@@ -343,21 +429,35 @@
       const onMove = (e) => {
         if (global.__launcherExternalDnD) return;
         const pt = e.touches ? e.touches[0] : e;
-        this.lastX = pt.clientX; this.lastY = pt.clientY;
-        if (!this.active) { if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 12) this.clearTimer(); return; }
+        this.lastX = pt.clientX;
+        this.lastY = pt.clientY;
+
+        if (!this.active) {
+          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 12) this.clearTimer();
+          return;
+        }
         if (e.cancelable) e.preventDefault();
         this.moveGhost(pt.clientX, pt.clientY);
+
         if (this.sourceMeta?.kind === "folder" && this.folderCardRect) {
           const r = this.folderCardRect;
           if (pt.clientX < r.left - 12 || pt.clientX > r.right + 12 || pt.clientY < r.top - 12 || pt.clientY > r.bottom + 12) {
-            this.folderCardRect = null; global.LauncherFolders?.closeModal();
+            this.folderCardRect = null;
+            global.LauncherFolders?.closeModal();
           }
         }
+
         const now = performance.now();
         const nextTarget = this.findDropTarget(pt.clientX, pt.clientY);
-        const sameVirtual = nextTarget?.__virtual && this.virtualSlot &&
-          nextTarget.pageIdx === this.virtualSlot.pageIdx && nextTarget.slotIdx === this.virtualSlot.slotIdx;
-        const sameInvalid = nextTarget?.__invalid && this.dropTarget?.__invalid && nextTarget.el === this.dropTarget.el;
+        const sameVirtual =
+          nextTarget?.__virtual &&
+          this.virtualSlot &&
+          nextTarget.pageIdx === this.virtualSlot.pageIdx &&
+          nextTarget.slotIdx === this.virtualSlot.slotIdx;
+        const sameInvalid =
+          nextTarget?.__invalid &&
+          this.dropTarget?.__invalid &&
+          nextTarget.el === this.dropTarget.el;
 
         if (nextTarget !== this.dropTarget && !sameVirtual && !sameInvalid && (now >= this.dropLockUntil || !this.dropTarget)) {
           this.dropLockUntil = now + 70;
@@ -367,12 +467,17 @@
 
       const onUp = (e) => {
         this.clearTimer();
-        if (!this.active) { this.sourceMeta = null; this.sourceIsFolder = false; return; }
+        if (!this.active) {
+          this.sourceMeta = null;
+          this.sourceIsFolder = false;
+          return;
+        }
         const pt = e?.changedTouches?.[0] || e;
-        const target = this.findDropTarget(
-          typeof pt?.clientX === "number" ? pt.clientX : this.lastX,
-          typeof pt?.clientY === "number" ? pt.clientY : this.lastY
-        ) || this.dropTarget;
+        const target =
+          this.findDropTarget(
+            typeof pt?.clientX === "number" ? pt.clientX : this.lastX,
+            typeof pt?.clientY === "number" ? pt.clientY : this.lastY
+          ) || this.dropTarget;
         this.active = this.state.dragging = this.state.active = this.state.isDragging = false;
         global.__launcherDragging = false;
         this.commitDrop(target);
@@ -400,8 +505,15 @@
         if (store.controller?.stop) store.controller.stop();
         this.currentType = nextType;
         const ctrl = createAnimationController(nextType, {
-          viewport, pageDots, pages: store.pages, theme: store.theme || {},
-          onLaunchApp: (app) => { if (global.AndroidBridge?.launchApp) global.AndroidBridge.launchApp(app.packageName || "", app.label || ""); },
+          viewport,
+          pageDots,
+          pages: store.pages,
+          theme: store.theme || {},
+          onLaunchApp: (app) => {
+            if (global.AndroidBridge?.launchApp) {
+              global.AndroidBridge.launchApp(app.packageName || "", app.label || "");
+            }
+          },
           onOpenFolder: (folder, pageIdx, slotIdx) => global.LauncherFolders?.openModal(folder, pageIdx, slotIdx)
         });
         store.setController(ctrl);
