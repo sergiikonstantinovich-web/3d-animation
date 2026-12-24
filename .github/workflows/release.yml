@@ -49,8 +49,11 @@ jobs:
           [ -f index-animations.js ] && cp index-animations.js app/src/main/assets/public/
           [ -f launcher.html ] && cp launcher.html app/src/main/assets/public/
           [ -f launcher.css ] && cp launcher.css app/src/main/assets/public/
-          [ -f launcher.js ] && cp launcher.js app/src/main/assets/public/
-          [ -f launcher-animations.js ] && cp launcher-animations.js app/src/main/assets/public/
+          [ -f launcher-core.js ] && cp launcher-core.js app/src/main/assets/public/
+          [ -f launcher-swipe.js ] && cp launcher-swipe.js app/src/main/assets/public/
+          [ -f launcher-dock.js ] && cp launcher-dock.js app/src/main/assets/public/
+          [ -f launcher-folders.js ] && cp launcher-folders.js app/src/main/assets/public/
+          [ -f launcher-dnd.js ] && cp launcher-dnd.js app/src/main/assets/public/
           [ -f styles.css ] && cp styles.css app/src/main/assets/public/
           [ -f themes.json ] && cp themes.json app/src/main/assets/public/
           [ -f eruda.min.js ] && cp eruda.min.js app/src/main/assets/public/
