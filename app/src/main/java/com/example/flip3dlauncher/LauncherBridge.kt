@@ -5,10 +5,10 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Path
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -16,11 +16,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.widget.Toast
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,7 +68,7 @@ class LauncherBridge(
         }
     }
 
-    private fun queryLauncherActivities(pm: PackageManager, intent: Intent) =
+    private fun queryLauncherActivities(pm: PackageManager, intent: Intent): List<ResolveInfo> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
         } else {
@@ -137,66 +137,114 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    // Dock по умолчанию — ровно 3 слота: звонки, SMS, камера
+    private fun resolveSlotApp(
+        pm: PackageManager,
+        candidates: List<String>,
+        fallbackIntents: List<Intent>,
+        addedPackages: MutableSet<String>
+    ): LauncherAppItem? {
+        for (pkg in candidates) {
+            if (pkg == appContext.packageName || pkg in addedPackages) continue
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
+            val pkgName = resolveInfo.activityInfo?.packageName ?: pkg
+            if (!addedPackages.add(pkgName)) continue
+
+            val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkgName }
+            val drawable = resolveInfo.loadIcon(pm)
+            return LauncherAppItem(
+                label = label,
+                packageName = pkgName,
+                iconBase64 = getCachedIconBase64(pkgName, drawable)
+            )
+        }
+
+        for (intent in fallbackIntents) {
+            val resolves = queryLauncherActivities(pm, intent)
+            for (ri in resolves) {
+                val pkgName = ri.activityInfo?.packageName ?: continue
+                if (pkgName == appContext.packageName || !addedPackages.add(pkgName)) continue
+                val label = ri.loadLabel(pm)?.toString().orEmpty().ifBlank { pkgName }
+                val drawable = ri.loadIcon(pm)
+                return LauncherAppItem(
+                    label = label,
+                    packageName = pkgName,
+                    iconBase64 = getCachedIconBase64(pkgName, drawable)
+                )
+            }
+        }
+        return null
+    }
+
+    // Dock по умолчанию — звонки, SMS, камера (с fallback через системные intent'ы)
     fun buildDockJson(): String {
         val pm = appContext.packageManager
 
-        val slotGroups = listOf(
-            listOf(
-                "com.android.dialer",
-                "com.google.android.dialer",
-                "com.samsung.android.dialer",
-                "com.miui.dialer",
-                "com.oneplus.dialer",
-                "com.coloros.dialer",
-                "com.oplus.dialer",
-                "com.huawei.contacts",
-                "com.hihonor.contacts"
+        val dialCandidates = listOf(
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.samsung.android.contacts",
+            "com.miui.dialer",
+            "com.oneplus.dialer",
+            "com.coloros.dialer",
+            "com.oplus.dialer",
+            "com.huawei.contacts",
+            "com.hihonor.contacts"
+        )
+        val smsCandidates = listOf(
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.miui.smsextra",
+            "com.oneplus.mms",
+            "com.coloros.mms",
+            "com.oplus.mms",
+            "com.huawei.message"
+        )
+        val cameraCandidates = listOf(
+            "com.android.camera",
+            "com.android.camera2",
+            "com.google.android.GoogleCamera",
+            "com.sec.android.app.camera",
+            "com.miui.camera",
+            "com.oneplus.camera",
+            "com.oplus.camera",
+            "com.coloros.camera",
+            "com.huawei.camera"
+        )
+
+        val slots = listOf(
+            resolveSlotApp(
+                pm,
+                dialCandidates,
+                listOf(Intent(Intent.ACTION_DIAL)),
+                mutableSetOf()
             ),
-            listOf(
-                "com.android.mms",
-                "com.google.android.apps.messaging",
-                "com.samsung.android.messaging",
-                "com.miui.smsextra",
-                "com.oneplus.mms",
-                "com.coloros.mms",
-                "com.oplus.mms",
-                "com.huawei.message"
+            resolveSlotApp(
+                pm,
+                smsCandidates,
+                listOf(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))),
+                mutableSetOf()
             ),
-            listOf(
-                "com.android.camera",
-                "com.android.camera2",
-                "com.google.android.GoogleCamera",
-                "com.sec.android.app.camera",
-                "com.miui.camera",
-                "com.oneplus.camera",
-                "com.oplus.camera",
-                "com.coloros.camera",
-                "com.huawei.camera"
+            resolveSlotApp(
+                pm,
+                cameraCandidates,
+                listOf(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
+                mutableSetOf()
             )
         )
 
         val dock = JSONArray()
-        val addedPackages = mutableSetOf<String>()
-
-        for (candidates in slotGroups) {
-            for (pkg in candidates) {
-                if (!addedPackages.add(pkg)) continue
-                val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
-                val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
-
-                val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
-                val drawable = resolveInfo.loadIcon(pm)
-                val base64 = getCachedIconBase64(pkg, drawable)
-
-                dock.put(JSONObject().apply {
-                    put("label", label)
-                    put("packageName", pkg)
-                    put("iconBase64", base64)
-                    put("color", "#1f2937")
-                })
-                break
-            }
+        val seen = mutableSetOf<String>()
+        for (app in slots) {
+            if (app == null || !seen.add(app.packageName)) continue
+            dock.put(JSONObject().apply {
+                put("label", app.label)
+                put("packageName", app.packageName)
+                put("iconBase64", app.iconBase64)
+                put("color", "#1f2937")
+            })
         }
 
         return dock.toString()
@@ -205,6 +253,14 @@ class LauncherBridge(
     @JavascriptInterface
     fun getDockApps(): String {
         return buildDockJson()
+    }
+
+    @JavascriptInterface
+    fun clearIconCache() {
+        val dir = File(appContext.filesDir, "icon_cache")
+        if (dir.exists()) {
+            dir.listFiles()?.forEach { it.delete() }
+        }
     }
 
     @JavascriptInterface
@@ -231,10 +287,18 @@ class LauncherBridge(
                 return@post
             }
             val intent = appContext.packageManager.getLaunchIntentForPackage(packageName)
+                ?: when (packageName) {
+                    "com.android.dialer" -> Intent(Intent.ACTION_DIAL)
+                    else -> null
+                }
             if (intent != null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(intent)
-                onAppLaunched?.invoke(packageName)
+                try {
+                    appContext.startActivity(intent)
+                    onAppLaunched?.invoke(packageName)
+                } catch (e: Exception) {
+                    Toast.makeText(appContext, "Не удалось запустить $fallbackLabel", Toast.LENGTH_SHORT).show()
+                }
             } else {
                 Toast.makeText(appContext, "Не удалось запустить $fallbackLabel", Toast.LENGTH_SHORT).show()
             }
@@ -265,6 +329,8 @@ class LauncherBridge(
                     .putString("theme_id", id)
                     .putString("theme_json", themeJson)
                     .apply()
+
+                clearIconCache()
 
                 val wallpaperPath = theme.optString("wallpaper", "")
                 if (wallpaperPath.isNotBlank()) {
@@ -342,7 +408,7 @@ class LauncherBridge(
 
     private fun getCachedIconBase64(packageName: String, drawable: Drawable): String {
         val dir = File(appContext.filesDir, "icon_cache").apply { mkdirs() }
-        val file = File(dir, "$packageName.png")
+        val file = File(dir, "${packageName}_v2.png")
         if (file.exists() && file.length() > 0) {
             return try {
                 Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
@@ -376,15 +442,9 @@ class LauncherBridge(
         return Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
     }
 
-    @RequiresApi(Build.VERSION_CODES.O)
     private fun adaptiveIconToBitmap(drawable: AdaptiveIconDrawable, sizePx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val radius = sizePx * 0.22f
-        val path = Path().apply {
-            addRoundRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), radius, radius, Path.Direction.CW)
-        }
-        canvas.clipPath(path)
         drawable.setBounds(0, 0, sizePx, sizePx)
         drawable.draw(canvas)
         return bmp
