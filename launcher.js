@@ -56,9 +56,7 @@
     if (!app || app.__empty) return { __empty: true };
     const copy = Object.assign({}, app);
     if (Array.isArray(app.apps)) {
-      copy.apps = app.apps
-        .map((sub) => (sub && !sub.__empty ? Object.assign({}, sub) : { __empty: true }))
-        .filter((sub) => !sub.__empty);
+      copy.apps = app.apps.map((sub) => (sub && !sub.__empty ? Object.assign({}, sub) : { __empty: true })).filter((sub) => !sub.__empty);
     }
     return copy;
   }
@@ -700,17 +698,8 @@
       if (!visible) return;
       const isActive = abs < 0.5;
       let z = 0, y = 0, scale = 1, opacity = 1;
-      if (offset > 0) {
-        z = -Math.min(offset, 2) * 320;
-        scale = 1 - Math.min(offset, 2) * 0.1;
-        opacity = Math.max(0, 0.45 - (offset - 1) * 0.15);
-      } else if (offset < 0) {
-        const gone = Math.min(-offset, 2);
-        z = gone * 140;
-        y = gone * 90;
-        scale = 1 + gone * 0.1;
-        opacity = Math.max(0, 1 - gone * 1.5);
-      }
+      if (offset > 0) { z = -Math.min(offset, 2) * 320; scale = 1 - Math.min(offset, 2) * 0.1; opacity = Math.max(0, 0.45 - (offset - 1) * 0.15); }
+      else if (offset < 0) { const gone = Math.min(-offset, 2); z = gone * 140; y = gone * 90; scale = 1 + gone * 0.1; opacity = Math.max(0, 1 - gone * 1.5); }
       if (isActive && opacity < 0.9) opacity = 1;
       scr.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale.toFixed(3)})`;
       scr.style.opacity = opacity.toFixed(2);
@@ -823,14 +812,8 @@
       if (!visible) return;
       const isActive = abs < 0.5;
       let scale = 1, opacity = 1;
-      if (offset > 0) {
-        scale = Math.max(0.72, 1 - offset * 0.22);
-        opacity = Math.max(0, 0.6 - offset * 0.35);
-      } else if (offset < 0) {
-        const gone = Math.min(-offset, 2);
-        scale = Math.min(1.28, 1 + gone * 0.18);
-        opacity = Math.max(0, 1 - gone * 1.4);
-      }
+      if (offset > 0) { scale = Math.max(0.72, 1 - offset * 0.22); opacity = Math.max(0, 0.6 - offset * 0.35); }
+      else if (offset < 0) { const gone = Math.min(-offset, 2); scale = Math.min(1.28, 1 + gone * 0.18); opacity = Math.max(0, 1 - gone * 1.4); }
       if (isActive && opacity < 0.9) opacity = 1;
       scr.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
       scr.style.opacity = opacity.toFixed(2);
