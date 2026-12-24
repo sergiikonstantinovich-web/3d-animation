@@ -21,7 +21,6 @@
       this.ghostEl = null;
       this.dropTarget = null;
       this.virtualSlot = null;
-      this.dropLockUntil = 0;
       this.startX = 0;
       this.startY = 0;
       this.lastX = 0;
@@ -48,7 +47,7 @@
     isInsideIconCore(x, y, rect) {
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.45;
-      return Math.abs(x - cx) <= rect.width * 0.34 && Math.abs(y - cy) <= rect.height * 0.34;
+      return Math.abs(x - cx) <= rect.width * 0.36 && Math.abs(y - cy) <= rect.height * 0.36;
     }
 
     clearTimer() {
@@ -69,9 +68,9 @@
     }
 
     clearTarget() {
-      if (this.dropTarget?.classList) {
-        this.dropTarget.classList.remove("dnd-drop-target", "dnd-drop-invalid");
-      }
+      document.querySelectorAll(".dnd-drop-target, .dnd-drop-invalid").forEach((el) => {
+        el.classList.remove("dnd-drop-target", "dnd-drop-invalid");
+      });
       this.dropTarget = null;
       this.virtualSlot = null;
       const vEl = document.getElementById("launcherVirtualSlot");
@@ -102,8 +101,9 @@
 
     isSourceFolderMeta(meta) {
       if (!meta || meta.kind !== "grid") return false;
+      if (!Number.isFinite(meta.pageIdx) || !Number.isFinite(meta.slotIdx)) return false;
       const item = store.pages[meta.pageIdx]?.apps?.[meta.slotIdx];
-      return isFolderItem(item);
+      return isFolderItem(item) || Boolean(meta.el?.classList.contains("is-folder"));
     }
 
     startDrag(x, y) {
@@ -118,15 +118,15 @@
       this.state.suppressClick = true;
       global.__launcherDragging = true;
 
-      document.body.classList.add("launcher-dnd-active");
-      if (this.sourceIsFolder) document.body.classList.add("launcher-dnd-folder");
-      this.setEmptySlotsHighlight(true);
-
       if (store.controller?.resetGesture) store.controller.resetGesture();
       if (this.sourceMeta.kind === "folder") {
         const card = document.querySelector("#launcherFolderModal .folder-card");
         this.folderCardRect = card ? card.getBoundingClientRect() : null;
       }
+
+      document.body.classList.add("launcher-dnd-active");
+      if (this.sourceIsFolder) document.body.classList.add("launcher-dnd-folder");
+      this.setEmptySlotsHighlight(true);
 
       this.sourceMeta.el.classList.add("dnd-source-dragging");
       this.ghostEl = document.createElement("div");
@@ -216,6 +216,7 @@
             if (sameCell) return null;
             const iconEl = existingEl.querySelector("[class$='-app-icon']") || existingEl;
             if (this.isInsideIconCore(x, y, iconEl.getBoundingClientRect())) return existingEl;
+            return null;
           }
 
           this.virtualSlot = { pageIdx, slotIdx, rect };
@@ -419,11 +420,16 @@
         } else if (target.classList.contains("dock-item")) {
           this.sourceMeta = { kind: "dock", dockIdx: Number(target.dataset.dockIdx), el: target };
         } else {
-          this.sourceMeta = { kind: "grid", pageIdx: Number(target.dataset.page), slotIdx: Number(target.dataset.slot), el: target };
+          this.sourceMeta = {
+            kind: "grid",
+            pageIdx: Number(target.dataset.page),
+            slotIdx: Number(target.dataset.slot),
+            el: target
+          };
         }
         this.sourceIsFolder = this.isSourceFolderMeta(this.sourceMeta);
         this.clearTimer();
-        this.timer = setTimeout(() => this.startDrag(this.startX, this.startY), 380);
+        this.timer = setTimeout(() => this.startDrag(this.startX, this.startY), 320);
       };
 
       const onMove = (e) => {
@@ -433,7 +439,9 @@
         this.lastY = pt.clientY;
 
         if (!this.active) {
-          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 12) this.clearTimer();
+          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 10) {
+            this.clearTimer();
+          }
           return;
         }
         if (e.cancelable) e.preventDefault();
@@ -447,22 +455,8 @@
           }
         }
 
-        const now = performance.now();
         const nextTarget = this.findDropTarget(pt.clientX, pt.clientY);
-        const sameVirtual =
-          nextTarget?.__virtual &&
-          this.virtualSlot &&
-          nextTarget.pageIdx === this.virtualSlot.pageIdx &&
-          nextTarget.slotIdx === this.virtualSlot.slotIdx;
-        const sameInvalid =
-          nextTarget?.__invalid &&
-          this.dropTarget?.__invalid &&
-          nextTarget.el === this.dropTarget.el;
-
-        if (nextTarget !== this.dropTarget && !sameVirtual && !sameInvalid && (now >= this.dropLockUntil || !this.dropTarget)) {
-          this.dropLockUntil = now + 70;
-          this.applyTargetHighlight(nextTarget);
-        }
+        this.applyTargetHighlight(nextTarget);
       };
 
       const onUp = (e) => {
@@ -485,13 +479,13 @@
         setTimeout(() => { this.state.suppressClick = false; }, 120);
       };
 
-      document.addEventListener("touchstart", onDown, { passive: true });
-      document.addEventListener("touchmove", onMove, { passive: false });
-      document.addEventListener("touchend", onUp, { passive: true });
-      document.addEventListener("touchcancel", onUp, { passive: true });
-      document.addEventListener("mousedown", onDown);
-      document.addEventListener("mousemove", onMove);
-      document.addEventListener("mouseup", onUp);
+      document.addEventListener("touchstart", onDown, { passive: true, capture: true });
+      document.addEventListener("touchmove", onMove, { passive: false, capture: true });
+      document.addEventListener("touchend", onUp, { passive: true, capture: true });
+      document.addEventListener("touchcancel", onUp, { passive: true, capture: true });
+      document.addEventListener("mousedown", onDown, true);
+      document.addEventListener("mousemove", onMove, true);
+      document.addEventListener("mouseup", onUp, true);
     }
 
     mount(forceRecreate = false, keepIndex = true) {
