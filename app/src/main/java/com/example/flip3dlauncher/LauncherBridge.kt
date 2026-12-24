@@ -141,14 +141,14 @@ class LauncherBridge(
         pm: PackageManager,
         candidates: List<String>,
         fallbackIntents: List<Intent>,
-        addedPackages: MutableSet<String>
+        blockedPackages: Set<String>
     ): LauncherAppItem? {
         for (pkg in candidates) {
-            if (pkg == appContext.packageName || pkg in addedPackages) continue
+            if (pkg == appContext.packageName || pkg in blockedPackages) continue
             val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
             val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
             val pkgName = resolveInfo.activityInfo?.packageName ?: pkg
-            if (!addedPackages.add(pkgName)) continue
+            if (pkgName in blockedPackages) continue
 
             val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkgName }
             val drawable = resolveInfo.loadIcon(pm)
@@ -163,9 +163,9 @@ class LauncherBridge(
             val resolves = queryLauncherActivities(pm, intent)
             for (ri in resolves) {
                 val pkgName = ri.activityInfo?.packageName ?: continue
-                if (pkgName == appContext.packageName || !addedPackages.add(pkgName)) continue
+                if (pkgName == appContext.packageName || pkgName in blockedPackages) continue
                 val label = ri.loadLabel(pm)?.toString().orEmpty().ifBlank { pkgName }
-                val drawable = ri.loadIcon(pm)
+                val drawable = resolveInfoOrDrawable(pm, ri)
                 return LauncherAppItem(
                     label = label,
                     packageName = pkgName,
@@ -175,6 +175,9 @@ class LauncherBridge(
         }
         return null
     }
+
+    private fun resolveInfoOrDrawable(pm: PackageManager, ri: ResolveInfo): Drawable =
+        ri.loadIcon(pm)
 
     // Dock по умолчанию — звонки, SMS, камера (с fallback через системные intent'ы)
     fun buildDockJson(): String {
@@ -214,31 +217,18 @@ class LauncherBridge(
             "com.huawei.camera"
         )
 
-        val slots = listOf(
-            resolveSlotApp(
-                pm,
-                dialCandidates,
-                listOf(Intent(Intent.ACTION_DIAL)),
-                mutableSetOf()
-            ),
-            resolveSlotApp(
-                pm,
-                smsCandidates,
-                listOf(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))),
-                mutableSetOf()
-            ),
-            resolveSlotApp(
-                pm,
-                cameraCandidates,
-                listOf(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
-                mutableSetOf()
-            )
-        )
+        val seen = mutableSetOf<String>()
+        val dialApp = resolveSlotApp(pm, dialCandidates, listOf(Intent(Intent.ACTION_DIAL)), seen)
+        dialApp?.let { seen.add(it.packageName) }
+
+        val smsApp = resolveSlotApp(pm, smsCandidates, listOf(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))), seen)
+        smsApp?.let { seen.add(it.packageName) }
+
+        val cameraApp = resolveSlotApp(pm, cameraCandidates, listOf(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)), seen)
+        cameraApp?.let { seen.add(it.packageName) }
 
         val dock = JSONArray()
-        val seen = mutableSetOf<String>()
-        for (app in slots) {
-            if (app == null || !seen.add(app.packageName)) continue
+        for (app in listOfNotNull(dialApp, smsApp, cameraApp)) {
             dock.put(JSONObject().apply {
                 put("label", app.label)
                 put("packageName", app.packageName)
@@ -253,6 +243,22 @@ class LauncherBridge(
     @JavascriptInterface
     fun getDockApps(): String {
         return buildDockJson()
+    }
+
+    @JavascriptInterface
+    fun savePages(json: String) {
+        appContext.getSharedPreferences("launcher_layout", Context.MODE_PRIVATE)
+            .edit()
+            .putString("pages_json", json)
+            .apply()
+    }
+
+    @JavascriptInterface
+    fun saveDockApps(json: String) {
+        appContext.getSharedPreferences("launcher_layout", Context.MODE_PRIVATE)
+            .edit()
+            .putString("dock_json", json)
+            .apply()
     }
 
     @JavascriptInterface

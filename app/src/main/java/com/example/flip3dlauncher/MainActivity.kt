@@ -135,6 +135,12 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(themesUrl)
     }
 
+    private fun layoutPrefs() = getSharedPreferences("launcher_layout", Context.MODE_PRIVATE)
+
+    private fun clearSavedLayout() {
+        layoutPrefs().edit().clear().apply()
+    }
+
     private fun registerPackageChangeReceiver() {
         if (packageReceiverRegistered) return
         val filter = IntentFilter().apply {
@@ -232,18 +238,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadRealApps(view: WebView?, resetDock: Boolean = false) {
+        if (resetDock) {
+            clearSavedLayout()
+        }
+
         Thread {
             if (isFinishing || isDestroyed) return@Thread
 
-            val pagesJson = try {
-                bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
-            } catch (_: Exception) {
-                "[]"
+            val prefs = layoutPrefs()
+            val savedPages = prefs.getString("pages_json", null)
+            val savedDock = prefs.getString("dock_json", null)
+
+            val pagesJson = if (!resetDock && !savedPages.isNullOrBlank()) {
+                savedPages
+            } else {
+                try {
+                    bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
+                } catch (_: Exception) {
+                    "[]"
+                }
             }
-            val dockJson = try {
-                bridge.buildDockJson()
-            } catch (_: Exception) {
-                "[]"
+
+            val dockJson = if (!resetDock && !savedDock.isNullOrBlank()) {
+                savedDock
+            } else {
+                try {
+                    bridge.buildDockJson()
+                } catch (_: Exception) {
+                    "[]"
+                }
             }
 
             val quotedPages = JSONObject.quote(pagesJson)
