@@ -88,6 +88,13 @@
       return Math.abs(x - cx) <= rect.width * 0.38 && Math.abs(y - cy) <= rect.height * 0.38;
     }
 
+    isFolderSourceSession(session) {
+      if (!session || session.kind !== "grid") return false;
+      const page = store.pages[session.pageIdx];
+      const item = page && Array.isArray(page.apps) ? page.apps[session.slotIdx] : null;
+      return Boolean(session.isFolder || isFolderItem(item));
+    }
+
     resolveSession(targetEl, ctx) {
       if (!targetEl) return null;
 
@@ -139,7 +146,10 @@
       this.state.suppressClick = true;
       global.__launcherDragging = true;
 
-      if (typeof store.setDraggingFolder === "function") store.setDraggingFolder(this.session.isFolder);
+      const isFolderDrag = this.isFolderSourceSession(this.session);
+      this.session.isFolder = isFolderDrag;
+
+      if (typeof store.setDraggingFolder === "function") store.setDraggingFolder(isFolderDrag);
       if (store.controller?.resetGesture) store.controller.resetGesture();
 
       if (this.session.kind === "folder") {
@@ -149,7 +159,7 @@
       }
 
       document.body.classList.add("launcher-dnd-active");
-      if (this.session.isFolder) document.body.classList.add("launcher-dnd-folder");
+      if (isFolderDrag) document.body.classList.add("launcher-dnd-folder");
       this.setEmptySlotsHighlight(true);
 
       this.session.el.classList.add("dnd-source-dragging");
@@ -186,8 +196,38 @@
       return best;
     }
 
+    resolveFolderDropTarget(gridEl, x, y) {
+      const gr = gridEl.getBoundingClientRect();
+      if (x < gr.left || x > gr.right || y < gr.top || y > gr.bottom) return null;
+
+      const col = Math.min(GRID_COLS - 1, Math.max(0, Math.floor(((x - gr.left) / gr.width) * GRID_COLS)));
+      const row = Math.min(GRID_ROWS - 1, Math.max(0, Math.floor(((y - gr.top) / gr.height) * GRID_ROWS)));
+      const slotIdx = row * GRID_COLS + col;
+      const screen = gridEl.closest("[data-page-index]");
+      const pageIdx = screen
+        ? Number(screen.dataset.pageIndex)
+        : (store.controller ? Math.round(store.controller.targetIndex) : 0);
+
+      if (
+        this.session?.kind === "grid" &&
+        this.session.pageIdx === pageIdx &&
+        this.session.slotIdx === slotIdx
+      ) {
+        return null;
+      }
+
+      const existingEl = gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`);
+      const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
+      const isEmpty = !dstApp || dstApp.__empty;
+
+      if (!isEmpty) {
+        return { __invalid: true, kind: "grid-occupied", pageIdx, slotIdx, el: existingEl || null };
+      }
+      return { kind: "grid-empty", pageIdx, slotIdx, el: existingEl || null };
+    }
+
     findDropTarget(x, y) {
-      const isFolderDrag = Boolean(this.session?.isFolder);
+      const isFolderDrag = this.isFolderSourceSession(this.session);
 
       // 1. Dock: точный слот по координатам
       const dockEl = document.getElementById("dock");
@@ -207,6 +247,10 @@
       // 2. Grid 4x6: ячейка -> occupied / empty
       const gridEl = this.findActiveGridEl();
       if (gridEl) {
+        if (isFolderDrag) {
+          return this.resolveFolderDropTarget(gridEl, x, y);
+        }
+
         const gr = gridEl.getBoundingClientRect();
         if (x >= gr.left && x <= gr.right && y >= gr.top && y <= gr.bottom) {
           const col = Math.min(GRID_COLS - 1, Math.max(0, Math.floor(((x - gr.left) / gr.width) * GRID_COLS)));
@@ -226,11 +270,6 @@
           const existingEl = gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`);
           const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
           const isEmpty = !dstApp || dstApp.__empty || existingEl?.dataset.empty === "1";
-
-          if (isFolderDrag) {
-            if (!isEmpty) return { __invalid: true, el: existingEl || null };
-            return { kind: "grid-empty", pageIdx, slotIdx, el: existingEl || null };
-          }
 
           if (!isEmpty) {
             const iconEl = existingEl?.querySelector("[class$='-app-icon']") || existingEl;
@@ -276,30 +315,41 @@
       return item;
     }
 
+    commitFolderDrop(target) {
+      const s = this.session;
+      if (!s || s.kind !== "grid") return false;
+      if (!target || target.__invalid || target.kind !== "grid-empty") return false;
+
+      const srcPage = store.pages[s.pageIdx];
+      const folderObj = srcPage?.apps?.[s.slotIdx];
+      if (!isFolderItem(folderObj)) return false;
+
+      const { pageIdx, slotIdx } = target;
+      if (!store.pages[pageIdx]) {
+        store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+      }
+      const dstApp = store.pages[pageIdx].apps[slotIdx];
+      if (dstApp && !dstApp.__empty) return false;
+
+      srcPage.apps[s.slotIdx] = { __empty: true };
+      store.pages[pageIdx].apps[slotIdx] = folderObj;
+
+      store.persist(true);
+      this.mount(false, true);
+      return true;
+    }
+
     commitDrop(target) {
       const s = this.session;
       if (!s || !target || target.__invalid) return;
 
-      store.pages = normalizePages(store.pages);
-      const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
-
-      // Папка -> строго пустая ячейка сетки
-      if (s.isFolder) {
-        if (target.kind !== "grid-empty") return;
-        const { pageIdx, slotIdx } = target;
-        if (!store.pages[pageIdx]) {
-          store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
-        }
-        const dstApp = store.pages[pageIdx].apps[slotIdx];
-        if (dstApp && !dstApp.__empty) return;
-
-        const folderObj = this.extractSource();
-        if (!isFolderItem(folderObj)) return;
-        store.pages[pageIdx].apps[slotIdx] = folderObj;
-        store.persist(true);
-        this.mount(false, true);
+      if (this.isFolderSourceSession(s)) {
+        this.commitFolderDrop(target);
         return;
       }
+
+      store.pages = normalizePages(store.pages);
+      const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
 
       const srcApp = this.extractSource();
       if (!srcApp) return;
