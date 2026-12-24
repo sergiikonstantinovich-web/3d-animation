@@ -18,7 +18,7 @@
       this.currentType = "cube";
       this.bound = false;
       this.timer = null;
-      this.session = null; // { kind, pageIdx, slotIdx, dockIdx, folderPageIdx, folderSlotIdx, folderAppIdx, isFolder, el }
+      this.session = null;
       this.ghostEl = null;
       this.dropTarget = null;
       this.startX = 0;
@@ -89,6 +89,8 @@
     }
 
     resolveSession(targetEl, ctx) {
+      if (!targetEl) return null;
+
       if (targetEl.classList.contains("folder-item") && ctx) {
         return {
           kind: "folder",
@@ -99,6 +101,7 @@
           el: targetEl
         };
       }
+
       if (targetEl.classList.contains("dock-item")) {
         return {
           kind: "dock",
@@ -107,15 +110,22 @@
           el: targetEl
         };
       }
+
       const pageIdx = Number(targetEl.dataset.page);
       const slotIdx = Number(targetEl.dataset.slot);
+      if (!Number.isFinite(pageIdx) || !Number.isFinite(slotIdx)) return null;
+
+      const gridEl = this.findActiveGridEl();
+      const canonicalEl =
+        gridEl?.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`) || targetEl;
       const item = store.pages[pageIdx]?.apps?.[slotIdx];
+
       return {
         kind: "grid",
         pageIdx,
         slotIdx,
-        isFolder: isFolderItem(item) || Boolean(targetEl.classList.contains("is-folder")),
-        el: targetEl
+        isFolder: isFolderItem(item) || Boolean(canonicalEl.classList?.contains("is-folder")),
+        el: canonicalEl
       };
     }
 
@@ -325,7 +335,7 @@
         return;
       }
 
-      // Grid occupied slot: merge into folder or swap
+      // Grid occupied slot: merge into folder or create folder
       if (target.kind === "grid-occupied") {
         const { pageIdx, slotIdx } = target;
         const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
@@ -357,12 +367,18 @@
 
       const onDown = (e) => {
         if (global.__launcherExternalDnD || e.target?.closest("#eruda, .eruda-container")) return;
-        const targetEl = e.target.closest(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)");
-        if (!targetEl) return;
         const pt = e.touches ? e.touches[0] : e;
+        const hitEl = document.elementFromPoint(pt.clientX, pt.clientY);
+        const targetEl =
+          e.target?.closest?.(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)") ||
+          hitEl?.closest?.(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)");
+        if (!targetEl) return;
+
         this.startX = this.lastX = pt.clientX;
         this.startY = this.lastY = pt.clientY;
         this.session = this.resolveSession(targetEl, store.openFolderCtx);
+        if (!this.session) return;
+
         this.clearTimer();
         this.timer = setTimeout(() => this.startDrag(this.startX, this.startY), 300);
       };
@@ -374,7 +390,7 @@
         this.lastY = pt.clientY;
 
         if (!this.active) {
-          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 10) {
+          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 18) {
             this.clearTimer();
           }
           return;
