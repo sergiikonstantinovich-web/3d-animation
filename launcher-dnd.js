@@ -119,16 +119,12 @@
       const canonicalEl =
         gridEl?.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`) || targetEl;
       const item = store.pages[pageIdx]?.apps?.[slotIdx];
-      const isFolder =
-        isFolderItem(item) ||
-        Boolean(canonicalEl.classList?.contains("is-folder")) ||
-        Boolean(targetEl.closest?.(".is-folder, .folder-mini-grid"));
 
       return {
         kind: "grid",
         pageIdx,
         slotIdx,
-        isFolder,
+        isFolder: isFolderItem(item) || Boolean(canonicalEl.classList?.contains("is-folder")),
         el: canonicalEl
       };
     }
@@ -144,11 +140,7 @@
       global.__launcherDragging = true;
 
       if (typeof store.setDraggingFolder === "function") store.setDraggingFolder(this.session.isFolder);
-      const ctrl = store.controller;
-      if (ctrl) {
-        if (typeof ctrl.resetGesture === "function") ctrl.resetGesture();
-        if (typeof ctrl.cancelGesture === "function") ctrl.cancelGesture();
-      }
+      if (store.controller?.resetGesture) store.controller.resetGesture();
 
       if (this.session.kind === "folder") {
         const card = document.querySelector("#launcherFolderModal .folder-card");
@@ -195,7 +187,7 @@
     }
 
     findDropTarget(x, y) {
-      const isFolderDrag = Boolean(this.session?.isFolder && this.session?.kind === "grid");
+      const isFolderDrag = Boolean(this.session?.isFolder);
 
       // 1. Dock: точный слот по координатам
       const dockEl = document.getElementById("dock");
@@ -231,19 +223,16 @@
             this.session.slotIdx === slotIdx;
           if (sameCell) return null;
 
-          const existingEl =
-            gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`) ||
-            gridEl.querySelector(`[data-slot="${slotIdx}"]`);
+          const existingEl = gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`);
           const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
-          const isEmpty = !dstApp || dstApp.__empty;
+          const isEmpty = !dstApp || dstApp.__empty || existingEl?.dataset.empty === "1";
 
           if (isFolderDrag) {
-            if (!isEmpty) return { __invalid: true, kind: "grid-occupied", pageIdx, slotIdx, el: existingEl || null };
+            if (!isEmpty) return { __invalid: true, el: existingEl || null };
             return { kind: "grid-empty", pageIdx, slotIdx, el: existingEl || null };
           }
 
-          const isDomEmpty = isEmpty || existingEl?.dataset.empty === "1";
-          if (!isDomEmpty) {
+          if (!isEmpty) {
             const iconEl = existingEl?.querySelector("[class$='-app-icon']") || existingEl;
             if (!iconEl || this.isInsideIconCore(x, y, iconEl.getBoundingClientRect())) {
               return { kind: "grid-occupied", pageIdx, slotIdx, el: existingEl || null };
@@ -294,8 +283,8 @@
       store.pages = normalizePages(store.pages);
       const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
 
-      // Папка на рабочем столе -> строго пустая ячейка сетки (без слияния и без дока)
-      if (s.isFolder && s.kind === "grid") {
+      // Папка -> строго пустая ячейка сетки
+      if (s.isFolder) {
         if (target.kind !== "grid-empty") return;
         const { pageIdx, slotIdx } = target;
         if (!store.pages[pageIdx]) {
@@ -401,13 +390,12 @@
         this.lastY = pt.clientY;
 
         if (!this.active) {
-          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 28) {
+          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 18) {
             this.clearTimer();
           }
           return;
         }
         if (e.cancelable) e.preventDefault();
-        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
         this.moveGhost(pt.clientX, pt.clientY);
 
         if (this.session?.kind === "folder" && this.folderCardRect && !this.folderExited) {
@@ -429,7 +417,6 @@
           this.folderExited = false;
           return;
         }
-        if (typeof e?.stopImmediatePropagation === "function") e.stopImmediatePropagation();
         const pt = e?.changedTouches?.[0] || e;
         const target =
           this.findDropTarget(
@@ -444,23 +431,10 @@
         setTimeout(() => { this.state.suppressClick = false; }, 120);
       };
 
-      const onCancel = () => {
-        this.clearTimer();
-        if (this.active) {
-          this.active = this.state.dragging = this.state.active = this.state.isDragging = false;
-          global.__launcherDragging = false;
-          this.destroyGhost();
-          setTimeout(() => { this.state.suppressClick = false; }, 120);
-        } else {
-          this.session = null;
-          this.folderExited = false;
-        }
-      };
-
       document.addEventListener("touchstart", onDown, { passive: true, capture: true });
       document.addEventListener("touchmove", onMove, { passive: false, capture: true });
       document.addEventListener("touchend", onUp, { passive: true, capture: true });
-      document.addEventListener("touchcancel", onCancel, { passive: true, capture: true });
+      document.addEventListener("touchcancel", onUp, { passive: true, capture: true });
       document.addEventListener("mousedown", onDown, true);
       document.addEventListener("mousemove", onMove, true);
       document.addEventListener("mouseup", onUp, true);
