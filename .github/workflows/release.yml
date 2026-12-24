@@ -22,7 +22,7 @@ jobs:
       - name: Install ImageMagick for icons
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y imagemagick
+          sudo apt-get install -y imagemagick file
 
       - name: Restore keystore from secret
         run: |
@@ -69,6 +69,9 @@ jobs:
       - name: Generate Android launcher icons
         run: |
           if [ -f "resources/icon.png" ]; then
+            file resources/icon.png
+            identify resources/icon.png || true
+
             RES="app/src/main/res"
             rm -rf "$RES/mipmap-anydpi-v26"
 
@@ -79,17 +82,20 @@ jobs:
               "$RES/mipmap-xxhdpi" \
               "$RES/mipmap-xxxhdpi"
 
-            convert "resources/icon.png" -resize 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
-            convert "resources/icon.png" -resize 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
-            convert "resources/icon.png" -resize 96x96   "$RES/mipmap-xhdpi/ic_launcher.png"
-            convert "resources/icon.png" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
-            convert "resources/icon.png" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
+            convert "resources/icon.png" -strip -resize 48x48   "PNG32:$RES/mipmap-mdpi/ic_launcher.png"
+            convert "resources/icon.png" -strip -resize 72x72   "PNG32:$RES/mipmap-hdpi/ic_launcher.png"
+            convert "resources/icon.png" -strip -resize 96x96   "PNG32:$RES/mipmap-xhdpi/ic_launcher.png"
+            convert "resources/icon.png" -strip -resize 144x144 "PNG32:$RES/mipmap-xxhdpi/ic_launcher.png"
+            convert "resources/icon.png" -strip -resize 192x192 "PNG32:$RES/mipmap-xxxhdpi/ic_launcher.png"
 
             cp "$RES/mipmap-mdpi/ic_launcher.png"    "$RES/mipmap-mdpi/ic_launcher_round.png"
             cp "$RES/mipmap-hdpi/ic_launcher.png"    "$RES/mipmap-hdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xhdpi/ic_launcher.png"   "$RES/mipmap-xhdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xxhdpi/ic_launcher.png"  "$RES/mipmap-xxhdpi/ic_launcher_round.png"
             cp "$RES/mipmap-xxxhdpi/ic_launcher.png" "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
+
+            echo "=== generated mipmap files ==="
+            find "$RES" -path "*mipmap*" -type f | sort
           else
             echo "ERROR: resources/icon.png not found!"
             exit 1
@@ -121,6 +127,12 @@ jobs:
             --out app/build/outputs/apk/release/app-release-signed.apk \
             "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/release/app-release-signed.apk
+
+      - name: Inspect APK icon
+        run: |
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/aapt2" dump badging app/build/outputs/apk/release/app-release-signed.apk | grep -i "application-icon" || true
+          unzip -l app/build/outputs/apk/release/app-release-signed.apk | grep -E "mipmap|ic_launcher" || true
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
