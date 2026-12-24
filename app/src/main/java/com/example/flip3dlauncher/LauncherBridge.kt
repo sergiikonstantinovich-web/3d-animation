@@ -44,7 +44,6 @@ class LauncherBridge(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Категория приложения: 0 — системные, 1 — Google, 2 — игры, 3 — остальные
     private fun categorize(pkg: String, label: String): Int {
         val lower = pkg.lowercase()
         val labelLower = label.lowercase()
@@ -137,75 +136,101 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    // Dock по умолчанию — ровно 3 слота: звонки, SMS, камера
+    private fun resolveSlotPackage(
+        pm: PackageManager,
+        candidates: List<String>,
+        fallbackIntent: Intent? = null
+    ): Pair<String, android.content.pm.ResolveInfo>? {
+        for (pkg in candidates) {
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
+            return pkg to resolveInfo
+        }
+        if (fallbackIntent != null) {
+            val resolved = queryLauncherActivities(pm, fallbackIntent)
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName ?: continue
+                if (pkg == appContext.packageName) continue
+                val launchIntent = pm.getLaunchIntentForPackage(pkg)
+                val info = launchIntent?.let { queryLauncherActivities(pm, it).firstOrNull() } ?: ri
+                return pkg to info
+            }
+        }
+        return null
+    }
+
+    // Dock по умолчанию: звонки, SMS, камера (с fallback через ACTION_DIAL)
     fun buildDockJson(): String {
         val pm = appContext.packageManager
 
-        val slotGroups = listOf(
-            listOf(
-                "com.android.dialer",
-                "com.google.android.dialer",
-                "com.samsung.android.dialer",
-                "com.miui.dialer",
-                "com.oneplus.dialer",
-                "com.coloros.dialer",
-                "com.oplus.dialer",
-                "com.huawei.contacts",
-                "com.hihonor.contacts"
-            ),
-            listOf(
-                "com.android.mms",
-                "com.google.android.apps.messaging",
-                "com.samsung.android.messaging",
-                "com.miui.smsextra",
-                "com.oneplus.mms",
-                "com.coloros.mms",
-                "com.oplus.mms",
-                "com.huawei.message"
-            ),
-            listOf(
-                "com.android.camera",
-                "com.android.camera2",
-                "com.google.android.GoogleCamera",
-                "com.sec.android.app.camera",
-                "com.miui.camera",
-                "com.oneplus.camera",
-                "com.oplus.camera",
-                "com.coloros.camera",
-                "com.huawei.camera"
-            )
+        val dialCandidates = listOf(
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.samsung.android.incallui",
+            "com.miui.dialer",
+            "com.oneplus.dialer",
+            "com.coloros.dialer",
+            "com.oplus.dialer",
+            "com.huawei.contacts",
+            "com.hihonor.contacts"
+        )
+        val smsCandidates = listOf(
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.miui.smsextra",
+            "com.oneplus.mms",
+            "com.coloros.mms",
+            "com.oplus.mms",
+            "com.huawei.message"
+        )
+        val cameraCandidates = listOf(
+            "com.android.camera",
+            "com.android.camera2",
+            "com.google.android.GoogleCamera",
+            "com.sec.android.app.camera",
+            "com.miui.camera",
+            "com.oneplus.camera",
+            "com.oplus.camera",
+            "com.coloros.camera",
+            "com.huawei.camera"
+        )
+
+        val dialIntent = Intent(Intent.ACTION_DIAL)
+        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+        val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
+
+        val slots = listOf(
+            resolveSlotPackage(pm, dialCandidates, dialIntent),
+            resolveSlotPackage(pm, smsCandidates, smsIntent),
+            resolveSlotPackage(pm, cameraCandidates, cameraIntent)
         )
 
         val dock = JSONArray()
         val addedPackages = mutableSetOf<String>()
 
-        for (candidates in slotGroups) {
-            for (pkg in candidates) {
-                if (!addedPackages.add(pkg)) continue
-                val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
-                val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
+        for (entry in slots) {
+            val (pkg, resolveInfo) = entry ?: continue
+            if (!addedPackages.add(pkg)) continue
 
-                val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
-                val drawable = resolveInfo.loadIcon(pm)
-                val base64 = getCachedIconBase64(pkg, drawable)
+            val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
+            val drawable = resolveInfo.loadIcon(pm)
+            val base64 = getCachedIconBase64(pkg, drawable)
 
-                dock.put(JSONObject().apply {
-                    put("label", label)
-                    put("packageName", pkg)
-                    put("iconBase64", base64)
-                    put("color", "#1f2937")
-                })
-                break
-            }
+            dock.put(JSONObject().apply {
+                put("label", label)
+                put("packageName", pkg)
+                put("iconBase64", base64)
+                put("color", "#1f2937")
+            })
         }
 
         return dock.toString()
     }
 
     @JavascriptInterface
-    fun getDockApps(): String {
-        return buildDockJson()
-    }
+    fun getDockApps(): String = buildDockJson()
 
     @JavascriptInterface
     fun openAppInfo(packageName: String) {
@@ -242,16 +267,14 @@ class LauncherBridge(
     }
 
     @JavascriptInterface
-    fun getAppliedThemeId(): String {
-        return appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+    fun getAppliedThemeId(): String =
+        appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
             .getString("theme_id", "default") ?: "default"
-    }
 
     @JavascriptInterface
-    fun getAppliedTheme(): String {
-        return appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+    fun getAppliedTheme(): String =
+        appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
             .getString("theme_json", "") ?: ""
-    }
 
     @JavascriptInterface
     fun applyTheme(themeJson: String) {

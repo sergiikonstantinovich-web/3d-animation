@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingResetDockOnNextLoad = false
     private var packageReceiverRegistered = false
+    private var lastLoadedLauncherUrl = ""
 
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -66,14 +67,17 @@ class MainActivity : AppCompatActivity() {
             context = this,
             onOpenThemes = {
                 pendingResetDockOnNextLoad = false
+                lastLoadedLauncherUrl = ""
                 webView.loadUrl(themesUrl)
             },
             onCloseThemes = {
                 pendingResetDockOnNextLoad = false
+                lastLoadedLauncherUrl = ""
                 webView.loadUrl(launcherUrl)
             },
             onReloadRequested = {
                 pendingResetDockOnNextLoad = true
+                lastLoadedLauncherUrl = ""
                 webView.loadUrl(launcherUrl)
             }
         )
@@ -95,7 +99,11 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url?.endsWith("launcher.html") == true) {
+                val safeUrl = url.orEmpty()
+                if (safeUrl.endsWith("launcher.html")) {
+                    if (lastLoadedLauncherUrl == safeUrl && !pendingResetDockOnNextLoad) return
+                    lastLoadedLauncherUrl = safeUrl
+
                     val resetDock = pendingResetDockOnNextLoad
                     pendingResetDockOnNextLoad = false
                     applyStoredThemeToPage(view)
@@ -117,6 +125,7 @@ class MainActivity : AppCompatActivity() {
                 val currentUrl = webView.url.orEmpty()
                 if (currentUrl.endsWith("launcher.html")) {
                     pendingResetDockOnNextLoad = false
+                    lastLoadedLauncherUrl = ""
                     webView.loadUrl(themesUrl)
                     return
                 }

@@ -246,7 +246,6 @@
       if (!target) return;
 
       if (target.__invalid) {
-        if (target.rect) this.showVirtualSlotHighlight(target.rect, true);
         if (target.el?.classList) target.el.classList.add("dnd-drop-invalid");
         return;
       }
@@ -256,6 +255,21 @@
         return;
       }
       if (target.classList) target.classList.add("dnd-drop-target");
+    }
+
+    removeDuplicatePackageFromPages(pkg, keepPageIdx, keepSlotIdx) {
+      if (!pkg) return;
+      for (let p = 0; p < store.pages.length; p++) {
+        const apps = store.pages[p]?.apps;
+        if (!Array.isArray(apps)) continue;
+        for (let s = 0; s < apps.length; s++) {
+          if (p === keepPageIdx && s === keepSlotIdx) continue;
+          const item = apps[s];
+          if (item && !item.__empty && !isFolderItem(item) && item.packageName === pkg) {
+            apps[s] = { __empty: true };
+          }
+        }
+      }
     }
 
     extractSourceApp() {
@@ -329,6 +343,7 @@
           ? findFirstEmptySlot(store.pages, pageIdx)
           : { pageIdx, slotIdx };
         store.pages[dst.pageIdx].apps[dst.slotIdx] = srcApp;
+        this.removeDuplicatePackageFromPages(srcApp.packageName, dst.pageIdx, dst.slotIdx);
         global.LauncherDock?.render();
         store.persist(true);
         this.mount(false, true);
@@ -372,6 +387,7 @@
 
       if (!dstApp || dstApp.__empty || target.dataset.empty === "1") {
         store.pages[dstPageIdx].apps[dstSlotIdx] = srcApp;
+        this.removeDuplicatePackageFromPages(srcApp.packageName, dstPageIdx, dstSlotIdx);
       } else if (isFolderItem(dstApp) && !isFolderItem(srcApp)) {
         dstApp.apps = dstApp.apps || [];
         if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) dstApp.apps.push(srcApp);
