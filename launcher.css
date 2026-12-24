@@ -28,6 +28,22 @@ body {
   background: var(--bg, #090b10);
 }
 
+.viewport-3d > [class$="-track"] {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+.viewport-3d [class$="-screen"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
 .depth-track {
   position: relative;
   width: 100%;
