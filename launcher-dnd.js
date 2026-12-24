@@ -144,7 +144,11 @@
       global.__launcherDragging = true;
 
       if (typeof store.setDraggingFolder === "function") store.setDraggingFolder(this.session.isFolder);
-      if (store.controller?.resetGesture) store.controller.resetGesture();
+      const ctrl = store.controller;
+      if (ctrl) {
+        if (typeof ctrl.resetGesture === "function") ctrl.resetGesture();
+        if (typeof ctrl.cancelGesture === "function") ctrl.cancelGesture();
+      }
 
       if (this.session.kind === "folder") {
         const card = document.querySelector("#launcherFolderModal .folder-card");
@@ -191,7 +195,7 @@
     }
 
     findDropTarget(x, y) {
-      const isFolderDrag = Boolean(this.session?.isFolder);
+      const isFolderDrag = Boolean(this.session?.isFolder && this.session?.kind === "grid");
 
       // 1. Dock: точный слот по координатам
       const dockEl = document.getElementById("dock");
@@ -290,7 +294,7 @@
       store.pages = normalizePages(store.pages);
       const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
 
-      // Папка на рабочем столе -> строго пустая ячейка сетки
+      // Папка на рабочем столе -> строго пустая ячейка сетки (без слияния и без дока)
       if (s.isFolder && s.kind === "grid") {
         if (target.kind !== "grid-empty") return;
         const { pageIdx, slotIdx } = target;
@@ -403,6 +407,7 @@
           return;
         }
         if (e.cancelable) e.preventDefault();
+        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
         this.moveGhost(pt.clientX, pt.clientY);
 
         if (this.session?.kind === "folder" && this.folderCardRect && !this.folderExited) {
@@ -424,6 +429,7 @@
           this.folderExited = false;
           return;
         }
+        if (typeof e?.stopImmediatePropagation === "function") e.stopImmediatePropagation();
         const pt = e?.changedTouches?.[0] || e;
         const target =
           this.findDropTarget(
@@ -438,10 +444,23 @@
         setTimeout(() => { this.state.suppressClick = false; }, 120);
       };
 
+      const onCancel = () => {
+        this.clearTimer();
+        if (this.active) {
+          this.active = this.state.dragging = this.state.active = this.state.isDragging = false;
+          global.__launcherDragging = false;
+          this.destroyGhost();
+          setTimeout(() => { this.state.suppressClick = false; }, 120);
+        } else {
+          this.session = null;
+          this.folderExited = false;
+        }
+      };
+
       document.addEventListener("touchstart", onDown, { passive: true, capture: true });
       document.addEventListener("touchmove", onMove, { passive: false, capture: true });
       document.addEventListener("touchend", onUp, { passive: true, capture: true });
-      document.addEventListener("touchcancel", onUp, { passive: true, capture: true });
+      document.addEventListener("touchcancel", onCancel, { passive: true, capture: true });
       document.addEventListener("mousedown", onDown, true);
       document.addEventListener("mousemove", onMove, true);
       document.addEventListener("mouseup", onUp, true);
