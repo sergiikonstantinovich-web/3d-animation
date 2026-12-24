@@ -1,13 +1,17 @@
 package com.example.flip3dlauncher
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -16,6 +20,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -141,6 +146,44 @@ class MainActivity : AppCompatActivity() {
         layoutPrefs().edit().clear().apply()
     }
 
+    private fun isValidNonEmptyPagesJson(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return false
+            for (i in 0 until arr.length()) {
+                val pageObj = arr.optJSONObject(i) ?: continue
+                val apps = pageObj.optJSONArray("apps") ?: continue
+                for (j in 0 until apps.length()) {
+                    val app = apps.optJSONObject(j) ?: continue
+                    if (!app.optBoolean("__empty", false)) {
+                        return true
+                    }
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isValidNonEmptyDockJson(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return false
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (!item.optBoolean("__empty", false)) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun registerPackageChangeReceiver() {
         if (packageReceiverRegistered) return
         val filter = IntentFilter().apply {
@@ -169,8 +212,10 @@ class MainActivity : AppCompatActivity() {
         if (::webView.isInitialized) {
             val currentUrl = webView.url.orEmpty()
             if (currentUrl.endsWith("launcher.html")) {
+                val resetDock = pendingResetDockOnNextLoad
+                pendingResetDockOnNextLoad = false
                 applyStoredThemeToPage(webView)
-                loadRealApps(webView, resetDock = false)
+                loadRealApps(webView, resetDock = resetDock)
             } else {
                 webView.loadUrl(themesUrl)
             }
@@ -180,7 +225,7 @@ class MainActivity : AppCompatActivity() {
     private fun evalWhenApiReady(
         view: WebView?,
         bodyJs: String,
-        retries: Int = 12,
+        retries: Int = 20,
         delayMs: Long = 150
     ) {
         if (view == null || isFinishing || isDestroyed) return
@@ -249,25 +294,29 @@ class MainActivity : AppCompatActivity() {
             val savedPages = prefs.getString("pages_json", null)
             val savedDock = prefs.getString("dock_json", null)
 
-            val pagesJson = if (!resetDock && !savedPages.isNullOrBlank()) {
-                savedPages
+            val pagesJson = if (!resetDock && isValidNonEmptyPagesJson(savedPages)) {
+                savedPages!!
             } else {
                 try {
                     bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "buildPagesJson failed", e)
                     "[]"
                 }
             }
 
-            val dockJson = if (!resetDock && !savedDock.isNullOrBlank()) {
-                savedDock
+            val dockJson = if (!resetDock && isValidNonEmptyDockJson(savedDock)) {
+                savedDock!!
             } else {
                 try {
                     bridge.buildDockJson()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "buildDockJson failed", e)
                     "[]"
                 }
             }
+
+            Log.d("MainActivity", "pagesJson len=${pagesJson.length}, dockJson len=${dockJson.length}")
 
             val quotedPages = JSONObject.quote(pagesJson)
             val quotedDock = JSONObject.quote(dockJson)
@@ -278,7 +327,7 @@ class MainActivity : AppCompatActivity() {
                 bodyJs = """
                     var pages = JSON.parse($quotedPages);
                     if (typeof pages === "string") pages = JSON.parse(pages);
-                    if (Array.isArray(pages) && window.LauncherAPI.setPages) {
+                    if (Array.isArray(pages) && pages.length > 0 && window.LauncherAPI.setPages) {
                         window.LauncherAPI.setPages(pages);
                     }
 
@@ -294,11 +343,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+        }
     }
 
     override fun onPause() {
-        webView.onPause()
+        if (::webView.isInitialized) {
+            webView.onPause()
+        }
         super.onPause()
     }
 
@@ -310,9 +363,11 @@ class MainActivity : AppCompatActivity() {
             }
             packageReceiverRegistered = false
         }
-        webView.removeJavascriptInterface("AndroidBridge")
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.destroy()
+        if (::webView.isInitialized) {
+            webView.removeJavascriptInterface("AndroidBridge")
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
         super.onDestroy()
     }
 }
