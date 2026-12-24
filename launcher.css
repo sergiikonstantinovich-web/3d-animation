@@ -292,6 +292,66 @@ body {
   width: 100%;
 }
 
+/* Пустые ячейки и подсветка при Drag-and-Drop */
+[class$="-app-item"].is-empty {
+  visibility: visible;
+  opacity: 0;
+  pointer-events: auto;
+  background: transparent;
+}
+
+body.launcher-dnd-active [class$="-app-item"].is-empty {
+  opacity: 0.42;
+  border: 1.5px dashed rgba(56, 189, 248, 0.5);
+  border-radius: 18px;
+  transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+body.launcher-dnd-active [class$="-app-item"].is-empty.dnd-drop-target {
+  opacity: 1;
+  border-color: var(--accent, #38bdf8);
+  background: rgba(56, 189, 248, 0.16);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+body.launcher-dnd-active .dock-slot.is-empty {
+  border: 1.5px dashed rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+body.launcher-dnd-folder #dock,
+body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
+  opacity: 0.35;
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+body.launcher-dnd-folder [class$="-app-item"]:not(.is-empty).dnd-drop-invalid {
+  border: 1.5px solid rgba(248, 113, 113, 0.8);
+  border-radius: 18px;
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.dnd-virtual-slot {
+  position: fixed;
+  z-index: 840;
+  pointer-events: none;
+  border-radius: 18px;
+  border: 2px dashed var(--accent, #38bdf8);
+  background: rgba(56, 189, 248, 0.16);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.28);
+  display: none;
+}
+
+.dnd-virtual-slot.visible {
+  display: block;
+}
+
+.dnd-virtual-slot.is-invalid {
+  border-color: rgba(248, 113, 113, 0.9);
+  background: rgba(248, 113, 113, 0.16);
+  box-shadow: 0 0 14px rgba(248, 113, 113, 0.28);
+}
+
 /* Единая подсветка drop-цели (без конфликта белой и голубой рамок) */
 .dnd-drop-target,
 .dock.dnd-drop-target,
@@ -569,11 +629,4 @@ body {
 /* Отключаем отдельную рамку-превью, если используется единая .dnd-drop-target */
 .dnd-slot-preview {
   display: none !important;
-}
-
-[class$="-app-item"].is-empty {
-  visibility: visible;
-  opacity: 0;
-  pointer-events: auto;
-  background: transparent;
 }

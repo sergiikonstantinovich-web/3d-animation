@@ -106,21 +106,6 @@
         animation: launcherSpin 0.8s linear infinite;
       }
       @keyframes launcherSpin { to { transform: rotate(360deg); } }
-      body.launcher-dnd-active [class$="-app-item"].is-empty {
-        opacity: 0.35; border: 1.5px dashed rgba(56, 189, 248, 0.45); border-radius: 18px;
-      }
-      body.launcher-dnd-active [class$="-app-item"].is-empty.dnd-drop-target {
-        opacity: 1; background: rgba(56, 189, 248, 0.14);
-      }
-      body.launcher-dnd-active .dock-slot.is-empty {
-        border: 1.5px dashed rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.08);
-      }
-      .dnd-virtual-slot {
-        position: fixed; z-index: 840; pointer-events: none; border-radius: 18px;
-        border: 2px dashed var(--accent, #38bdf8); background: rgba(56, 189, 248, 0.14);
-        display: none;
-      }
-      .dnd-virtual-slot.visible { display: block; }
     `;
     document.head.appendChild(style);
   }
@@ -190,6 +175,7 @@
       this.controller = null;
       this.folderCounter = 1;
       this.openFolderCtx = null;
+      this.draggingFolder = false;
     }
 
     setTheme(theme) {
@@ -216,6 +202,11 @@
     setOpenFolderCtx(ctx) {
       this.openFolderCtx = ctx;
       this.emit("folder:ctx", ctx);
+    }
+
+    setDraggingFolder(flag) {
+      this.draggingFolder = Boolean(flag);
+      this.emit("dnd:folder", this.draggingFolder);
     }
 
     nextFolderId() {
