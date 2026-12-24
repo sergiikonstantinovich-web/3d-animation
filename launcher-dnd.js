@@ -27,27 +27,11 @@
       this.lastY = 0;
       this.active = false;
       this.folderCardRect = null;
+      this.folderExited = false;
       this.state = { dragging: false, active: false, isDragging: false, suppressClick: false };
       global.__launcherDnD = this.state;
 
       store.on("mount", ({ forceRecreate, keepIndex }) => this.mount(forceRecreate, keepIndex));
-    }
-
-    ensureVirtualSlotEl() {
-      let el = document.getElementById("launcherVirtualSlot");
-      if (!el) {
-        el = document.createElement("div");
-        el.id = "launcherVirtualSlot";
-        el.className = "dnd-virtual-slot";
-        document.body.appendChild(el);
-      }
-      return el;
-    }
-
-    isInsideIconCore(x, y, rect) {
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.45;
-      return Math.abs(x - cx) <= rect.width * 0.36 && Math.abs(y - cy) <= rect.height * 0.36;
     }
 
     clearTimer() {
@@ -57,6 +41,7 @@
       }
     }
 
+    // Подсветка всех пустых ячеек активной страницы во время drag
     setEmptySlotsHighlight(enabled) {
       document.querySelectorAll(".dnd-empty-hint").forEach((el) => el.classList.remove("dnd-empty-hint"));
       if (!enabled) return;
@@ -67,6 +52,7 @@
       });
     }
 
+    // Единый сброс подсветки (без плавающего прямоугольника-«бревна»)
     clearTarget() {
       document.querySelectorAll(".dnd-drop-target, .dnd-drop-invalid").forEach((el) => {
         el.classList.remove("dnd-drop-target", "dnd-drop-invalid");
@@ -74,7 +60,7 @@
       this.dropTarget = null;
       this.virtualSlot = null;
       const vEl = document.getElementById("launcherVirtualSlot");
-      if (vEl) vEl.classList.remove("visible", "is-invalid");
+      if (vEl) vEl.remove();
     }
 
     destroyGhost() {
@@ -91,12 +77,19 @@
       this.sourceMeta = null;
       this.sourceIsFolder = false;
       this.folderCardRect = null;
+      this.folderExited = false;
       if (typeof store.setDraggingFolder === "function") store.setDraggingFolder(false);
     }
 
     moveGhost(x, y) {
       if (!this.ghostEl) return;
       this.ghostEl.style.transform = `translate3d(${(x - 32).toFixed(1)}px,${(y - 32).toFixed(1)}px,0) scale(1.06)`;
+    }
+
+    isInsideIconCore(x, y, rect) {
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.45;
+      return Math.abs(x - cx) <= rect.width * 0.34 && Math.abs(y - cy) <= rect.height * 0.34;
     }
 
     isSourceFolderMeta(meta) {
@@ -122,6 +115,7 @@
       if (this.sourceMeta.kind === "folder") {
         const card = document.querySelector("#launcherFolderModal .folder-card");
         this.folderCardRect = card ? card.getBoundingClientRect() : null;
+        this.folderExited = false;
       }
 
       document.body.classList.add("launcher-dnd-active");
@@ -165,6 +159,7 @@
       this.virtualSlot = null;
       const isFolderDrag = this.sourceIsFolder;
 
+      // Док: запрещён для папок, разрешён для значков
       const dockEl = document.getElementById("dock");
       if (dockEl) {
         const r = dockEl.getBoundingClientRect();
@@ -178,6 +173,7 @@
         }
       }
 
+      // Сетка 4x6
       const gridEl = this.findActiveGridEl();
       if (gridEl) {
         const gr = gridEl.getBoundingClientRect();
@@ -190,10 +186,6 @@
             ? Number(screen.dataset.pageIndex)
             : (store.controller ? Math.round(store.controller.targetIndex) : 0);
 
-          const cellW = gr.width / GRID_COLS;
-          const cellH = gr.height / GRID_ROWS;
-          const rect = { left: gr.left + col * cellW, top: gr.top + row * cellH, width: cellW, height: cellH };
-
           const sameCell =
             this.sourceMeta?.kind === "grid" &&
             this.sourceMeta.pageIdx === pageIdx &&
@@ -205,11 +197,9 @@
 
           if (isFolderDrag) {
             if (sameCell) return null;
-            if (!isEmptySlot) {
-              return { __invalid: true, el: existingEl || null, rect };
-            }
-            this.virtualSlot = { pageIdx, slotIdx, rect };
-            return { __virtual: true, pageIdx, slotIdx, rect, el: existingEl || null };
+            if (!isEmptySlot) return { __invalid: true, el: existingEl || null };
+            this.virtualSlot = { pageIdx, slotIdx };
+            return { __virtual: true, pageIdx, slotIdx, el: existingEl || null };
           }
 
           if (existingEl && existingEl.dataset.empty !== "1") {
@@ -219,25 +209,11 @@
             return null;
           }
 
-          this.virtualSlot = { pageIdx, slotIdx, rect };
-          return { __virtual: true, pageIdx, slotIdx, rect, el: existingEl || null };
+          this.virtualSlot = { pageIdx, slotIdx };
+          return { __virtual: true, pageIdx, slotIdx, el: existingEl || null };
         }
       }
       return null;
-    }
-
-    showVirtualSlotHighlight(rect, invalid = false) {
-      const vEl = this.ensureVirtualSlotEl();
-      if (!rect) {
-        vEl.classList.remove("visible", "is-invalid");
-        return;
-      }
-      vEl.style.left = `${(rect.left + 4).toFixed(1)}px`;
-      vEl.style.top = `${(rect.top + 4).toFixed(1)}px`;
-      vEl.style.width = `${Math.max(24, rect.width - 8).toFixed(1)}px`;
-      vEl.style.height = `${Math.max(24, rect.height - 8).toFixed(1)}px`;
-      vEl.classList.toggle("is-invalid", Boolean(invalid));
-      vEl.classList.add("visible");
     }
 
     applyTargetHighlight(target) {
@@ -250,7 +226,6 @@
         return;
       }
       if (target.__virtual) {
-        this.showVirtualSlotHighlight(target.rect, false);
         if (target.el?.classList) target.el.classList.add("dnd-drop-target");
         return;
       }
@@ -299,6 +274,7 @@
       store.pages = normalizePages(store.pages);
       const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
 
+      // Перенос папки: только в пустую ячейку сетки
       if (this.sourceIsFolder) {
         if (!target || !target.__virtual) return;
         const { pageIdx, slotIdx } = target;
@@ -321,10 +297,12 @@
       const srcApp = this.extractSourceApp();
       if (!srcApp) return;
 
+      // Вытаскивание из папки за пределы модалки
       if (!target) {
         if (this.sourceMeta.kind === "folder") {
           const slot = findFirstEmptySlot(store.pages, fallbackPage);
           store.pages[slot.pageIdx].apps[slot.slotIdx] = srcApp;
+          this.removeDuplicatePackageFromPages(srcApp.packageName, slot.pageIdx, slot.slotIdx);
           store.persist(true);
           this.mount(false, true);
         } else if (this.sourceMeta.kind === "dock") {
@@ -445,7 +423,7 @@
         }
         this.sourceIsFolder = this.isSourceFolderMeta(this.sourceMeta);
         this.clearTimer();
-        this.timer = setTimeout(() => this.startDrag(this.startX, this.startY), 320);
+        this.timer = setTimeout(() => this.startDrag(this.startX, this.startY), 300);
       };
 
       const onMove = (e) => {
@@ -463,9 +441,11 @@
         if (e.cancelable) e.preventDefault();
         this.moveGhost(pt.clientX, pt.clientY);
 
-        if (this.sourceMeta?.kind === "folder" && this.folderCardRect) {
+        // При выходе за пределы модалки закрываем её, сохраняя sourceMeta для дропа в сетку
+        if (this.sourceMeta?.kind === "folder" && this.folderCardRect && !this.folderExited) {
           const r = this.folderCardRect;
           if (pt.clientX < r.left - 12 || pt.clientX > r.right + 12 || pt.clientY < r.top - 12 || pt.clientY > r.bottom + 12) {
+            this.folderExited = true;
             this.folderCardRect = null;
             global.LauncherFolders?.closeModal();
           }
@@ -480,6 +460,7 @@
         if (!this.active) {
           this.sourceMeta = null;
           this.sourceIsFolder = false;
+          this.folderExited = false;
           return;
         }
         const pt = e?.changedTouches?.[0] || e;

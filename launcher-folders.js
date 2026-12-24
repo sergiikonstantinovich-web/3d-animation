@@ -8,9 +8,15 @@
   const { BasePreview, isFolderItem, store } = Core;
 
   class FolderController {
+    constructor() {
+      this._closeTimer = null;
+      this._lastCtx = null;
+    }
+
     getFolderByCtx(ctx) {
-      if (!ctx) return null;
-      const item = store.pages[ctx.pageIdx]?.apps?.[ctx.slotIdx];
+      const targetCtx = ctx || this._lastCtx || store.openFolderCtx;
+      if (!targetCtx) return null;
+      const item = store.pages[targetCtx.pageIdx]?.apps?.[targetCtx.slotIdx];
       return isFolderItem(item) ? item : null;
     }
 
@@ -18,7 +24,7 @@
       const folder = store.pages[pageIdx]?.apps?.[slotIdx];
       if (isFolderItem(folder) && folder.apps.length <= 1) {
         store.pages[pageIdx].apps[slotIdx] = folder.apps[0] || { __empty: true };
-        this.closeModal();
+        this.closeModal(true);
       }
     }
 
@@ -51,7 +57,14 @@
     }
 
     openModal(folder, pageIdx, slotIdx) {
-      store.setOpenFolderCtx({ pageIdx, slotIdx });
+      if (this._closeTimer) {
+        clearTimeout(this._closeTimer);
+        this._closeTimer = null;
+      }
+      const ctx = { pageIdx, slotIdx };
+      this._lastCtx = ctx;
+      store.setOpenFolderCtx(ctx);
+
       const modal = this.ensureModal();
       const titleInput = modal.querySelector(".folder-title-input");
       const grid = modal.querySelector(".folder-grid");
@@ -76,17 +89,31 @@
       requestAnimationFrame(() => modal.classList.add("open"));
     }
 
-    closeModal() {
+    closeModal(immediate = false) {
       const modal = document.getElementById("launcherFolderModal");
       if (!modal) return;
+      if (this._closeTimer) {
+        clearTimeout(this._closeTimer);
+        this._closeTimer = null;
+      }
       modal.classList.remove("open");
+      if (immediate) {
+        modal.classList.remove("closing");
+        modal.classList.add("hidden");
+        if (!global.__launcherDragging) store.setOpenFolderCtx(null);
+        return;
+      }
       modal.classList.add("closing");
-      setTimeout(() => { modal.classList.remove("closing"); modal.classList.add("hidden"); }, 220);
-      store.setOpenFolderCtx(null);
+      this._closeTimer = setTimeout(() => {
+        modal.classList.remove("closing");
+        modal.classList.add("hidden");
+        if (!global.__launcherDragging) store.setOpenFolderCtx(null);
+        this._closeTimer = null;
+      }, 220);
     }
 
     openAppPicker() {
-      const ctx = store.openFolderCtx;
+      const ctx = store.openFolderCtx || this._lastCtx;
       const folder = this.getFolderByCtx(ctx);
       if (!ctx || !folder) return;
 
@@ -112,7 +139,8 @@
       } else {
         candidates.forEach(({ app, pIdx, sIdx }) => {
           const btn = document.createElement("button");
-          btn.type = "button"; btn.className = "picker-row";
+          btn.type = "button";
+          btn.className = "picker-row";
           btn.textContent = app.label || app.packageName || "Приложение";
           btn.onclick = () => {
             folder.apps.push(Object.assign({}, app));
@@ -135,6 +163,6 @@
   global.LauncherFolders = {
     collapseSingleAppFolder: (p, s) => folderCtrl.collapseSingleAppFolder(p, s),
     openModal: (f, p, s) => folderCtrl.openModal(f, p, s),
-    closeModal: () => folderCtrl.closeModal()
+    closeModal: (imm) => folderCtrl.closeModal(imm)
   };
 })(window);

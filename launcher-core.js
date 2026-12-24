@@ -7,7 +7,7 @@
   const GRID_COLS = 4;
   const GRID_ROWS = 6;
   const GRID_SIZE = GRID_COLS * GRID_ROWS;
-  const DOCK_SIZE = 4;
+  const DOCK_SLOTS = 5;
 
   const THEME_ALIASES = {
     mint: "stack",
@@ -53,17 +53,36 @@
 
   function normalizePages(rawPages) {
     if (!Array.isArray(rawPages)) return [];
+    const seenPackages = new Set();
     return rawPages.map((page) => {
-      const apps = Array.isArray(page && page.apps) ? page.apps.slice(0, GRID_SIZE) : [];
+      const rawApps = Array.isArray(page && page.apps) ? page.apps.slice(0, GRID_SIZE) : [];
+      const apps = rawApps.map((item) => {
+        if (!item || item.__empty) return { __empty: true };
+        if (isFolderItem(item)) {
+          const cleanFolderApps = [];
+          for (const sub of item.apps || []) {
+            if (!sub || sub.__empty || !sub.packageName) continue;
+            if (seenPackages.has(sub.packageName)) continue;
+            seenPackages.add(sub.packageName);
+            cleanFolderApps.push(sub);
+          }
+          return Object.assign({}, item, { apps: cleanFolderApps });
+        }
+        if (item.packageName) {
+          if (seenPackages.has(item.packageName)) return { __empty: true };
+          seenPackages.add(item.packageName);
+        }
+        return item;
+      });
       while (apps.length < GRID_SIZE) apps.push({ __empty: true });
       return Object.assign({}, page, { apps });
     });
   }
 
   function normalizeDock(rawDock) {
-    const list = Array.isArray(rawDock) ? rawDock.slice(0, DOCK_SIZE) : [];
+    const list = Array.isArray(rawDock) ? rawDock.slice(0, DOCK_SLOTS) : [];
     const slots = [];
-    for (let i = 0; i < DOCK_SIZE; i++) {
+    for (let i = 0; i < DOCK_SLOTS; i++) {
       const item = list[i];
       slots.push(!item || item.__empty ? { __empty: true } : item);
     }
@@ -585,7 +604,7 @@
   global.DEFAULT_PAGES = DEFAULT_PAGES;
   global.createAnimationController = createAnimationController;
   global.LauncherCore = {
-    GRID_COLS, GRID_ROWS, GRID_SIZE, DOCK_SIZE, THEME_ALIASES,
+    GRID_COLS, GRID_ROWS, GRID_SIZE, DOCK_SLOTS, THEME_ALIASES,
     resolveAnimationType, isDnDActive, isClickSuppressed, isFolderItem,
     normalizePages, normalizeDock, compactDockForSave, findFirstEmptySlot,
     showLoader, hideLoader, removeStaticBootLoader, emitRendered,

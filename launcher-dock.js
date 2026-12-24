@@ -6,6 +6,7 @@
   if (!Core) return;
 
   const { BasePreview, normalizeDock, store } = Core;
+  const DOCK_MAX_SLOTS = Core.DOCK_SLOTS || 5;
 
   class DockController {
     constructor() {
@@ -29,10 +30,12 @@
       const dockEl = document.getElementById("dock");
       if (!dockEl) return;
       this.ensureDelegation(dockEl);
-      store.dock = normalizeDock(store.dock);
+      store.dock = normalizeDock(store.dock).slice(0, DOCK_MAX_SLOTS);
       dockEl.classList.add("visible");
       dockEl.innerHTML = store.dock.map((app, idx) => {
-        if (!app || app.__empty) return `<div class="dock-slot is-empty" data-dock-idx="${idx}" data-empty="1"></div>`;
+        if (!app || app.__empty) {
+          return `<div class="dock-slot is-empty" data-dock-idx="${idx}" data-empty="1"></div>`;
+        }
         return `
           <div class="dock-slot dock-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}" data-dock-idx="${idx}">
             <div class="dock-icon" style="background:${app.color || "var(--card)"}">
@@ -47,6 +50,7 @@
 
   const dockCtrl = new DockController();
   global.LauncherDock = {
+    maxSlots: DOCK_MAX_SLOTS,
     render: () => dockCtrl.render(),
     resetDelegation: () => { dockCtrl.delegationBound = false; }
   };
