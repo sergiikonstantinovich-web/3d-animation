@@ -119,12 +119,16 @@
       const canonicalEl =
         gridEl?.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`) || targetEl;
       const item = store.pages[pageIdx]?.apps?.[slotIdx];
+      const isFolder =
+        isFolderItem(item) ||
+        Boolean(canonicalEl.classList?.contains("is-folder")) ||
+        Boolean(targetEl.closest?.(".is-folder, .folder-mini-grid"));
 
       return {
         kind: "grid",
         pageIdx,
         slotIdx,
-        isFolder: isFolderItem(item) || Boolean(canonicalEl.classList?.contains("is-folder")),
+        isFolder,
         el: canonicalEl
       };
     }
@@ -223,16 +227,19 @@
             this.session.slotIdx === slotIdx;
           if (sameCell) return null;
 
-          const existingEl = gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`);
+          const existingEl =
+            gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`) ||
+            gridEl.querySelector(`[data-slot="${slotIdx}"]`);
           const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
-          const isEmpty = !dstApp || dstApp.__empty || existingEl?.dataset.empty === "1";
+          const isEmpty = !dstApp || dstApp.__empty;
 
           if (isFolderDrag) {
-            if (!isEmpty) return { __invalid: true, el: existingEl || null };
+            if (!isEmpty) return { __invalid: true, kind: "grid-occupied", pageIdx, slotIdx, el: existingEl || null };
             return { kind: "grid-empty", pageIdx, slotIdx, el: existingEl || null };
           }
 
-          if (!isEmpty) {
+          const isDomEmpty = isEmpty || existingEl?.dataset.empty === "1";
+          if (!isDomEmpty) {
             const iconEl = existingEl?.querySelector("[class$='-app-icon']") || existingEl;
             if (!iconEl || this.isInsideIconCore(x, y, iconEl.getBoundingClientRect())) {
               return { kind: "grid-occupied", pageIdx, slotIdx, el: existingEl || null };
@@ -283,8 +290,8 @@
       store.pages = normalizePages(store.pages);
       const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
 
-      // Папка -> строго пустая ячейка сетки
-      if (s.isFolder) {
+      // Папка на рабочем столе -> строго пустая ячейка сетки
+      if (s.isFolder && s.kind === "grid") {
         if (target.kind !== "grid-empty") return;
         const { pageIdx, slotIdx } = target;
         if (!store.pages[pageIdx]) {
@@ -390,7 +397,7 @@
         this.lastY = pt.clientY;
 
         if (!this.active) {
-          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 18) {
+          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 28) {
             this.clearTimer();
           }
           return;
