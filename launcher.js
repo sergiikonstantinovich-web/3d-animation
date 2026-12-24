@@ -594,7 +594,7 @@
 
         if (f.grid) {
           const shift = -diff * 22;
-          const gridOpacity = isActive ? 1 : BasePreview.clamp(1 - absDiff * 0.65, 0.35, 1);
+          const gridOpacity = BasePreview.clamp(1 - absDiff * 0.75, 0.25, 1);
           f.grid.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
           f.grid.style.opacity = gridOpacity.toFixed(3);
         }
@@ -695,34 +695,30 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
-      const visible = abs <= 1.8;
+      const visible = abs <= 1.6;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
       let z = 0, y = 0, scale = 1, opacity = 1;
-      if (isActive) {
-        opacity = 1 - abs * 0.2;
-      } else if (offset > 0) {
-        z = -Math.min(offset, 2) * 260;
-        scale = 1 - Math.min(offset, 2) * 0.08;
-        opacity = Math.max(0.15, 0.72 - (offset - 1) * 0.25);
-      } else {
+      if (offset > 0) {
+        z = -Math.min(offset, 2) * 320;
+        scale = 1 - Math.min(offset, 2) * 0.1;
+        opacity = Math.max(0, 0.45 - (offset - 1) * 0.15);
+      } else if (offset < 0) {
         const gone = Math.min(-offset, 2);
-        z = gone * 120;
-        y = gone * 80;
-        scale = 1 + gone * 0.08;
-        opacity = Math.max(0, 1 - gone * 1.1);
+        z = gone * 140;
+        y = gone * 90;
+        scale = 1 + gone * 0.1;
+        opacity = Math.max(0, 1 - gone * 1.5);
       }
+      if (isActive && opacity < 0.9) opacity = 1;
       scr.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale.toFixed(3)})`;
       scr.style.opacity = opacity.toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 20 - Math.round(abs * 10)));
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.4, 0.6, 1).toFixed(3);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
     });
   });
 
@@ -731,25 +727,22 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
-      const visible = abs <= 1.8;
+      const visible = abs <= 1.6;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
       const depthY = offset > 0 ? -offset * 120 : 0;
-      const depthZ = offset > 0 ? -offset * 180 : 0;
-      const scale = isActive ? 1 : Math.max(0.78, 1 - abs * 0.09);
-      const opacity = isActive ? 1 : Math.max(0.2, 0.72 - abs * 0.18);
+      const depthZ = offset > 0 ? -offset * 200 : 0;
+      const scale = isActive ? 1 : Math.max(0.75, 1 - abs * 0.1);
+      const opacity = isActive ? 1 : Math.max(0, 0.55 - abs * 0.18);
       const gone = Math.max(-offset, 0);
       scr.style.transform = `translate3d(0, ${(depthY + gone * 200).toFixed(1)}px, ${(depthZ + gone * 140).toFixed(1)}px) scale(${scale.toFixed(3)})`;
-      scr.style.opacity = (offset < 0 ? Math.max(gone > 0.7 ? 0 : 1 - gone * 1.4, 0) : opacity).toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 20 - Math.round(abs * 10)));
+      scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : opacity).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
     });
   });
 
@@ -758,28 +751,23 @@
     this.screens.forEach((scr, idx) => {
       const offset = idx - base;
       const abs = Math.abs(offset);
-      const visible = abs <= 2.4;
+      const visible = abs <= 2.2;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
-      const z = -Math.max(offset, 0) * 110;
-      const y = Math.max(offset, 0) * 22;
+      const z = -Math.max(offset, 0) * 120;
+      const y = Math.max(offset, 0) * 24;
       const x = Math.max(offset, 0) * 8;
-      const scale = 1 - Math.max(offset, 0) * 0.06;
+      const scale = 1 - Math.max(offset, 0) * 0.07;
       const rotateZ = -Math.max(offset, 0) * 1.5;
       const gone = Math.max(-offset, 0);
       scr.style.transform = `translate3d(${(x - gone * 320).toFixed(1)}px, ${(y + gone * 80).toFixed(1)}px, ${z.toFixed(1)}px) rotateZ(${(rotateZ - gone * 16).toFixed(1)}deg) scale(${scale.toFixed(3)})`;
-      scr.style.opacity = isActive
-        ? "1"
-        : (offset < 0 ? Math.max(gone > 0.7 ? 0 : 1 - gone * 1.4, 0) : Math.max(0.45, 1 - offset * 0.2)).toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 30 - Math.round(Math.max(offset, 0) * 10)));
+      scr.style.opacity = (offset < 0 ? Math.max(gone > 0.6 ? 0 : 1 - gone * 1.6, 0) : 1).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(offset * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.4, 0.6, 1).toFixed(3);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3);
     });
   });
 
@@ -791,19 +779,16 @@
       const abs = Math.abs(offset);
       const visible = abs <= 1.8;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
       const angleRad = (Math.max(-80, Math.min(80, offset * 35)) * Math.PI) / 180;
-      scr.style.transform = `translate3d(${(Math.sin(angleRad) * radius).toFixed(1)}px, ${((1 - Math.cos(angleRad)) * radius).toFixed(1)}px, ${(-abs * 180).toFixed(1)}px) scale(${(1 - Math.min(abs, 2) * 0.08).toFixed(3)})`;
-      scr.style.opacity = (isActive ? 1 : Math.max(0.25, 0.72 - abs * 0.2)).toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 20 - Math.round(abs * 10)));
+      scr.style.transform = `translate3d(${(Math.sin(angleRad) * radius).toFixed(1)}px, ${((1 - Math.cos(angleRad)) * radius).toFixed(1)}px, ${(-abs * 200).toFixed(1)}px) scale(${(1 - Math.min(abs, 2) * 0.08).toFixed(3)})`;
+      scr.style.opacity = (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2)).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
     });
   });
 
@@ -814,20 +799,17 @@
       const abs = Math.abs(offset);
       const visible = abs <= 1.5;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
       const rotateX = offset > 0 ? Math.min(offset, 1) * 90 : Math.max(offset, -1) * 90;
-      scr.style.transform = `translate3d(0, 0, ${(-abs * 200).toFixed(1)}px) rotateX(${rotateX.toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.06).toFixed(3)})`;
-      scr.style.opacity = (isActive ? 1 : Math.max(0.2, 0.72 - abs * 0.3)).toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 20 - Math.round(abs * 10)));
+      scr.style.transform = `translate3d(0, 0, ${(-abs * 220).toFixed(1)}px) rotateX(${rotateX.toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.06).toFixed(3)})`;
+      scr.style.opacity = (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3)).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transformOrigin = offset > 0 ? "50% 0%" : "50% 100%";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
     });
   });
 
@@ -838,29 +820,25 @@
       const abs = Math.abs(offset);
       const visible = abs <= 1.5;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
       let scale = 1, opacity = 1;
-      if (isActive) {
-        opacity = 1 - abs * 0.25;
-      } else if (offset > 0) {
-        scale = Math.max(0.75, 1 - offset * 0.2);
-        opacity = Math.max(0.2, 0.7 - offset * 0.3);
-      } else {
+      if (offset > 0) {
+        scale = Math.max(0.72, 1 - offset * 0.22);
+        opacity = Math.max(0, 0.6 - offset * 0.35);
+      } else if (offset < 0) {
         const gone = Math.min(-offset, 2);
-        scale = Math.min(1.25, 1 + gone * 0.16);
-        opacity = Math.max(0, 1 - gone * 1.2);
+        scale = Math.min(1.28, 1 + gone * 0.18);
+        opacity = Math.max(0, 1 - gone * 1.4);
       }
+      if (isActive && opacity < 0.9) opacity = 1;
       scr.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(3)})`;
       scr.style.opacity = opacity.toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 20 - Math.round(abs * 10)));
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
-      if (grid) grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+      if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.6, 0.4, 1).toFixed(3);
     });
   });
 
@@ -871,20 +849,17 @@
       const abs = Math.abs(offset);
       const visible = abs <= 2.0;
       scr.style.visibility = visible ? "visible" : "hidden";
-      if (!visible) {
-        scr.style.opacity = "0";
-        return;
-      }
+      if (!visible) return;
       const isActive = abs < 0.5;
       scr.style.transform = `translate3d(${(offset * 55).toFixed(1)}px, ${(-abs * 14).toFixed(1)}px, 0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.12).toFixed(3)})`;
       scr.style.transformOrigin = "50% 100%";
-      scr.style.opacity = (isActive ? 1 : Math.max(0.25, 0.75 - abs * 0.22)).toFixed(2);
-      scr.style.zIndex = String(Math.max(1, 20 - Math.round(abs * 10)));
+      scr.style.opacity = (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22)).toFixed(2);
+      scr.style.zIndex = String(20 - Math.round(abs * 10));
       scr.style.pointerEvents = isActive ? "auto" : "none";
       scr.style.transition = "none";
       const grid = scr.querySelector(`.${prefix}-grid`);
       if (grid) {
-        grid.style.opacity = isActive ? "1" : BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+        grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
         grid.style.transform = isActive ? "scale(1)" : "scale(0.9)";
       }
     });
