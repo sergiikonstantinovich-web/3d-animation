@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
@@ -87,6 +89,7 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             allowFileAccess = true
             allowContentAccess = true
+            setSupportMultipleWindows(false)
             @Suppress("DEPRECATION")
             allowFileAccessFromFileURLs = true
             @Suppress("DEPRECATION")
@@ -97,6 +100,33 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(bridge, "AndroidBridge")
 
         webView.webViewClient = object : WebViewClient() {
+            private fun shouldBlockExternalUrl(rawUrl: String?): Boolean {
+                val url = rawUrl.orEmpty().trim()
+                if (url.isEmpty() || url.startsWith("file:///android_asset/")) {
+                    return false
+                }
+                val scheme = Uri.parse(url).scheme?.lowercase().orEmpty()
+                return scheme in setOf(
+                    "market",
+                    "appmarket",
+                    "hiapp",
+                    "huaweistore",
+                    "honorappmarket",
+                    "intent",
+                    "http",
+                    "https"
+                )
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean = shouldBlockExternalUrl(request?.url?.toString())
+
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
+                shouldBlockExternalUrl(url)
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 val safeUrl = url.orEmpty()
