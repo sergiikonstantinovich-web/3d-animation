@@ -12,6 +12,7 @@
   } = Core;
 
   const DOCK_MAX = (global.LauncherDock && global.LauncherDock.maxSlots) || DOCK_SLOTS || 5;
+  const ITEM_SELECTOR = ".folder-item, .dock-item, [class*='-app-item']:not(.is-empty)";
 
   class DnDController {
     constructor() {
@@ -34,8 +35,14 @@
       store.on("mount", ({ forceRecreate, keepIndex }) => this.mount(forceRecreate, keepIndex));
     }
 
-    clearTimer() {
+    clearTimer(reason = "") {
       if (this.timer) {
+        if (reason && this.session?.isFolder && !this.active) {
+          console.log("[DnD folder timer cancel]", reason, {
+            pageIdx: this.session.pageIdx,
+            slotIdx: this.session.slotIdx
+          });
+        }
         clearTimeout(this.timer);
         this.timer = null;
       }
@@ -46,7 +53,7 @@
       if (!enabled) return;
       const gridEl = this.findActiveGridEl();
       if (!gridEl) return;
-      gridEl.querySelectorAll("[class$='-app-item'].is-empty").forEach((el) => {
+      gridEl.querySelectorAll("[class*='-app-item'].is-empty").forEach((el) => {
         el.classList.add("dnd-empty-hint");
       });
     }
@@ -133,6 +140,7 @@
     }
 
     startDrag(x, y) {
+      this.timer = null;
       if (!this.session || global.__launcherExternalDnD) return;
 
       this.active = true;
@@ -162,7 +170,7 @@
       this.session.el.classList.add("dnd-source-dragging");
       this.ghostEl = document.createElement("div");
       this.ghostEl.className = "dnd-ghost is-dragging";
-      const iconHtml = this.session.el.querySelector("[class$='-app-icon'], .dock-icon, .folder-icon");
+      const iconHtml = this.session.el.querySelector("[class*='-app-icon'], .dock-icon, .folder-icon");
       this.ghostEl.innerHTML = iconHtml ? iconHtml.innerHTML : (this.session.el.dataset.label || "?").slice(0, 1);
       document.body.appendChild(this.ghostEl);
       this.moveGhost(x, y);
@@ -175,12 +183,12 @@
     findActiveGridEl() {
       const vp = document.getElementById("viewport");
       if (!vp) return null;
-      const grids = Array.from(vp.querySelectorAll(".fs-app-grid, [class$='-grid']"));
+      const grids = Array.from(vp.querySelectorAll(".fs-app-grid, [class*='-grid']"));
       const cx = (vp.clientWidth || window.innerWidth || 360) * 0.5;
       let best = null;
       let bestDist = Infinity;
       for (const g of grids) {
-        const screen = g.closest(".fs-screen-face, [class$='-screen']");
+        const screen = g.closest(".fs-screen-face, [class*='-screen']");
         if (screen && getComputedStyle(screen).visibility === "hidden") continue;
         const r = g.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
@@ -194,6 +202,7 @@
     }
 
     findDropTarget(x, y) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
       const isFolderDrag = Boolean(this.session?.isFolder);
 
       const dockEl = document.getElementById("dock");
@@ -238,7 +247,7 @@
           }
 
           if (!isEmpty) {
-            const iconEl = existingEl?.querySelector("[class$='-app-icon']") || existingEl;
+            const iconEl = existingEl?.querySelector("[class*='-app-icon']") || existingEl;
             if (!iconEl || this.isInsideIconCore(x, y, iconEl.getBoundingClientRect())) {
               return { kind: "grid-occupied", pageIdx, slotIdx, el: existingEl || null };
             }
@@ -285,21 +294,22 @@
       const s = this.session;
       if (!s || !target || target.__invalid) return;
 
-      store.pages = normalizePages(store.pages);
+      const pages = normalizePages(store.pages);
+      store.pages = pages;
       const fallbackPage = store.controller ? Math.round(store.controller.targetIndex) : 0;
 
       if (s.isFolder) {
         if (target.kind !== "grid-empty") return;
         const { pageIdx, slotIdx } = target;
-        if (!store.pages[pageIdx]) {
-          store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        if (!pages[pageIdx]) {
+          pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
         }
-        const dstApp = store.pages[pageIdx].apps[slotIdx];
+        const dstApp = pages[pageIdx].apps[slotIdx];
         if (dstApp && !dstApp.__empty) return;
 
         const folderObj = this.extractSource();
         if (!isFolderItem(folderObj)) return;
-        store.pages[pageIdx].apps[slotIdx] = folderObj;
+        pages[pageIdx].apps[slotIdx] = folderObj;
         store.persist(true);
         this.mount(false, true);
         return;
@@ -313,11 +323,11 @@
         const prev = store.dock[idx];
         store.dock[idx] = srcApp;
         if (prev && !prev.__empty) {
-          if (s.kind === "grid" && store.pages[s.pageIdx]) {
-            store.pages[s.pageIdx].apps[s.slotIdx] = prev;
+          if (s.kind === "grid" && pages[s.pageIdx]) {
+            pages[s.pageIdx].apps[s.slotIdx] = prev;
           } else {
-            const free = findFirstEmptySlot(store.pages, fallbackPage);
-            store.pages[free.pageIdx].apps[free.slotIdx] = prev;
+            const free = findFirstEmptySlot(pages, fallbackPage);
+            pages[free.pageIdx].apps[free.slotIdx] = prev;
           }
         }
         global.LauncherDock?.render();
@@ -328,10 +338,10 @@
 
       if (target.kind === "grid-empty") {
         const { pageIdx, slotIdx } = target;
-        if (!store.pages[pageIdx]) {
-          store.pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        if (!pages[pageIdx]) {
+          pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
         }
-        store.pages[pageIdx].apps[slotIdx] = srcApp;
+        pages[pageIdx].apps[slotIdx] = srcApp;
         store.persist(true);
         this.mount(false, true);
         return;
@@ -339,9 +349,9 @@
 
       if (target.kind === "grid-occupied") {
         const { pageIdx, slotIdx } = target;
-        const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
+        const dstApp = pages[pageIdx]?.apps?.[slotIdx];
         if (!dstApp || dstApp.__empty) {
-          store.pages[pageIdx].apps[slotIdx] = srcApp;
+          pages[pageIdx].apps[slotIdx] = srcApp;
         } else if (isFolderItem(dstApp)) {
           dstApp.apps = dstApp.apps || [];
           if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) {
@@ -349,7 +359,7 @@
           }
         } else {
           const meta = store.nextFolderId();
-          store.pages[pageIdx].apps[slotIdx] = {
+          pages[pageIdx].apps[slotIdx] = {
             type: "folder",
             id: `folder_${meta.id}`,
             title: meta.title,
@@ -369,14 +379,16 @@
       const onDown = (e) => {
         if (global.__launcherExternalDnD || e.target?.closest("#eruda, .eruda-container")) return;
         if (e.touches && e.touches.length !== 1) {
-          this.clearTimer();
+          this.clearTimer("multitouch");
           return;
         }
         const pt = e.touches ? e.touches[0] : e;
+        if (!Number.isFinite(pt?.clientX) || !Number.isFinite(pt?.clientY)) return;
+
         const hitEl = document.elementFromPoint(pt.clientX, pt.clientY);
         const targetEl =
-          e.target?.closest?.(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)") ||
-          hitEl?.closest?.(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)");
+          e.target?.closest?.(ITEM_SELECTOR) ||
+          hitEl?.closest?.(ITEM_SELECTOR);
         if (!targetEl) return;
 
         this.startX = this.lastX = pt.clientX;
@@ -395,16 +407,18 @@
       const onMove = (e) => {
         if (global.__launcherExternalDnD) return;
         if (e.touches && e.touches.length > 1) {
-          this.clearTimer();
+          this.clearTimer("move-multitouch");
           return;
         }
         const pt = e.touches ? e.touches[0] : e;
+        if (!Number.isFinite(pt?.clientX) || !Number.isFinite(pt?.clientY)) return;
         this.lastX = pt.clientX;
         this.lastY = pt.clientY;
 
         if (!this.active) {
-          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > 18) {
-            this.clearTimer();
+          const threshold = this.session?.isFolder ? 28 : 18;
+          if (this.timer && Math.hypot(pt.clientX - this.startX, pt.clientY - this.startY) > threshold) {
+            this.clearTimer("move-threshold");
           }
           return;
         }
@@ -424,18 +438,16 @@
       };
 
       const onUp = (e) => {
-        this.clearTimer();
+        this.clearTimer(e?.type || "up");
         if (!this.active) {
           this.session = null;
           this.folderExited = false;
           return;
         }
         const pt = e?.changedTouches?.[0] || e;
-        const target =
-          this.findDropTarget(
-            typeof pt?.clientX === "number" ? pt.clientX : this.lastX,
-            typeof pt?.clientY === "number" ? pt.clientY : this.lastY
-          ) || this.dropTarget;
+        const x = Number.isFinite(pt?.clientX) ? pt.clientX : this.lastX;
+        const y = Number.isFinite(pt?.clientY) ? pt.clientY : this.lastY;
+        const target = this.findDropTarget(x, y) || this.dropTarget;
 
         this.active = this.state.dragging = this.state.active = this.state.isDragging = false;
         global.__launcherDragging = false;
@@ -448,7 +460,7 @@
         if (
           this.timer ||
           this.active ||
-          e.target?.closest?.(".folder-item, .dock-item, [class$='-app-item']:not(.is-empty)")
+          e.target?.closest?.(ITEM_SELECTOR)
         ) {
           e.preventDefault();
         }
