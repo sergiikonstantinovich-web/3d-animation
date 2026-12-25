@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -44,6 +45,44 @@ class LauncherBridge(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val dialCandidates = listOf(
+        "com.android.dialer",
+        "com.google.android.dialer",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.miui.dialer",
+        "com.oneplus.dialer",
+        "com.coloros.dialer",
+        "com.oplus.dialer",
+        "com.huawei.contacts",
+        "com.hihonor.contacts",
+        "com.android.contacts",
+        "com.google.android.contacts"
+    )
+
+    private val smsCandidates = listOf(
+        "com.android.mms",
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "com.miui.smsextra",
+        "com.oneplus.mms",
+        "com.coloros.mms",
+        "com.oplus.mms",
+        "com.huawei.message"
+    )
+
+    private val cameraCandidates = listOf(
+        "com.android.camera",
+        "com.android.camera2",
+        "com.google.android.GoogleCamera",
+        "com.sec.android.app.camera",
+        "com.miui.camera",
+        "com.oneplus.camera",
+        "com.oplus.camera",
+        "com.coloros.camera",
+        "com.huawei.camera"
+    )
+
     private fun categorize(pkg: String, label: String): Int {
         val lower = pkg.lowercase()
         val labelLower = label.lowercase()
@@ -67,7 +106,7 @@ class LauncherBridge(
         }
     }
 
-    private fun queryLauncherActivities(pm: PackageManager, intent: Intent) =
+    private fun queryLauncherActivities(pm: PackageManager, intent: Intent): List<ResolveInfo> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
         } else {
@@ -75,7 +114,10 @@ class LauncherBridge(
             pm.queryIntentActivities(intent, 0)
         }
 
-    fun getInstalledApps(limit: Int = Int.MAX_VALUE): List<LauncherAppItem> {
+    fun getInstalledApps(
+        limit: Int = Int.MAX_VALUE,
+        excludedPackages: Set<String> = emptySet()
+    ): List<LauncherAppItem> {
         val pm = appContext.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -83,11 +125,13 @@ class LauncherBridge(
 
         val resolveList = queryLauncherActivities(pm, mainIntent)
         val seenPackages = HashSet<String>()
+        val excludedLower = excludedPackages.map { it.lowercase() }.toSet()
 
         return resolveList
             .mapNotNull { ri ->
                 val pkgName = ri.activityInfo?.packageName ?: return@mapNotNull null
                 if (pkgName == appContext.packageName) return@mapNotNull null
+                if (pkgName.lowercase() in excludedLower) return@mapNotNull null
                 if (!seenPackages.add(pkgName)) return@mapNotNull null
 
                 val label = ri.loadLabel(pm)?.toString().orEmpty().ifBlank { pkgName }
@@ -100,8 +144,62 @@ class LauncherBridge(
             .let { if (limit == Int.MAX_VALUE) it else it.take(limit) }
     }
 
-    fun buildPagesJson(appsPerPage: Int = 24, minPages: Int = 6): String {
-        val allApps = getInstalledApps()
+    private fun resolveSlotPackage(
+        pm: PackageManager,
+        candidates: List<String>,
+        fallbackIntent: Intent? = null
+    ): Pair<String, ResolveInfo>? {
+        for (pkg in candidates) {
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
+            return pkg to resolveInfo
+        }
+        if (fallbackIntent != null) {
+            val resolved = queryLauncherActivities(pm, fallbackIntent)
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName ?: continue
+                if (pkg == appContext.packageName) continue
+                val launchIntent = pm.getLaunchIntentForPackage(pkg)
+                val info = launchIntent?.let { queryLauncherActivities(pm, it).firstOrNull() } ?: ri
+                return pkg to info
+            }
+        }
+        return null
+    }
+
+    private fun resolveDefaultDockEntries(pm: PackageManager): List<Pair<String, ResolveInfo>> {
+        val dialIntent = Intent(Intent.ACTION_DIAL)
+        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+        val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
+
+        val slots = listOf(
+            resolveSlotPackage(pm, dialCandidates, dialIntent),
+            resolveSlotPackage(pm, smsCandidates, smsIntent),
+            resolveSlotPackage(pm, cameraCandidates, cameraIntent)
+        )
+
+        val result = mutableListOf<Pair<String, ResolveInfo>>()
+        val addedPackages = mutableSetOf<String>()
+
+        for (entry in slots) {
+            val (pkg, resolveInfo) = entry ?: continue
+            if (!addedPackages.add(pkg.lowercase())) continue
+            result.add(pkg to resolveInfo)
+        }
+        return result
+    }
+
+    fun getDefaultDockPackages(): Set<String> {
+        val pm = appContext.packageManager
+        return resolveDefaultDockEntries(pm).map { it.first }.toSet()
+    }
+
+    fun buildPagesJson(
+        appsPerPage: Int = 24,
+        minPages: Int = 6,
+        excludedPackages: Set<String> = getDefaultDockPackages()
+    ): String {
+        val allApps = getInstalledApps(excludedPackages = excludedPackages)
         val totalPages = maxOf(minPages, ceil(allApps.size / appsPerPage.toDouble()).toInt())
         val pageTitles = listOf(
             "Системные",
@@ -136,84 +234,13 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    private fun resolveSlotPackage(
-        pm: PackageManager,
-        candidates: List<String>,
-        fallbackIntent: Intent? = null
-    ): Pair<String, android.content.pm.ResolveInfo>? {
-        for (pkg in candidates) {
-            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
-            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
-            return pkg to resolveInfo
-        }
-        if (fallbackIntent != null) {
-            val resolved = queryLauncherActivities(pm, fallbackIntent)
-            for (ri in resolved) {
-                val pkg = ri.activityInfo?.packageName ?: continue
-                if (pkg == appContext.packageName) continue
-                val launchIntent = pm.getLaunchIntentForPackage(pkg)
-                val info = launchIntent?.let { queryLauncherActivities(pm, it).firstOrNull() } ?: ri
-                return pkg to info
-            }
-        }
-        return null
-    }
-
     // Dock по умолчанию: звонки, SMS, камера (с fallback через ACTION_DIAL)
     fun buildDockJson(): String {
         val pm = appContext.packageManager
-
-        val dialCandidates = listOf(
-            "com.android.dialer",
-            "com.google.android.dialer",
-            "com.samsung.android.dialer",
-            "com.samsung.android.incallui",
-            "com.miui.dialer",
-            "com.oneplus.dialer",
-            "com.coloros.dialer",
-            "com.oplus.dialer",
-            "com.huawei.contacts",
-            "com.hihonor.contacts"
-        )
-        val smsCandidates = listOf(
-            "com.android.mms",
-            "com.google.android.apps.messaging",
-            "com.samsung.android.messaging",
-            "com.miui.smsextra",
-            "com.oneplus.mms",
-            "com.coloros.mms",
-            "com.oplus.mms",
-            "com.huawei.message"
-        )
-        val cameraCandidates = listOf(
-            "com.android.camera",
-            "com.android.camera2",
-            "com.google.android.GoogleCamera",
-            "com.sec.android.app.camera",
-            "com.miui.camera",
-            "com.oneplus.camera",
-            "com.oplus.camera",
-            "com.coloros.camera",
-            "com.huawei.camera"
-        )
-
-        val dialIntent = Intent(Intent.ACTION_DIAL)
-        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
-        val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
-
-        val slots = listOf(
-            resolveSlotPackage(pm, dialCandidates, dialIntent),
-            resolveSlotPackage(pm, smsCandidates, smsIntent),
-            resolveSlotPackage(pm, cameraCandidates, cameraIntent)
-        )
-
+        val entries = resolveDefaultDockEntries(pm)
         val dock = JSONArray()
-        val addedPackages = mutableSetOf<String>()
 
-        for (entry in slots) {
-            val (pkg, resolveInfo) = entry ?: continue
-            if (!addedPackages.add(pkg)) continue
-
+        for ((pkg, resolveInfo) in entries) {
             val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
             val drawable = resolveInfo.loadIcon(pm)
             val base64 = getCachedIconBase64(pkg, drawable)
