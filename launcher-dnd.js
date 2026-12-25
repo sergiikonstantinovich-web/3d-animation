@@ -95,6 +95,60 @@
       return Math.abs(x - cx) <= rect.width * 0.38 && Math.abs(y - cy) <= rect.height * 0.38;
     }
 
+    // Единый ключ ярлыка для поиска дублей между доком, сеткой и папками
+    getAppKey(app) {
+      if (!app || app.__empty || isFolderItem(app)) return "";
+      const pkg = String(app.packageName || app.pkg || "").trim().toLowerCase();
+      const cls = String(app.componentName || app.className || app.activityName || "").trim().toLowerCase();
+      if (pkg && cls) return `${pkg}/${cls}`;
+      if (pkg) return pkg;
+      return String(app.id || app.label || "").trim().toLowerCase();
+    }
+
+    // Удаляет дубликаты ярлыка по всему стору (кроме явного исключения)
+    purgeAppDuplicates(app, pages, skip = null) {
+      const key = this.getAppKey(app);
+      if (!key) return;
+
+      if (Array.isArray(store.dock)) {
+        for (let i = 0; i < store.dock.length; i++) {
+          if (skip?.kind === "dock" && skip.dockIdx === i) continue;
+          if (this.getAppKey(store.dock[i]) === key) {
+            store.dock[i] = { __empty: true };
+          }
+        }
+      }
+
+      if (!Array.isArray(pages)) return;
+      for (let p = 0; p < pages.length; p++) {
+        const apps = pages[p]?.apps;
+        if (!Array.isArray(apps)) continue;
+        for (let s = 0; s < apps.length; s++) {
+          const item = apps[s];
+          if (!item || item.__empty) continue;
+
+          if (isFolderItem(item) && Array.isArray(item.apps)) {
+            const beforeLen = item.apps.length;
+            item.apps = item.apps.filter((sub, idx) => {
+              if (skip?.kind === "folder" && skip.pageIdx === p && skip.slotIdx === s && skip.appIdx === idx) {
+                return true;
+              }
+              return this.getAppKey(sub) !== key;
+            });
+            if (item.apps.length !== beforeLen) {
+              global.LauncherFolders?.collapseSingleAppFolder(p, s);
+            }
+            continue;
+          }
+
+          if (skip?.kind === "grid" && skip.pageIdx === p && skip.slotIdx === s) continue;
+          if (this.getAppKey(item) === key) {
+            apps[s] = { __empty: true };
+          }
+        }
+      }
+    }
+
     resolveSession(targetEl, ctx) {
       if (!targetEl) return null;
 
@@ -268,7 +322,7 @@
       target.el.classList.add(target.__invalid ? "dnd-drop-invalid" : "dnd-drop-target");
     }
 
-    extractSource() {
+    extractSource(pages) {
       const s = this.session;
       if (!s) return null;
       if (s.kind === "dock") {
@@ -278,15 +332,15 @@
         return app;
       }
       if (s.kind === "folder") {
-        const folder = store.pages[s.folderPageIdx]?.apps?.[s.folderSlotIdx];
+        const folder = pages[s.folderPageIdx]?.apps?.[s.folderSlotIdx];
         if (!isFolderItem(folder)) return null;
         const [app] = folder.apps.splice(s.folderAppIdx, 1);
         global.LauncherFolders?.collapseSingleAppFolder(s.folderPageIdx, s.folderSlotIdx);
         return app;
       }
-      const item = store.pages[s.pageIdx]?.apps?.[s.slotIdx];
+      const item = pages[s.pageIdx]?.apps?.[s.slotIdx];
       if (!item || item.__empty) return null;
-      store.pages[s.pageIdx].apps[s.slotIdx] = { __empty: true };
+      pages[s.pageIdx].apps[s.slotIdx] = { __empty: true };
       return item;
     }
 
@@ -307,7 +361,7 @@
         const dstApp = pages[pageIdx].apps[slotIdx];
         if (dstApp && !dstApp.__empty) return;
 
-        const folderObj = this.extractSource();
+        const folderObj = this.extractSource(pages);
         if (!isFolderItem(folderObj)) return;
         pages[pageIdx].apps[slotIdx] = folderObj;
         store.persist(true);
@@ -315,21 +369,32 @@
         return;
       }
 
-      const srcApp = this.extractSource();
+      const srcApp = this.extractSource(pages);
       if (!srcApp) return;
 
       if (target.kind === "dock") {
         const idx = Math.max(0, Math.min(DOCK_MAX - 1, Number(target.dockIdx) || 0));
         const prev = store.dock[idx];
+        const hasPrev = Boolean(prev && !prev.__empty);
+
+        this.purgeAppDuplicates(srcApp, pages, { kind: "dock", dockIdx: idx });
         store.dock[idx] = srcApp;
-        if (prev && !prev.__empty) {
-          if (s.kind === "grid" && pages[s.pageIdx]) {
-            pages[s.pageIdx].apps[s.slotIdx] = prev;
+
+        if (hasPrev) {
+          let dstPage = fallbackPage;
+          let dstSlot = -1;
+          if (s.kind === "grid" && pages[s.pageIdx] && (!pages[s.pageIdx].apps[s.slotIdx] || pages[s.pageIdx].apps[s.slotIdx].__empty)) {
+            dstPage = s.pageIdx;
+            dstSlot = s.slotIdx;
           } else {
             const free = findFirstEmptySlot(pages, fallbackPage);
-            pages[free.pageIdx].apps[free.slotIdx] = prev;
+            dstPage = free.pageIdx;
+            dstSlot = free.slotIdx;
           }
+          this.purgeAppDuplicates(prev, pages, { kind: "grid", pageIdx: dstPage, slotIdx: dstSlot });
+          pages[dstPage].apps[dstSlot] = prev;
         }
+
         global.LauncherDock?.render();
         store.persist(true);
         this.mount(false, true);
@@ -341,6 +406,7 @@
         if (!pages[pageIdx]) {
           pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
         }
+        this.purgeAppDuplicates(srcApp, pages, { kind: "grid", pageIdx, slotIdx });
         pages[pageIdx].apps[slotIdx] = srcApp;
         store.persist(true);
         this.mount(false, true);
@@ -349,23 +415,36 @@
 
       if (target.kind === "grid-occupied") {
         const { pageIdx, slotIdx } = target;
+        if (!pages[pageIdx]) {
+          pages[pageIdx] = { apps: Array.from({ length: GRID_SIZE }, () => ({ __empty: true })) };
+        }
         const dstApp = pages[pageIdx]?.apps?.[slotIdx];
+        const srcKey = this.getAppKey(srcApp);
+
         if (!dstApp || dstApp.__empty) {
+          this.purgeAppDuplicates(srcApp, pages, { kind: "grid", pageIdx, slotIdx });
           pages[pageIdx].apps[slotIdx] = srcApp;
         } else if (isFolderItem(dstApp)) {
+          this.purgeAppDuplicates(srcApp, pages);
           dstApp.apps = dstApp.apps || [];
-          if (!dstApp.apps.some((a) => a.packageName === srcApp.packageName)) {
+          if (!dstApp.apps.some((a) => this.getAppKey(a) === srcKey)) {
             dstApp.apps.push(srcApp);
           }
         } else {
-          const meta = store.nextFolderId();
-          pages[pageIdx].apps[slotIdx] = {
-            type: "folder",
-            id: `folder_${meta.id}`,
-            title: meta.title,
-            label: meta.title,
-            apps: [dstApp, srcApp]
-          };
+          if (this.getAppKey(dstApp) === srcKey) {
+            this.purgeAppDuplicates(srcApp, pages, { kind: "grid", pageIdx, slotIdx });
+            pages[pageIdx].apps[slotIdx] = srcApp;
+          } else {
+            this.purgeAppDuplicates(srcApp, pages);
+            const meta = store.nextFolderId();
+            pages[pageIdx].apps[slotIdx] = {
+              type: "folder",
+              id: `folder_${meta.id}`,
+              title: meta.title,
+              label: meta.title,
+              apps: [dstApp, srcApp]
+            };
+          }
         }
         store.persist(true);
         this.mount(false, true);
