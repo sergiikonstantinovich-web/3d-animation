@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -150,18 +151,23 @@ class LauncherBridge(
         fallbackIntent: Intent? = null
     ): Pair<String, ResolveInfo>? {
         for (pkg in candidates) {
-            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
-            val resolveInfo = queryLauncherActivities(pm, launchIntent).firstOrNull() ?: continue
-            return pkg to resolveInfo
+            val launchIntent = pm.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                val info = queryLauncherActivities(pm, launchIntent).firstOrNull()
+                if (info != null) return pkg to info
+            }
+            if (fallbackIntent != null) {
+                val intentForPkg = Intent(fallbackIntent).apply { setPackage(pkg) }
+                val resolved = queryLauncherActivities(pm, intentForPkg).firstOrNull()
+                if (resolved != null) return pkg to resolved
+            }
         }
         if (fallbackIntent != null) {
             val resolved = queryLauncherActivities(pm, fallbackIntent)
             for (ri in resolved) {
                 val pkg = ri.activityInfo?.packageName ?: continue
                 if (pkg == appContext.packageName) continue
-                val launchIntent = pm.getLaunchIntentForPackage(pkg)
-                val info = launchIntent?.let { queryLauncherActivities(pm, it).firstOrNull() } ?: ri
-                return pkg to info
+                return pkg to ri
             }
         }
         return null
@@ -171,6 +177,12 @@ class LauncherBridge(
         val dialIntent = Intent(Intent.ACTION_DIAL)
         val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
         val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
+
+        val dialResolved = queryLauncherActivities(pm, dialIntent)
+        Log.d(
+            "LauncherBridge",
+            "ACTION_DIAL candidates: ${dialResolved.mapNotNull { it.activityInfo?.packageName }}"
+        )
 
         val slots = listOf(
             resolveSlotPackage(pm, dialCandidates, dialIntent),
@@ -282,7 +294,12 @@ class LauncherBridge(
                 Toast.makeText(appContext, "Для «$fallbackLabel» не привязан пакет", Toast.LENGTH_SHORT).show()
                 return@post
             }
-            val intent = appContext.packageManager.getLaunchIntentForPackage(packageName)
+            val pm = appContext.packageManager
+            val intent = pm.getLaunchIntentForPackage(packageName)
+                ?: Intent(Intent.ACTION_DIAL).apply {
+                    setPackage(packageName)
+                }.takeIf { it.resolveActivity(pm) != null }
+
             if (intent != null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 appContext.startActivity(intent)
