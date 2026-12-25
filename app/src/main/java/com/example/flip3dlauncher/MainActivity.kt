@@ -53,11 +53,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            WebView.setWebContentsDebuggingEnabled(true)
-        }
+        // Для релизной сборки RuStore удалённую отладку WebView держим выключенной
+        // if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+        //     WebView.setWebContentsDebuggingEnabled(true)
+        // }
 
-        // Status bar и nav bar видны — WebView под ними
         WindowCompat.setDecorFitsSystemWindows(window, true)
 
         webView = WebView(this).apply {
@@ -153,10 +153,15 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val currentUrl = webView.url.orEmpty()
-                if (currentUrl.endsWith("launcher.html")) {
+                if (currentUrl.endsWith("index.html")) {
                     pendingResetDockOnNextLoad = false
                     lastLoadedLauncherUrl = ""
-                    webView.loadUrl(themesUrl)
+                    webView.loadUrl(launcherUrl)
+                    return
+                }
+
+                if (currentUrl.endsWith("launcher.html")) {
+                    // На рабочем столе системный Back не должен закрывать лаунчер
                     return
                 }
 
@@ -165,13 +170,14 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                isEnabled = false
-                onBackPressedDispatcher.onBackPressed()
+                pendingResetDockOnNextLoad = false
+                lastLoadedLauncherUrl = ""
+                webView.loadUrl(launcherUrl)
             }
         })
 
-        // Старт всегда в выбор тем (index.html)
-        webView.loadUrl(themesUrl)
+        // Старт сразу в рабочий стол с сохранённой темой и анимацией
+        webView.loadUrl(launcherUrl)
     }
 
     private fun registerPackageChangeReceiver() {
@@ -205,7 +211,9 @@ class MainActivity : AppCompatActivity() {
                 applyStoredThemeToPage(webView)
                 loadRealApps(webView, resetDock = false)
             } else {
-                webView.loadUrl(themesUrl)
+                pendingResetDockOnNextLoad = false
+                lastLoadedLauncherUrl = ""
+                webView.loadUrl(launcherUrl)
             }
         }
     }
