@@ -47,7 +47,6 @@ class LauncherBridge(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val dialCandidates = listOf(
-        "com.hihonor.phoneservice",
         "com.hihonor.dialer",
         "com.android.dialer",
         "com.google.android.dialer",
