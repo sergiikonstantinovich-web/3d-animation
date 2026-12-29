@@ -41,15 +41,3 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'
     implementation 'androidx.webkit:webkit:1.11.0'
 }
-// The repository's root web files are the single source of truth for local and CI builds.
-def webAssets = tasks.register('prepareWebAssets', Sync) {
-    from(rootProject.projectDir) {
-        include 'index.html', 'index.css', 'index.js', 'index-animations.js',
-                'launcher.html', 'launcher.css', 'launcher-core.js', 'launcher-layout.js',
-                'launcher-swipe.js', 'launcher-dock.js', 'launcher-folders.js',
-                'launcher-dnd.js', 'launcher-ui.js', 'styles.css', 'themes.json'
-    }
-    into(layout.buildDirectory.dir('generated/webAssets/public'))
-}
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/webAssets'))
-tasks.named('preBuild').configure { dependsOn(webAssets) }
