@@ -2,7 +2,7 @@ name: 3D Flip Native Test
 on:
   workflow_dispatch:
   push:
-    branches: [ native-preview ]
+    branches: [ main, native-preview ]
 permissions:
   contents: read
 jobs:
