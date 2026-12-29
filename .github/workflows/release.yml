@@ -25,17 +25,20 @@ jobs:
           sudo apt-get install -y imagemagick file
 
       - name: Restore keystore from secret
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "${{ secrets.KEYSTORE_BASE64 }}" ]; then
-            echo "ERROR: KEYSTORE_BASE64 secret is empty!"
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "ERROR: KEYSTORE_BASE64 or KEYSTORE_PASSWORD secret is empty!"
             exit 1
           fi
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > release.keystore
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > release.keystore
           keytool -list -v \
             -keystore release.keystore \
             -alias taptest \
-            -storepass 123456 \
-            -keypass 123456 > /dev/null
+            -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEYSTORE_PASSWORD > /dev/null
           echo "Keystore restored and verified!"
 
       - name: Prepare web assets
@@ -121,14 +124,16 @@ jobs:
           ./gradlew assembleRelease --no-daemon
 
       - name: Sign APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           "$BUILD_TOOLS/apksigner" sign \
             --ks release.keystore \
             --ks-key-alias taptest \
-            --ks-pass pass:123456 \
-            --key-pass pass:123456 \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD \
             --out app/build/outputs/apk/release/app-release-signed.apk \
             "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/release/app-release-signed.apk
