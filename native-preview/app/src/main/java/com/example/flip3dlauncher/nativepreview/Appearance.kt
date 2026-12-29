@@ -55,7 +55,7 @@ internal class Appearance(
         val root=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(BG)}
         val scroll=ScrollView(ctx).apply{isFillViewport=false;clipToPadding=false}
         val content=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL;setPadding(ctx.d(18f),ctx.d(14f),ctx.d(18f),ctx.d(18f))}
-        scroll.addView(content,ScrollView.LayoutParams(-1,-2))
+        scroll.addView(content,FrameLayout.LayoutParams(-1,-2))
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val nav=LinearLayout(ctx).apply{gravity=Gravity.CENTER_VERTICAL}
         nav.addView(ctx.action("‹  Рабочий стол"){dismiss()},LinearLayout.LayoutParams(-2,-2))
