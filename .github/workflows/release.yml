@@ -50,10 +50,12 @@ jobs:
           [ -f launcher.html ] && cp launcher.html app/src/main/assets/public/
           [ -f launcher.css ] && cp launcher.css app/src/main/assets/public/
           [ -f launcher-core.js ] && cp launcher-core.js app/src/main/assets/public/
+          [ -f launcher-layout.js ] && cp launcher-layout.js app/src/main/assets/public/
           [ -f launcher-swipe.js ] && cp launcher-swipe.js app/src/main/assets/public/
           [ -f launcher-dock.js ] && cp launcher-dock.js app/src/main/assets/public/
           [ -f launcher-folders.js ] && cp launcher-folders.js app/src/main/assets/public/
           [ -f launcher-dnd.js ] && cp launcher-dnd.js app/src/main/assets/public/
+          [ -f launcher-ui.js ] && cp launcher-ui.js app/src/main/assets/public/
           [ -f styles.css ] && cp styles.css app/src/main/assets/public/
           [ -f themes.json ] && cp themes.json app/src/main/assets/public/
           [ -f eruda.min.js ] && cp eruda.min.js app/src/main/assets/public/
