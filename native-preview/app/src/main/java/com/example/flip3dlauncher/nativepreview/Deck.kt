@@ -147,7 +147,7 @@ internal class Deck(context:Context):View(context){
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=height-dp(if(previewMode)6f else 14f)
         for(i in model.pages.indices){val x=width/2f+(i-(model.pages.size-1)/2f)*dotStep; val r=if(i==a)min(dp(5f),dotStep*.45f) else min(dp(2.5f),dotStep*.31f);paint.color=if(i==a)Color.WHITE else 0x59FFFFFF;c.drawCircle(x,y,r,paint)}
         if(!previewMode){folder?.let{drawFolder(c,it)};drag?.let{s->model.get(s)?.let{item->
-            val dest=hit(lastX,lastY,false);if(dest!=null && dest.page>=0&&dest.child<0){val rr=cell(dest.index).apply{inset(dp(3f),dp(3f))};paint.color=0x99FFFFFF.toInt();paint.strokeWidth=dp(2f);paint.style=Paint.Style.STROKE;c.drawRoundRect(rr,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
+            val dest=if(folder!=null&&folderRect.contains(lastX,lastY))null else hit(lastX,lastY,false);if(dest!=null && dest.page>=0&&dest.child<0){val rr=cell(dest.index).apply{inset(dp(3f),dp(3f))};paint.color=0x99FFFFFF.toInt();paint.strokeWidth=dp(2f);paint.style=Paint.Style.STROKE;c.drawRoundRect(rr,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
             val sz=dp(62f);icon(c,item,RectF(lastX-sz/2,lastY-sz/2,lastX+sz/2,lastY+sz/2))
         }}}
     }
@@ -200,7 +200,7 @@ internal class Deck(context:Context):View(context){
                 return true}
             MotionEvent.ACTION_UP->{handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);edge=0
                 val src=drag
-                if(src!=null){val dst=hit(x,y,false);drag=null;if(dst!=null){model.active=current;model.move(src,dst)};if(temporaryPage)model.prune();temporaryPage=false;folder=null;resetData();onChanged();return true}
+                if(src!=null){val dst=if(folder!=null&&folderRect.contains(x,y))null else hit(x,y,false);drag=null;if(dst!=null){model.active=current;model.move(src,dst)};if(temporaryPage)model.prune();temporaryPage=false;folder=null;resetData();onChanged();return true}
                 if(folder!=null){val loc=folder!!;val f=model.get(loc) as? Item.Folder
                     if(!folderRect.contains(x,y))closeFolder()
                     else if(moved && abs(y-downY)>dp(25f)){folderScroll=(folderScroll+if(y<downY)12 else -12).coerceIn(0,max(0,(f?.apps?.size?:0)-15));invalidate()}
