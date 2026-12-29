@@ -1,18 +1,17 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <application>
         <meta-data android:name="console_app_id_value" android:value="@string/CONSOLE_APPLICATION_ID"/>
         <meta-data android:name="sdk_pay_scheme_value" android:value="@string/APP_SCHEME"/>
-        <activity-alias android:name="com.example.flip3dlauncher.PayReturn"
-            android:targetActivity="com.example.flip3dlauncher.nativepreview.MainActivity"
-            android:exported="true">
+        <activity android:name="com.example.flip3dlauncher.nativepreview.MainActivity"
+            android:exported="true" tools:replace="android:exported">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="com.example.flip3dlauncher.rustore.pay"/>
             </intent-filter>
-        </activity-alias>
+        </activity>
     </application>
 </manifest>

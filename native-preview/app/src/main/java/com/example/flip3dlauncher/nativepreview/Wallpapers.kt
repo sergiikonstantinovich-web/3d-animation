@@ -57,6 +57,7 @@ internal class WallArt(private val wall:Wall,private val quality:Int=600){
     private val layers=ArrayList<Bitmap>(3)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val target=RectF()
+    private val depths=floatArrayOf(.012f,.033f,.061f)
     private val width=480f;private val height=900f
     private fun color(s:String)=Color.parseColor(s)
     private fun solid(s:String){paint.shader=null;paint.color=color(s);paint.style=Paint.Style.FILL}
@@ -70,7 +71,7 @@ internal class WallArt(private val wall:Wall,private val quality:Int=600){
     private fun stars(c:Canvas,seed:Int,count:Int,bottom:Float){val r=Random(seed);repeat(count){val x=r.nextFloat()*480;val y=r.nextFloat()*bottom;circle(c,x,y,.35f+r.nextFloat()*1.75f,if(it%9==0)"#e7eaff" else "#8a9db7d2")}}
     private fun layer(draw:(Canvas)->Unit){
         val b=Bitmap.createBitmap(quality,(quality*height/width).roundToInt(),Bitmap.Config.ARGB_8888)
-        Canvas(b).apply{scale(b.width/width,b.height/height);draw(this)}
+        Canvas(b).apply{scale(b.width/this@WallArt.width,b.height/this@WallArt.height);draw(this)}
         b.prepareToDraw();layers.add(b)
     }
     private fun build(){
@@ -140,7 +141,7 @@ internal class WallArt(private val wall:Wall,private val quality:Int=600){
         layers.forEachIndexed{i,b->
             val scale=max(w/b.width,h/b.height)*1.20f
             val bw=b.width*scale;val bh=b.height*scale
-            val depth=floatArrayOf(.012f,.033f,.061f)[i]
+            val depth=depths[i]
             val dx=x.coerceIn(-1f,1f)*w*depth;val dy=y.coerceIn(-1f,1f)*h*depth
             target.set((w-bw)/2+dx,(h-bh)/2+dy,(w+bw)/2+dx,(h+bh)/2+dy)
             paint.shader=null;paint.alpha=255;c.drawBitmap(b,null,target,paint)
