@@ -30,7 +30,7 @@ internal class Deck(context:Context):View(context){
     private fun dp(n:Float)=n*density
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val textPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{textAlign=Paint.Align.CENTER;color=Color.WHITE}
-    private val rect=RectF();private val mat=Matrix();private val camera=Camera();private val transform=Pose()
+    private val rect=RectF();private val mat=Matrix();private val matrixValues=FloatArray(9);private val camera=Camera();private val transform=Pose()
     private val grid=RectF();private val dockRect=RectF();private val folderRect=RectF()
     private var gradient:LinearGradient?=null
     private var dockWidth=0f;private var dockFrom=0f;private var dockTarget=0f;private var dockStarted=0L
@@ -142,6 +142,7 @@ internal class Deck(context:Context):View(context){
     private fun cell(slot:Int):RectF {val cw=grid.width()/4;val ch=grid.height()/(if(previewMode)3 else 6);val col=slot%4;val row=slot/4;return RectF(grid.left+cw*col,grid.top+ch*row,grid.left+cw*(col+1),grid.top+ch*(row+1))}
     private fun bitmap(page:Int):Bitmap {
         cache[page]?.let{return it}
+        if(cache.size>=cacheLimit() && cache.isNotEmpty())cache.remove(cache.entries.iterator().next().key)
         val b=Bitmap.createBitmap(ceil(grid.width()).toInt().coerceAtLeast(1),ceil(grid.height()).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         val c=Canvas(b);c.translate(-grid.left,-grid.top)
         for(i in 0 until PAGE_SIZE)model.pages[page][i]?.let{drawCell(c,it,cell(i))}
@@ -166,7 +167,25 @@ internal class Deck(context:Context):View(context){
             val px=width*p.px;val py=height*p.py
             c.save()
             c.translate(p.x*persp,p.y*persp)
-            c.translate(px,py);camera.save();camera.rotateX(p.rx);camera.rotateY(p.ry);camera.rotateZ(p.rz);camera.getMatrix(mat);camera.restore();c.concat(mat);c.scale(p.scale*persp,p.scale*persp);c.translate(-px,-py)
+            c.translate(px,py)
+            camera.save()
+            // The screen-height flip needs a distant camera to stay in front
+            // of the projection plane even with a top/bottom pivot.
+            camera.setLocation(0f,0f,if(effects[effect].id=="flip")-max(12f,height*2.5f/72f) else -8f)
+            camera.rotateX(p.rx);camera.rotateY(p.ry);camera.rotateZ(p.rz);camera.getMatrix(mat);camera.restore()
+            val scale=p.scale*persp
+            mat.getValues(matrixValues)
+            val perspectiveX=matrixValues[Matrix.MPERSP_0]
+            val perspectiveY=matrixValues[Matrix.MPERSP_1]
+            val perspectiveW=matrixValues[Matrix.MPERSP_2]
+            // A finite denominator at every grid corner prevents an infinite
+            // perspective transform. Keep the same fold as an orthographic fallback.
+            val left=(grid.left-px)*scale;val right=(grid.right-px)*scale
+            val top=(grid.top-py)*scale;val bottom=(grid.bottom-py)*scale
+            val minDen=perspectiveW+min(perspectiveX*left,perspectiveX*right)+min(perspectiveY*top,perspectiveY*bottom)
+            if(matrixValues.all{it.isFinite()}&&minDen>.08f)c.concat(mat)
+            else {c.rotate(p.rz);c.scale(max(.15f,abs(cos(p.ry*PI/180)).toFloat()),max(.15f,abs(cos(p.rx*PI/180)).toFloat()))}
+            c.scale(scale,scale);c.translate(-px,-py)
             val image=bitmap(i);paint.alpha=(p.alpha*255).roundToInt();paint.shader=null;c.drawBitmap(image,grid.left,grid.top,paint)
             c.restore()
         }

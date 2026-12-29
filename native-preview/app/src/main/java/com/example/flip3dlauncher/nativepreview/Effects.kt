@@ -1,10 +1,9 @@
 package com.example.flip3dlauncher.nativepreview
 
-import android.graphics.Color
 import kotlin.math.*
 
 internal data class Effect(val id:String,val title:String,val colors:IntArray)
-internal fun colors(vararg hex:String)=hex.map{Color.parseColor("#"+it)}.toIntArray()
+internal fun colors(vararg hex:String)=hex.map{(0xff000000L or it.toLong(16)).toInt()}.toIntArray()
 internal val effects=listOf(
     Effect("cube","3D Куб",colors("0b1020","171530","102428","1f1124")),
     Effect("depth","Погружение",colors("0a0e1a","0f1f3a","00f0ff")),
@@ -32,9 +31,18 @@ internal fun pose(id:String,d:Float,w:Float,h:Float,dp:Float,p:Pose){
         "platforms"->{p.y=(-pos*120+g*200)*dp;p.z=(-pos*200+g*140)*dp;p.scale=if(active)1f else max(.75f,1-a*.1f);p.alpha=if(d<0)1-g*1.6f else if(active)1f else .55f-a*.18f}
         "stack"->{p.x=(pos*8-g*320)*dp;p.y=(pos*24+g*80)*dp;p.z=-pos*120*dp;p.rz=-pos*1.5f-g*16;p.scale=1-pos*.07f;p.alpha=if(d<0)1-g*1.6f else 1f}
         "arc"->{val rad=(d*35).coerceIn(-80f,80f)*PI/180;val radius=min(w,h)*.55f;p.x=(sin(rad)*radius).toFloat();p.y=((1-cos(rad))*radius).toFloat();p.z=-a*200*dp;p.scale=1-min(a,2f)*.08f;p.alpha=if(active)1f else .55f-a*.2f}
-        "flip"->{p.rx=d.coerceIn(-1f,1f)*90;p.z=-a*220*dp;p.scale=1-min(a,2f)*.06f;p.py=if(d>0)0f else 1f;p.alpha=if(active)1f else .6f-a*.3f}
+        "flip"->{
+            // A true 90-degree projection can become singular on mobile GPU drivers.
+            // Retain a visible, narrow rear face without crossing the camera plane.
+            p.rx=d.coerceIn(-1f,1f)*80f;p.z=-a*220*dp;p.scale=1-min(a,2f)*.09f
+            p.py=if(d>0)0f else 1f;p.alpha=if(active)1f else .58f-a*.30f
+        }
         "zoom"->{p.scale=if(d>0)max(.72f,1-d*.22f) else min(1.28f,1+g*.18f);p.alpha=if(d>0).6f-d*.35f else 1-g*1.4f}
-        "fan"->{p.x=d*55*dp;p.y=-a*14*dp;p.rz=d*5;p.py=1f;p.scale=1-min(a,2f)*.12f;p.alpha=if(active)1f else .65f-a*.22f}
+        "fan"->{
+            // Fan leaves more air between the front desktop and its rear neighbors.
+            p.x=d*w*.24f;p.y=-a*12*dp;p.z=-a*115*dp;p.rz=d*9f;p.py=1f
+            p.scale=1-min(a,2f)*.17f;p.alpha=if(active)1f else .48f-a*.15f
+        }
         "carousel"->{p.x=d*w*.78f;p.z=-a*170*dp;p.ry=-d*48;p.scale=1-min(a,1.4f)*.08f;p.alpha=1-a*.68f}
         "origami"->{p.x=d*w*.86f;p.z=-a*80*dp;p.ry=d*65;p.px=if(d<0)1f else 0f;p.alpha=1-a*.68f}
         "spiral"->{p.x=d*w*.47f;p.y=a*80*dp;p.z=-a*240*dp;p.rz=d*34;p.scale=1-min(a,1.5f)*.27f;p.alpha=1-a*.68f}
