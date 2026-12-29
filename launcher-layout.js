@@ -2,6 +2,7 @@
 (function (global) {
   "use strict";
   const SIZE = 24, DOCK = 5, MAX_PAGES = 200;
+  const PHONE_SHORTCUT_ID = "@launcher:phone";
   const empty = () => ({ __empty: true });
   const key = item => item && !item.__empty && typeof item.packageName === "string" ? item.packageName.trim() : "";
   const folder = item => item && (item.type === "folder" || Array.isArray(item.apps));
@@ -76,6 +77,13 @@
       })
     }));
     if (!resultPages.length) resultPages.push({name:"Главная", apps:Array.from({length:SIZE}, empty)});
+    // A restored workspace may predate the independent phone shortcut.
+    // Prefer a vacant dock cell without overwriting or shifting any existing icon.
+    // If the user already moved Phone to the desktop/folder, respect that position.
+    if (catalog.has(PHONE_SHORTCUT_ID) && !used.has(PHONE_SHORTCUT_ID)) {
+      const slot = resultDock.findIndex(a => a.__empty);
+      if (slot !== -1) resultDock[slot] = take({packageName: PHONE_SHORTCUT_ID});
+    }
     // Add newly installed apps only to vacant cells. Existing user positions stay untouched.
     for (const [pkg, app] of catalog) {
       if (used.has(pkg)) continue;

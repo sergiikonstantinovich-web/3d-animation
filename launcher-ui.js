@@ -25,7 +25,8 @@
     if(drawer.hidden)return;
     const q=search.value.trim().toLocaleLowerCase("ru");
     const catalog=store.catalog.length?store.catalog:demoCatalog;
-    const list=catalog.filter(a=>(a.label||"").toLocaleLowerCase("ru").includes(q)||(a.packageName||"").toLowerCase().includes(q))
+    const list=catalog.filter(a=>(a.label||"").toLocaleLowerCase("ru").includes(q)||(a.packageName||"").toLowerCase().includes(q) ||
+      (a.packageName==="@launcher:phone" && "телефон звонки звонилка набор номера dialer phone".includes(q)))
       .slice().sort((a,b)=>(a.label||"").localeCompare(b.label||"","ru"));
     byId("appCount").textContent=q?`Найдено: ${list.length}`:`Всего: ${list.length}`;
     results.replaceChildren();
