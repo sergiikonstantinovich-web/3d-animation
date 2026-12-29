@@ -112,7 +112,11 @@ body {
 .arc-track,
 .flip-track,
 .zoom-track,
-.fan-track {
+.fan-track,
+.carousel-track,
+.origami-track,
+.spiral-track,
+.elevator-track {
   position: absolute;
   inset: 0;
   transform-style: preserve-3d;
@@ -125,7 +129,11 @@ body {
 .arc-screen,
 .flip-screen,
 .zoom-screen,
-.fan-screen {
+.fan-screen,
+.carousel-screen,
+.origami-screen,
+.spiral-screen,
+.elevator-screen {
   position: absolute;
   inset: 0;
   display: flex;
@@ -153,7 +161,11 @@ body {
 }
 
 .zoom-screen,
-.fan-screen {
+.fan-screen,
+.carousel-screen,
+.origami-screen,
+.spiral-screen,
+.elevator-screen {
   transform-style: preserve-3d;
   will-change: transform, opacity;
 }
@@ -169,7 +181,11 @@ body {
 .arc-grid,
 .flip-grid,
 .zoom-grid,
-.fan-grid {
+.fan-grid,
+.carousel-grid,
+.origami-grid,
+.spiral-grid,
+.elevator-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 22px 16px;
@@ -197,7 +213,11 @@ body {
 .arc-app-item,
 .flip-app-item,
 .zoom-app-item,
-.fan-app-item {
+.fan-app-item,
+.carousel-app-item,
+.origami-app-item,
+.spiral-app-item,
+.elevator-app-item {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -212,7 +232,11 @@ body {
 .arc-app-icon,
 .flip-app-icon,
 .zoom-app-icon,
-.fan-app-icon {
+.fan-app-icon,
+.carousel-app-icon,
+.origami-app-icon,
+.spiral-app-icon,
+.elevator-app-icon {
   width: 62px;
   height: 62px;
   border-radius: 18px;
@@ -233,7 +257,11 @@ body {
 .arc-app-icon img,
 .flip-app-icon img,
 .zoom-app-icon img,
-.fan-app-icon img {
+.fan-app-icon img,
+.carousel-app-icon img,
+.origami-app-icon img,
+.spiral-app-icon img,
+.elevator-app-icon img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -247,7 +275,11 @@ body {
 .arc-app-name,
 .flip-app-name,
 .zoom-app-name,
-.fan-app-name {
+.fan-app-name,
+.carousel-app-name,
+.origami-app-name,
+.spiral-app-name,
+.elevator-app-name {
   font-size: 12px;
   color: #f9fafb;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);

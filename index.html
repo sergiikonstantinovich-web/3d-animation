@@ -1,94 +1,59 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Темы</title>
-  
-  <link rel="stylesheet" href="styles.css"/>
-  <link rel="stylesheet" href="index.css"/>
-  <style>
-    .page-loader {
-      position: fixed;
-      inset: 0;
-      z-index: 9999;
-      display: grid;
-      place-items: center;
-      background: var(--bg, #090b10);
-      opacity: 1;
-      transition: opacity 0.22s ease;
-    }
-    .page-loader.is-hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
-    .page-loader__ring {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      border: 3.5px solid rgba(255, 255, 255, 0.16);
-      border-top-color: var(--accent, #38bdf8);
-      animation: pageLoaderSpin 0.8s linear infinite;
-    }
-    @keyframes pageLoaderSpin {
-      to { transform: rotate(360deg); }
-    }
-  </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'">
+  <meta name="theme-color" content="#f4f3f0">
+  <title>Оформление — 3D Screen Flip Launcher</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="launcher.css">
+  <link rel="stylesheet" href="index.css">
 </head>
-<body>
-  <div class="page-loader" id="pageLoader" aria-label="Загрузка">
-    <div class="page-loader__ring"></div>
-  </div>
-
-  <header class="themes-header" id="themesHeader">
-    <h1>Темы</h1>
+<body class="appearance">
+  <header class="appearance-header">
+    <nav class="appearance-nav" aria-label="Навигация">
+      <button id="closeThemes" class="nav-button" aria-label="На рабочий стол"><span class="nav-chevron" aria-hidden="true"></span>Рабочий стол</button>
+      <button id="homeSettings" class="nav-button settings-link" aria-label="Настройка лаунчера по умолчанию"><span class="nav-home" aria-hidden="true"></span>По умолчанию</button>
+    </nav>
+    <h1>Оформление</h1>
   </header>
-
-  <main class="themes-grid" id="themesGrid"></main>
-
-  <!-- Fullscreen preview -->
-  <div class="fullscreen-preview" id="fullscreenPreview" hidden>
-    <button class="back-btn" id="backBtn">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="15 18 9 12 15 6"></polyline>
-      </svg>
-    </button>
-
-    <div class="fs-viewport" id="fsViewport"></div>
-    <div class="fs-page-dots" id="fsPageDots"></div>
-    <div class="fs-theme-name" id="fsThemeName"></div>
-  </div>
-
-  <!-- Кнопка «Применить» -->
-  <button class="apply-bottom-btn" id="applyBtn">Применить</button>
-  <!-- <script src="eruda.min.js"></script> -->
-  <!-- <script>eruda.init();</script> -->
+  <main class="appearance-main" id="main">
+    <section class="preview-section" aria-label="Предпросмотр анимации">
+      <div class="preview-top">
+        <div><div class="preview-label">Предпросмотр</div><h2 id="previewName">3D Куб</h2></div>
+        <span id="activePill" class="active-pill" hidden>Применено</span>
+      </div>
+      <div class="preview-frame" id="previewFrame">
+        <div id="fsViewport" class="demo-viewport" aria-label="Демонстрационный рабочий стол"></div>
+        <button id="prevPage" class="preview-arrow prev" aria-label="Предыдущий экран">‹</button>
+        <button id="nextPage" class="preview-arrow next" aria-label="Следующий экран">›</button>
+        <div class="demo-dots" id="fsPageDots"></div>
+      </div>
+      <p class="hint">Листайте влево или вправо, чтобы увидеть эффект</p>
+    </section>
+    <section class="palette-section">
+      <div class="section-heading"><h2>Фон</h2><span id="paletteName">Цвет эффекта</span></div>
+      <div id="paletteGrid" class="palette-grid" aria-label="Цвет фона"></div>
+    </section>
+    <section class="effects-section">
+      <div class="section-heading"><h2>Эффекты перехода</h2><span>12 вариантов</span></div>
+      <div id="themesGrid" class="themes-grid"></div>
+      <p id="loadError" hidden class="error-message">Не удалось загрузить эффекты. <button id="retryThemes">Повторить</button></p>
+    </section>
+    <section class="motion-section">
+      <div><h2>Меньше движения</h2><p>Мгновенный переход вместо анимации</p></div>
+      <label class="switch"><input id="reduceMotion" type="checkbox" aria-label="Меньше движения"><span aria-hidden="true"></span></label>
+    </section>
+  </main>
+  <footer class="apply-bar">
+    <div class="apply-summary"><span>Выбранный эффект</span><strong id="selectedName">3D Куб</strong></div>
+    <button id="applyBtn" class="apply-btn" disabled>Применить</button>
+  </footer>
+  <div id="appearanceToast" class="appearance-toast" role="status" hidden></div>
+  <script src="launcher-core.js"></script>
+  <script src="launcher-swipe.js"></script>
   <script src="index-animations.js"></script>
   <script src="index.js"></script>
-  <script>
-    (function () {
-      var loader = document.getElementById("pageLoader");
-      if (!loader) return;
-      var dismissed = false;
-
-      function hideLoader() {
-        if (dismissed) return;
-        dismissed = true;
-        loader.classList.add("is-hidden");
-        setTimeout(function () {
-          if (loader && loader.parentNode) loader.parentNode.removeChild(loader);
-        }, 250);
-      }
-
-      document.addEventListener("DOMContentLoaded", function () {
-        requestAnimationFrame(function () {
-          requestAnimationFrame(hideLoader);
-        });
-      }, { once: true });
-
-      window.addEventListener("load", hideLoader, { once: true });
-      setTimeout(hideLoader, 2500);
-    })();
-  </script>
 </body>
 </html>

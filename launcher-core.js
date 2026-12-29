@@ -22,7 +22,11 @@
     stack: "stack",
     arc: "arc",
     flip: "flip",
-    fan: "fan"
+    fan: "fan",
+    carousel: "carousel",
+    origami: "origami",
+    spiral: "spiral",
+    elevator: "elevator"
   };
 
   function resolveAnimationType(theme) {
@@ -44,9 +48,16 @@
 
   function isClickSuppressed() {
     const dnd = global.__launcherDnD;
-    return Boolean(isDnDActive() || (dnd && dnd.suppressClick));
+    return Boolean(isDnDActive() || (dnd && dnd.suppressClick) || (global.__launcherSwipeSuppressUntil || 0) > performance.now());
   }
 
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const safeColor = value => typeof value === "string" && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(value) ? value : "var(--card)";
+  function iconHtml(app) {
+    if (!app || app.__empty) return "";
+    if (app.iconBase64 && /^[A-Za-z0-9+/=]+$/.test(app.iconBase64)) return `<img src="data:image/png;base64,${app.iconBase64}" alt="" draggable="false" />`;
+    return escapeHtml(app.icon || (app.label || "?").charAt(0).toUpperCase());
+  }
   function isFolderItem(app) {
     return Boolean(app && (app.type === "folder" || Array.isArray(app.apps)));
   }
@@ -195,10 +206,18 @@
       this.folderCounter = 1;
       this.openFolderCtx = null;
       this.draggingFolder = false;
+      this.catalog = [];
+      this.ready = false;
     }
 
     setTheme(theme) {
       this.theme = theme || {};
+      if (document.body?.classList.contains("real-launcher")) {
+        const colors = this.theme.colors || {};
+        for (const name of ["bg", "accent", "text", "card"]) {
+          if (colors[name] && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(colors[name])) document.documentElement.style.setProperty("--"+name, colors[name]);
+        }
+      }
       this.emit("theme:change", this.theme);
     }
 
@@ -229,40 +248,58 @@
     }
 
     nextFolderId() {
-      const id = this.folderCounter++;
-      return { id, title: `Папка ${id}` };
+      const n = global.LauncherLayout.nextFolderNumber(this.pages, this.folderCounter);
+      this.folderCounter = n + 1;
+      const id = Date.now().toString(36) + "_" + n;
+      return { id, title: `Папка ${n}` };
     }
 
-    persist(savePages = true) {
-      const bridge = global.AndroidBridge;
-      if (!bridge) return;
-      if (savePages && typeof bridge.savePages === "function") {
-        try { bridge.savePages(JSON.stringify(this.pages)); } catch (_) {}
+    persist() {
+      if (!this.ready || !global.LauncherLayout) return false;
+      this.folderCounter = global.LauncherLayout.nextFolderNumber(this.pages, this.folderCounter);
+      const layout = global.LauncherLayout.serialize(this.pages, this.dock, this.folderCounter);
+      try {
+        if (global.AndroidBridge?.saveLayout) {
+          if (!global.AndroidBridge.saveLayout(JSON.stringify(layout))) throw new Error("Не удалось сохранить");
+        } else {
+          localStorage.setItem("launcher-layout-v1", JSON.stringify(layout));
+        }
+      } catch (error) {
+        console.warn("Layout save failed", error);
+        this.emit("state:error", "Не удалось сохранить рабочий стол");
+        return false;
       }
-      if (typeof bridge.saveDockApps === "function") {
-        try { bridge.saveDockApps(JSON.stringify(compactDockForSave(this.dock))); } catch (_) {}
-      }
-      this.emit("state:persist", { pages: this.pages, dock: this.dock });
+      this.emit("state:persist", layout);
+      return true;
+    }
+
+    readLayout() {
+      try {
+        const raw = global.AndroidBridge?.getSavedLayout?.() || localStorage.getItem("launcher-layout-v1");
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
     }
 
     hydrateFromBridge() {
-      const bridge = global.AndroidBridge;
-      if (!bridge) return;
       try {
-        if (typeof bridge.getAppliedTheme === "function") {
-          const rawTheme = bridge.getAppliedTheme();
-          const parsedTheme = typeof rawTheme === "string" ? JSON.parse(rawTheme) : rawTheme;
-          if (parsedTheme && typeof parsedTheme === "object") this.theme = parsedTheme;
-        }
-      } catch (_) {}
-      try {
-        if (typeof bridge.getDockApps === "function") {
-          const rawDock = bridge.getDockApps();
-          const parsedDock = typeof rawDock === "string" ? JSON.parse(rawDock) : rawDock;
-          if (Array.isArray(parsedDock)) this.dock = normalizeDock(parsedDock);
-        }
+        const raw = global.AndroidBridge?.getAppliedTheme?.() || localStorage.getItem("launcher-theme");
+        const theme = raw ? JSON.parse(raw) : null;
+        if (theme && typeof theme === "object") this.setTheme(theme);
       } catch (_) {}
     }
+
+    applySnapshot(pages, dock) {
+      const previous = this.ready ? global.LauncherLayout.serialize(this.pages, this.dock, this.folderCounter) : this.readLayout();
+      const result = global.LauncherLayout.reconcile(pages, dock, previous);
+      this.catalog = result.catalog;
+      this.folderCounter = result.nextFolderNumber;
+      this.pages = normalizePages(result.pages);
+      this.dock = normalizeDock(result.dock);
+      this.ready = true;
+      this.persist();
+      this.emit("catalog:change", this.catalog);
+    }
+
   }
 
   class BasePreview {
@@ -288,22 +325,21 @@
       this.sensitivity = 1.6;
     }
 
+    get targetIndex() { return this._targetIndex || 0; }
+    set targetIndex(value) {
+      this._targetIndex = Number.isFinite(value) ? value : 0;
+      if (this.running) global.LauncherSwipe?.startLoop(this);
+    }
+
     static clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
     static canLaunch() { return !isClickSuppressed(); }
 
     renderIcon(app) {
-      if (!app || app.__empty) return "";
       if (isFolderItem(app)) {
-        const thumbs = (app.apps || []).slice(0, 4).map((sub) =>
-          sub && sub.iconBase64
-            ? `<img src="data:image/png;base64,${sub.iconBase64}" alt="${sub.label || ""}" />`
-            : `<span>${(sub && (sub.icon || (sub.label || "?").charAt(0))) || ""}</span>`
-        ).join("");
-        return `<div class="folder-mini-grid">${thumbs}</div>`;
+        const children = (app.apps || []).filter(sub => sub && !sub.__empty && !isFolderItem(sub)).slice(0, 4);
+        return `<div class="folder-mini-grid" aria-hidden="true">${children.map(sub => `<span class="folder-mini-cell" style="background:${safeColor(sub.color)}">${iconHtml(sub)}</span>`).join("")}</div>`;
       }
-      if (app.iconBase64) return `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />`;
-      if (app.icon) return app.icon;
-      return (app.label || "?").charAt(0).toUpperCase();
+      return iconHtml(app);
     }
 
     renderAppItem(prefix, app, pageIdx, slotIdx) {
@@ -313,12 +349,12 @@
       const isFolder = isFolderItem(app);
       return `
         <div class="${prefix}-app-item${isFolder ? " is-folder" : ""}"
-             data-package="${app.packageName || ""}" data-folder-id="${app.id || ""}"
-             data-label="${app.label || app.title || ""}" data-page="${pageIdx}" data-slot="${slotIdx}">
-          <div class="${prefix}-app-icon" style="background:${app.color || (isFolder ? "rgba(255,255,255,0.14)" : "var(--card)")}">
+             data-package="${escapeHtml(app.packageName || "")}" data-folder-id="${escapeHtml(app.id || "")}"
+             data-label="${escapeHtml(app.label || app.title || "")}" data-page="${pageIdx}" data-slot="${slotIdx}">
+          <div class="${prefix}-app-icon" style="background:${isFolder ? "rgba(255,255,255,0.14)" : safeColor(app.color)}">
             ${this.renderIcon(app)}
           </div>
-          <span class="${prefix}-app-name">${app.label || app.title || ""}</span>
+          <span class="${prefix}-app-name">${escapeHtml(app.label || app.title || "")}</span>
         </div>
       `;
     }
@@ -349,7 +385,7 @@
       this.running = false;
       this.isDragging = false;
       this.swipeLocked = false;
-      if (this._rafId) { cancelAnimationFrame(this._rafId); this._rafId = null; }
+      if (this._rafId != null) { cancelAnimationFrame(this._rafId); this._rafId = null; }
       if (global.LauncherSwipe) global.LauncherSwipe.unbind(this);
     }
 
@@ -392,7 +428,7 @@
         face.className = "fs-screen-face"; face.dataset.pageIndex = String(idx);
         face.style.backfaceVisibility = face.style.webkitBackfaceVisibility = "hidden";
         const appsHtml = (page.apps || []).map((app, sIdx) => this.renderAppItem("fs", app, idx, sIdx)).join("");
-        face.innerHTML = `<div class="fs-app-grid">${appsHtml}</div><div class="fs-shade-overlay"></div>`;
+        face.innerHTML = `<div class="fs-app-grid workspace-grid">${appsHtml}</div><div class="fs-shade-overlay"></div>`;
         this.prism.appendChild(face);
         this.faces.push({ el: face, shade: face.querySelector(".fs-shade-overlay"), grid: face.querySelector(".fs-app-grid") });
         face.querySelectorAll(".fs-app-item:not(.is-empty)").forEach((item) => {
@@ -454,7 +490,7 @@
           screen.className = `${prefix}-screen`; screen.dataset.pageIndex = String(idx);
           screen.style.backfaceVisibility = screen.style.webkitBackfaceVisibility = "hidden";
           const appsHtml = (page.apps || []).map((app, sIdx) => this.renderAppItem(prefix, app, idx, sIdx)).join("");
-          screen.innerHTML = `<div class="${prefix}-grid">${appsHtml}</div>`;
+          screen.innerHTML = `<div class="${prefix}-grid workspace-grid">${appsHtml}</div>`;
           track.appendChild(screen); this.screens.push(screen);
           screen.querySelectorAll(`.${prefix}-app-item:not(.is-empty)`).forEach((item) => {
             item.addEventListener("click", () => {
@@ -484,6 +520,15 @@
     };
   }
 
+  function styleNewScreen(scr, distance, transform) {
+    scr.style.visibility = distance <= 1.35 ? "visible" : "hidden";
+    scr.style.pointerEvents = distance < 0.5 ? "auto" : "none";
+    if (distance > 1.35) return;
+    scr.style.transform = transform;
+    scr.style.opacity = String(Math.max(0, 1 - distance * 0.68));
+    scr.style.zIndex = String(20 - Math.round(distance * 10));
+    scr.style.transition = "none";
+  }
   const ANIMATION_TYPES = {
     cube: CubePreview,
     depth: makeScreenClass("depth", 1.4, "linear-gradient(135deg,#0a0e1a,#0f1f3a)", function (p) {
@@ -592,6 +637,36 @@
         }
       });
     })
+    ,carousel: makeScreenClass("carousel", 1.35, "linear-gradient(135deg,#08252b,#155e75)", function () {
+      const w = this.viewport.clientWidth || 360;
+      this.screens.forEach((scr, i) => {
+        const d = i - this.progress, a = Math.abs(d);
+        const x = d * w * 0.78;
+        styleNewScreen(scr, a, `translate3d(${x}px,0,${-a * 170}px) rotateY(${-d * 48}deg) scale(${1- Math.min(a,1.4)*.08})`);
+      });
+    }),
+    origami: makeScreenClass("origami", 1.25, "linear-gradient(135deg,#291a29,#733d59)", function () {
+      const w = this.viewport.clientWidth || 360;
+      this.screens.forEach((scr,i) => {
+        const d = i - this.progress, a = Math.abs(d);
+        scr.style.transformOrigin = d < 0 ? "100% 50%" : "0% 50%";
+        styleNewScreen(scr,a,`translate3d(${d*w*.86}px,0,${-a*80}px) rotateY(${d*65}deg)`);
+      });
+    }),
+    spiral: makeScreenClass("spiral", 1.35, "linear-gradient(135deg,#1e1639,#513b82)", function () {
+      const w = this.viewport.clientWidth || 360;
+      this.screens.forEach((scr,i) => {
+        const d=i-this.progress,a=Math.abs(d);
+        styleNewScreen(scr,a,`translate3d(${d*w*.47}px,${a*80}px,${-a*240}px) rotateZ(${d*34}deg) scale(${1-Math.min(a,1.5)*.27})`);
+      });
+    }),
+    elevator: makeScreenClass("elevator", 1.45, "linear-gradient(135deg,#182d28,#3d6756)", function () {
+      const h = this.viewport.clientHeight || 640;
+      this.screens.forEach((scr,i) => {
+        const d=i-this.progress,a=Math.abs(d);
+        styleNewScreen(scr,a,`translate3d(0,${d*h*.82}px,${-a*130}px) scale(${1-Math.min(a,1.4)*.06})`);
+      });
+    })
   };
 
   function createAnimationController(type, opts) {
@@ -608,6 +683,6 @@
     resolveAnimationType, isDnDActive, isClickSuppressed, isFolderItem,
     normalizePages, normalizeDock, compactDockForSave, findFirstEmptySlot,
     showLoader, hideLoader, removeStaticBootLoader, emitRendered,
-    BasePreview, createAnimationController, store
+    escapeHtml, safeColor, iconHtml, BasePreview, createAnimationController, store
   };
 })(window);

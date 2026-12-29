@@ -7,336 +7,212 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
+import org.json.JSONArray
+import java.io.ByteArrayInputStream
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
-
     private lateinit var webView: WebView
     private lateinit var bridge: LauncherBridge
+    private val assetHost = "appassets.androidplatform.net"
+    private val launcherUrl = "https://$assetHost/assets/public/launcher.html"
+    private val themesUrl = "https://$assetHost/assets/public/index.html"
+    private var currentPage = ""
+    private var pageReady = false
+    private var generation = 0L
+    private var receiverRegistered = false
+    private var cachedSnapshotJs: String? = null
+    private var wasDefault = false
+    private val loader = Executors.newSingleThreadExecutor()
 
-    private val launcherUrl = "file:///android_asset/public/launcher.html"
-    private val themesUrl = "file:///android_asset/public/index.html"
-
-    private var pendingResetDockOnNextLoad = false
-    private var packageReceiverRegistered = false
-    private var lastLoadedLauncherUrl = ""
-
-    private val packageChangeReceiver = object : BroadcastReceiver() {
+    private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (!::webView.isInitialized || isFinishing || isDestroyed) return
-            val action = intent?.action ?: return
-            if (
-                action == Intent.ACTION_PACKAGE_ADDED ||
-                action == Intent.ACTION_PACKAGE_REPLACED ||
-                action == Intent.ACTION_PACKAGE_REMOVED
-            ) {
-                val currentUrl = webView.url.orEmpty()
-                if (currentUrl.endsWith("launcher.html")) {
-                    loadRealApps(webView, resetDock = false)
-                }
-            }
+            if (intent == null || isDestroyed) return
+            // Replacing an app sends a temporary removal; do not discard its saved slot.
+            if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            if (intent.action == Intent.ACTION_PACKAGE_ADDED &&
+                intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            intent.data?.schemeSpecificPart?.let { bridge.invalidateIcon(it) }
+            cachedSnapshotJs = null
+            if (currentPage == launcherUrl && pageReady) refreshApps()
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Для релизной сборки RuStore удалённую отладку WebView держим выключенной
-        // if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-        //     WebView.setWebContentsDebuggingEnabled(true)
-        // }
-
         WindowCompat.setDecorFitsSystemWindows(window, true)
-
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#090B10"))
-        }
+        window.statusBarColor = Color.parseColor("#10141c")
+        window.navigationBarColor = Color.parseColor("#10141c")
+        WebView.setWebContentsDebuggingEnabled(false)
+        webView = WebView(this).apply { setBackgroundColor(Color.parseColor("#090B10")) }
         setContentView(webView)
 
         bridge = LauncherBridge(
             context = this,
-            onOpenThemes = {
-                pendingResetDockOnNextLoad = false
-                lastLoadedLauncherUrl = ""
-                webView.loadUrl(themesUrl)
-            },
-            onCloseThemes = {
-                pendingResetDockOnNextLoad = false
-                lastLoadedLauncherUrl = ""
-                webView.loadUrl(launcherUrl)
-            },
-            onReloadRequested = {
-                pendingResetDockOnNextLoad = true
-                lastLoadedLauncherUrl = ""
-                webView.loadUrl(launcherUrl)
-            }
+            onOpenThemes = { navigate(themesUrl) },
+            onCloseThemes = { navigate(launcherUrl) },
+            onReloadRequested = { navigate(launcherUrl) },
+            onRefreshRequested = { cachedSnapshotJs = null; if (pageReady && currentPage == launcherUrl) refreshApps() }
         )
+        wasDefault = bridge.isDefaultLauncher()
 
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
             setSupportMultipleWindows(false)
-            @Suppress("DEPRECATION")
-            allowFileAccessFromFileURLs = true
-            @Suppress("DEPRECATION")
-            allowUniversalAccessFromFileURLs = true
+            javaScriptCanOpenWindowsAutomatically = false
         }
-
-        webView.webChromeClient = WebChromeClient()
         webView.addJavascriptInterface(bridge, "AndroidBridge")
-
+        val assets = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
         webView.webViewClient = object : WebViewClient() {
-            private fun shouldBlockExternalUrl(rawUrl: String?): Boolean {
-                val url = rawUrl.orEmpty().trim()
-                if (url.isEmpty() || url.startsWith("file:///android_asset/")) {
-                    return false
-                }
-                val scheme = Uri.parse(url).scheme?.lowercase().orEmpty()
-                return scheme in setOf(
-                    "market",
-                    "appmarket",
-                    "hiapp",
-                    "huaweistore",
-                    "honorappmarket",
-                    "intent",
-                    "http",
-                    "https"
-                )
-            }
+            private fun local(uri: Uri) = uri.scheme == "https" &&
+                uri.host == assetHost && (uri.port == -1 || uri.port == 443) &&
+                uri.encodedPath?.startsWith("/assets/public/") == true
 
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean = shouldBlockExternalUrl(request?.url?.toString())
+            private fun blocked() = WebResourceResponse(
+                "text/plain", "UTF-8", 403, "Forbidden", emptyMap(),
+                ByteArrayInputStream(ByteArray(0))
+            )
 
-            @Suppress("DEPRECATION")
-            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
-                shouldBlockExternalUrl(url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (local(request.url)) assets.shouldInterceptRequest(request.url) ?: blocked() else blocked()
 
-            override fun onPageFinished(view: WebView?, url: String?) {
+            // Only the two explicitly controlled local documents may be top-level pages.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                !request.isForMainFrame || request.url.toString() !in setOf(launcherUrl, themesUrl)
+
+            override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
-                val safeUrl = url.orEmpty()
-                if (safeUrl.endsWith("launcher.html")) {
-                    if (lastLoadedLauncherUrl == safeUrl && !pendingResetDockOnNextLoad) return
-                    lastLoadedLauncherUrl = safeUrl
-
-                    val resetDock = pendingResetDockOnNextLoad
-                    pendingResetDockOnNextLoad = false
-                    applyStoredThemeToPage(view)
-                    loadRealApps(view, resetDock = resetDock)
+                if (url != currentPage || view.url != url || pageReady) return
+                pageReady = true
+                if (url == launcherUrl) {
+                    val cached = cachedSnapshotJs
+                    if (cached != null) webView.evaluateJavascript(cached, null) else refreshApps()
                 }
             }
         }
 
-        registerPackageChangeReceiver()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        receiverRegistered = true
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!::webView.isInitialized) {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    return
+                if (currentPage == themesUrl) {
+                    webView.evaluateJavascript("window.ThemesUI?.back?.() === true") { result ->
+                        if (result != "true" && currentPage == themesUrl && !isDestroyed) navigate(launcherUrl)
+                    }
+                } else if (pageReady) {
+                    // Back closes an open drawer, folder or settings sheet. It never opens themes.
+                    webView.evaluateJavascript("window.LauncherUI?.back?.()", null)
                 }
-
-                val currentUrl = webView.url.orEmpty()
-                if (currentUrl.endsWith("index.html")) {
-                    pendingResetDockOnNextLoad = false
-                    lastLoadedLauncherUrl = ""
-                    webView.loadUrl(launcherUrl)
-                    return
-                }
-
-                if (currentUrl.endsWith("launcher.html")) {
-                    // На рабочем столе системный Back не должен закрывать лаунчер
-                    return
-                }
-
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                    return
-                }
-
-                pendingResetDockOnNextLoad = false
-                lastLoadedLauncherUrl = ""
-                webView.loadUrl(launcherUrl)
             }
         })
-
-        // Старт сразу в рабочий стол с сохранённой темой и анимацией
-        webView.loadUrl(launcherUrl)
+        navigate(launcherUrl)
     }
 
-    private fun registerPackageChangeReceiver() {
-        if (packageReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REPLACED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addDataScheme("package")
-        }
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.RECEIVER_EXPORTED
-        } else {
-            0
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(packageChangeReceiver, filter, flags)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(packageChangeReceiver, filter)
-        }
-        packageReceiverRegistered = true
+    private fun navigate(url: String) {
+        if (isDestroyed || isFinishing) return
+        if (currentPage == url && pageReady) return
+        generation++
+        currentPage = url
+        pageReady = false
+        webView.loadUrl(url)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (::webView.isInitialized) {
-            val currentUrl = webView.url.orEmpty()
-            if (currentUrl.endsWith("launcher.html")) {
-                applyStoredThemeToPage(webView)
-                loadRealApps(webView, resetDock = false)
-            } else {
-                pendingResetDockOnNextLoad = false
-                lastLoadedLauncherUrl = ""
-                webView.loadUrl(launcherUrl)
-            }
+        if (currentPage != launcherUrl) navigate(launcherUrl)
+        else if (pageReady) {
+            // Returning from an app must not rebuild the whole workspace or reset its dock.
+            webView.evaluateJavascript("window.LauncherUI?.home?.()", null)
         }
     }
 
-    private fun evalWhenApiReady(
-        view: WebView?,
-        bodyJs: String,
-        retries: Int = 12,
-        delayMs: Long = 150
-    ) {
-        if (view == null || isFinishing || isDestroyed) return
-        val script = """
-            (function() {
-                var attempts = 0;
-                function run() {
-                    attempts++;
-                    var api = window.LauncherAPI;
-                    if (
-                        api &&
-                        typeof api.setTheme === "function" &&
-                        typeof api.setPages === "function" &&
-                        typeof api.setDock === "function"
-                    ) {
-                        try {
-                            $bodyJs
-                        } catch (e) {
-                            console.error("LauncherAPI eval error:", e);
-                        }
-                        return;
-                    }
-                    if (attempts < $retries) {
-                        setTimeout(run, $delayMs);
-                    } else {
-                        console.warn("LauncherAPI not ready after retries");
+    private fun refreshApps() {
+        if (isDestroyed || isFinishing || currentPage != launcherUrl || !pageReady) return
+        val request = ++generation
+        loader.execute {
+            try {
+                val dock = bridge.buildDockJson()
+                val entries = JSONArray(dock)
+                val dockPackages = (0 until entries.length()).mapNotNull {
+                    entries.optJSONObject(it)?.optString("packageName")?.takeIf(String::isNotBlank)
+                }.toSet()
+                val pages = bridge.buildPagesJson(appsPerPage = 24, minPages = 6, excludedPackages = dockPackages)
+                val js = "window.LauncherAPI?.setSnapshot(JSON.parse(" +
+                    JSONObject.quote(pages) + "),JSON.parse(" + JSONObject.quote(dock) + "))"
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing && generation == request && pageReady &&
+                        currentPage == launcherUrl) {
+                        cachedSnapshotJs = js
+                        webView.evaluateJavascript(js, null)
                     }
                 }
-                run();
-            })();
-        """.trimIndent()
-
-        view.post {
-            if (!isFinishing && !isDestroyed) {
-                view.evaluateJavascript(script, null)
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (!isDestroyed && generation == request && pageReady && currentPage == launcherUrl) {
+                        webView.evaluateJavascript("window.LauncherAPI?.showLoadError('Не удалось загрузить приложения')", null)
+                    }
+                }
             }
         }
-    }
-
-    private fun applyStoredThemeToPage(view: WebView?) {
-        val themeJson = bridge.getAppliedTheme()
-        if (themeJson.isBlank()) return
-        val quoted = JSONObject.quote(themeJson)
-
-        evalWhenApiReady(
-            view = view,
-            bodyJs = """
-                var theme = JSON.parse($quoted);
-                if (typeof theme === "string") theme = JSON.parse(theme);
-                if (theme && typeof theme === "object") {
-                    window.LauncherAPI.setTheme(theme);
-                }
-            """.trimIndent()
-        )
-    }
-
-    private fun loadRealApps(view: WebView?, resetDock: Boolean = false) {
-        Thread {
-            if (isFinishing || isDestroyed) return@Thread
-
-            val pagesJson = try {
-                bridge.buildPagesJson(appsPerPage = 24, minPages = 6)
-            } catch (_: Exception) {
-                "[]"
-            }
-            val dockJson = try {
-                bridge.buildDockJson()
-            } catch (_: Exception) {
-                "[]"
-            }
-
-            val quotedPages = JSONObject.quote(pagesJson)
-            val quotedDock = JSONObject.quote(dockJson)
-            val resetFlag = if (resetDock) "true" else "false"
-
-            evalWhenApiReady(
-                view = view,
-                bodyJs = """
-                    var pages = JSON.parse($quotedPages);
-                    if (typeof pages === "string") pages = JSON.parse(pages);
-                    if (Array.isArray(pages) && window.LauncherAPI.setPages) {
-                        window.LauncherAPI.setPages(pages);
-                    }
-
-                    var dock = JSON.parse($quotedDock);
-                    if (typeof dock === "string") dock = JSON.parse(dock);
-                    if (Array.isArray(dock) && window.LauncherAPI.setDock) {
-                        window.LauncherAPI.setDock(dock, $resetFlag);
-                    }
-                """.trimIndent()
-            )
-        }.start()
     }
 
     override fun onResume() {
         super.onResume()
+        if (!::webView.isInitialized) return
         webView.onResume()
+        val nowDefault = bridge.isDefaultLauncher()
+        if (nowDefault && !wasDefault && currentPage != launcherUrl) navigate(launcherUrl)
+        wasDefault = nowDefault
+        if (pageReady && currentPage == launcherUrl) {
+            webView.evaluateJavascript("window.LauncherUI?.updateDefaultStatus?.()", null)
+        }
     }
 
     override fun onPause() {
-        webView.onPause()
+        if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        if (packageReceiverRegistered) {
-            try {
-                unregisterReceiver(packageChangeReceiver)
-            } catch (_: IllegalArgumentException) {
-            }
-            packageReceiverRegistered = false
+        generation++
+        loader.shutdownNow()
+        if (receiverRegistered) unregisterReceiver(receiver)
+        if (::webView.isInitialized) {
+            webView.removeJavascriptInterface("AndroidBridge")
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
         }
-        webView.removeJavascriptInterface("AndroidBridge")
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.destroy()
         super.onDestroy()
     }
 }

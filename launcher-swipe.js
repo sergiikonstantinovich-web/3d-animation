@@ -1,97 +1,114 @@
 (function (global) {
   "use strict";
-
   if (global.LauncherSwipe) return;
-  const Core = global.LauncherCore;
-  if (!Core) return;
+  const { BasePreview, isDnDActive } = global.LauncherCore;
 
-  const { BasePreview, isDnDActive } = Core;
-
-  class SwipeEngine {
-    bind(ctrl) {
-      this.unbind(ctrl);
-      if (!ctrl || !ctrl.viewport) return;
-
-      ctrl._bound.start = (x, y) => {
-        if (isDnDActive() || ctrl.pages.length <= 1) return;
-        ctrl.startX = x; ctrl.startY = y; ctrl.swipeLocked = false; ctrl.isDragging = false;
-        ctrl.lastX = x; ctrl.lastTime = performance.now(); ctrl.velocityX = 0; ctrl.startProgress = ctrl.progress;
-      };
-      ctrl._bound.move = (x, y) => {
-        if (isDnDActive()) { ctrl.resetGesture(); return; }
-        const dx = x - ctrl.startX, dy = y - ctrl.startY;
-        if (!ctrl.swipeLocked) {
-          if (Math.hypot(dx, dy) < 12) return;
-          if (Math.abs(dx) > Math.abs(dy) * 1.35) { ctrl.swipeLocked = true; ctrl.isDragging = true; }
-          else return;
-        }
-        if (!ctrl.isDragging) return;
-        const now = performance.now(), dt = Math.max(now - ctrl.lastTime, 1);
-        ctrl.velocityX = (x - ctrl.lastX) / dt; ctrl.lastX = x; ctrl.lastTime = now;
-        const width = ctrl.viewport.clientWidth || 360;
-        const maxIdx = Math.max(0, ctrl.pages.length - 1);
-        ctrl.progress = BasePreview.clamp(ctrl.startProgress + (-(dx / width) * ctrl.sensitivity), 0, maxIdx);
+  function startLoop(ctrl) {
+    if (!ctrl.running || ctrl._rafId != null || ctrl.isDragging || document.hidden) return;
+    const reduced = ctrl.theme?.reducedMotion || global.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || Math.abs(ctrl.targetIndex - ctrl.progress) < .001) {
+      if (ctrl.progress !== ctrl.targetIndex) { ctrl.progress = ctrl.targetIndex; ctrl.layout(); }
+      return;
+    }
+    let last = null;
+    const tick = now => {
+      ctrl._rafId = null;
+      if (!ctrl.running || ctrl.isDragging || document.hidden) return;
+      if (isDnDActive()) {
+        ctrl.progress = ctrl.targetIndex;
         ctrl.layout();
-      };
-      ctrl._bound.end = () => {
-        const wasDragging = ctrl.isDragging;
-        ctrl.isDragging = false; ctrl.swipeLocked = false;
-        if (!wasDragging) return;
-        const max = Math.max(0, ctrl.pages.length - 1);
-        if (isDnDActive()) { ctrl.targetIndex = BasePreview.clamp(Math.round(ctrl.progress), 0, max); return; }
-        const moved = ctrl.progress - ctrl.startProgress, baseIndex = Math.round(ctrl.startProgress);
-        if (ctrl.velocityX < -0.25 || moved > 0.18) ctrl.targetIndex = BasePreview.clamp(baseIndex + 1, 0, max);
-        else if (ctrl.velocityX > 0.25 || moved < -0.18) ctrl.targetIndex = BasePreview.clamp(baseIndex - 1, 0, max);
-        else ctrl.targetIndex = BasePreview.clamp(Math.round(ctrl.progress), 0, max);
-      };
-      ctrl._bound.onTouchStart = (e) => { if (!isDnDActive() && e.touches?.length === 1) ctrl._bound.start(e.touches[0].clientX, e.touches[0].clientY); };
-      ctrl._bound.onTouchMove = (e) => {
-        if (isDnDActive()) { ctrl.resetGesture(); return; }
-        if (e.touches?.length === 1) { ctrl._bound.move(e.touches[0].clientX, e.touches[0].clientY); if (ctrl.isDragging && e.cancelable) e.preventDefault(); }
-      };
-      ctrl._bound.onMouseDown = (e) => { if (e.button === 0 && !isDnDActive()) ctrl._bound.start(e.clientX, e.clientY); };
-      ctrl._bound.onMouseMove = (e) => { if (isDnDActive()) { ctrl.resetGesture(); return; } if (ctrl.swipeLocked || ctrl.isDragging) ctrl._bound.move(e.clientX, e.clientY); };
-
-      ctrl.viewport.addEventListener("touchstart", ctrl._bound.onTouchStart, { passive: true });
-      ctrl.viewport.addEventListener("touchmove", ctrl._bound.onTouchMove, { passive: false });
-      ctrl.viewport.addEventListener("touchend", ctrl._bound.end, { passive: true });
-      ctrl.viewport.addEventListener("touchcancel", ctrl._bound.end, { passive: true });
-      ctrl.viewport.addEventListener("mousedown", ctrl._bound.onMouseDown);
-      global.addEventListener("mousemove", ctrl._bound.onMouseMove);
-      global.addEventListener("mouseup", ctrl._bound.end);
-    }
-
-    unbind(ctrl) {
-      if (!ctrl?.viewport || !ctrl._bound?.onTouchStart) return;
-      ctrl.viewport.removeEventListener("touchstart", ctrl._bound.onTouchStart);
-      ctrl.viewport.removeEventListener("touchmove", ctrl._bound.onTouchMove);
-      ctrl.viewport.removeEventListener("touchend", ctrl._bound.end);
-      ctrl.viewport.removeEventListener("touchcancel", ctrl._bound.end);
-      ctrl.viewport.removeEventListener("mousedown", ctrl._bound.onMouseDown);
-      global.removeEventListener("mousemove", ctrl._bound.onMouseMove);
-      global.removeEventListener("mouseup", ctrl._bound.end);
-      ctrl._bound = {};
-    }
-
-    startLoop(ctrl) {
-      const tick = () => {
-        if (!ctrl.running) return;
-        if (isDnDActive()) { ctrl.isDragging = false; ctrl.swipeLocked = false; }
-        else if (!ctrl.isDragging) {
-          ctrl.progress += (ctrl.targetIndex - ctrl.progress) * 0.11;
-          if (Math.abs(ctrl.targetIndex - ctrl.progress) < 0.001) ctrl.progress = ctrl.targetIndex;
-        }
-        ctrl.layout();
-        ctrl._rafId = requestAnimationFrame(tick);
-      };
-      ctrl._rafId = requestAnimationFrame(tick);
-    }
+        return;
+      }
+      const dt = last == null ? 16.67 : Math.min(50, now-last);
+      last = now;
+      const easing = 1 - Math.pow(0.89, dt / 16.67);
+      ctrl.progress += (ctrl.targetIndex - ctrl.progress) * easing;
+      if (Math.abs(ctrl.targetIndex - ctrl.progress) < .001) ctrl.progress = ctrl.targetIndex;
+      ctrl.layout();
+      if (ctrl.progress !== ctrl.targetIndex) ctrl._rafId = requestAnimationFrame(tick);
+    };
+    ctrl._rafId = requestAnimationFrame(tick);
   }
 
-  const engine = new SwipeEngine();
-  global.LauncherSwipe = {
-    bind: (ctrl) => engine.bind(ctrl),
-    unbind: (ctrl) => engine.unbind(ctrl),
-    startLoop: (ctrl) => engine.startLoop(ctrl)
-  };
+  function unbind(ctrl) {
+    if (!ctrl?._bound?.down) return;
+    ctrl.viewport.removeEventListener("pointerdown", ctrl._bound.down);
+    global.removeEventListener("pointermove", ctrl._bound.move);
+    global.removeEventListener("pointerup", ctrl._bound.up);
+    global.removeEventListener("pointercancel", ctrl._bound.cancel);
+    global.removeEventListener("resize", ctrl._bound.resize);
+    document.removeEventListener("visibilitychange", ctrl._bound.visibility);
+    ctrl._bound = {};
+  }
+
+  function bind(ctrl) {
+    unbind(ctrl);
+    let pointer = null, direction = null;
+    const b = ctrl._bound;
+    b.down = e => {
+      if (!e.isPrimary || e.button !== 0 || isDnDActive()) return;
+      if (ctrl._rafId != null) { cancelAnimationFrame(ctrl._rafId); ctrl._rafId = null; }
+      pointer = e.pointerId; direction = null;
+      ctrl.startX = ctrl.lastX = e.clientX; ctrl.startY = e.clientY;
+      ctrl.startProgress = ctrl.progress; ctrl.dragProgress=ctrl.progress; ctrl.lastTime = performance.now();
+      ctrl.velocityX = 0; ctrl.isDragging = false; ctrl.swipeLocked = false;
+    };
+    b.move = e => {
+      if (e.pointerId !== pointer) return;
+      if (isDnDActive()) { pointer = null; direction = null; return; }
+      const dx = e.clientX - ctrl.startX, dy = e.clientY - ctrl.startY;
+      if (!direction && Math.hypot(dx,dy) >= 12) direction = Math.abs(dx) > Math.abs(dy)*1.3 ? "x" : Math.abs(dy)>Math.abs(dx)*1.3 ? "y" : null;
+      if (direction !== "x" || ctrl.pages.length<=1) return;
+      ctrl.swipeLocked = ctrl.isDragging = true;
+      const now=performance.now(), dt=Math.max(now-ctrl.lastTime,1);
+      ctrl.velocityX = (e.clientX-ctrl.lastX)/dt; ctrl.lastX=e.clientX; ctrl.lastTime=now;
+      const nextProgress=BasePreview.clamp(ctrl.startProgress - dx/(ctrl.viewport.clientWidth||360)*ctrl.sensitivity,0,ctrl.pages.length-1);
+      ctrl.dragProgress=nextProgress;
+      if (!ctrl.theme?.reducedMotion && !global.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+        ctrl.progress=nextProgress; ctrl.layout();
+      }
+    };
+    function end(e, cancelled) {
+      if (e.pointerId !== pointer) return;
+      const wasDragging=ctrl.isDragging;
+      const dy=e.clientY-ctrl.startY, dx=e.clientX-ctrl.startX;
+      pointer = null;
+      ctrl.isDragging=ctrl.swipeLocked=false;
+      if (wasDragging) {
+        global.__launcherSwipeSuppressUntil = performance.now()+250;
+        const max=Math.max(0, ctrl.pages.length-1), base=Math.round(ctrl.startProgress), moved=ctrl.dragProgress-ctrl.startProgress;
+        const velocity=performance.now()-ctrl.lastTime<100 ? ctrl.velocityX : 0;
+        let next=Math.round(ctrl.dragProgress);
+        if (!cancelled && !isDnDActive()) {
+          if (velocity<-.25 || moved>.18) next=base+1;
+          else if (velocity>.25 || moved<-.18) next=base-1;
+        }
+        ctrl.targetIndex=BasePreview.clamp(next,0,max);
+      } else {
+        if (!cancelled && direction==="y" && Math.abs(dy)>65 && Math.abs(dy)>Math.abs(dx)*1.4 && !isDnDActive()) {
+          global.__launcherSwipeSuppressUntil=performance.now()+250;
+          ctrl.viewport.dispatchEvent(new CustomEvent("launcher:verticalswipe",{detail:{direction:dy>0?"down":"up"}}));
+        }
+        startLoop(ctrl);
+      }
+      direction=null;
+    }
+    b.up = e => end(e,false);
+    b.cancel = e => end(e,true);
+    b.resize = () => { if (ctrl.running) ctrl.layout(); };
+    b.visibility = () => {
+      if (document.hidden) {
+        if (ctrl._rafId != null) cancelAnimationFrame(ctrl._rafId);
+        ctrl._rafId = null; ctrl.isDragging = false; pointer = null;
+      } else { ctrl.layout(); startLoop(ctrl); }
+    };
+    ctrl.viewport.addEventListener("pointerdown",b.down);
+    global.addEventListener("pointermove",b.move,{passive:true});
+    global.addEventListener("pointerup",b.up);
+    global.addEventListener("pointercancel",b.cancel);
+    global.addEventListener("resize",b.resize);
+    document.addEventListener("visibilitychange",b.visibility);
+  }
+
+  global.LauncherSwipe = { bind, unbind, startLoop };
 })(window);

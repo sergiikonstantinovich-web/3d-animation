@@ -5,7 +5,7 @@
   const Core = global.LauncherCore;
   if (!Core) return;
 
-  const { BasePreview, isFolderItem, store } = Core;
+  const { BasePreview, isFolderItem, escapeHtml, safeColor, iconHtml, store } = Core;
 
   class FolderController {
     constructor() {
@@ -47,8 +47,18 @@
       modal.querySelector(".folder-title-input").addEventListener("change", (e) => {
         const folder = this.getFolderByCtx(store.openFolderCtx);
         if (!folder) return;
-        folder.title = e.target.value.trim() || folder.label || "Папка";
-        folder.label = folder.title;
+        let title = e.target.value.trim() || folder.title || folder.label || "Папка";
+        if (/^папка$/iu.test(title)) title = "Папка " + global.LauncherLayout.nextFolderNumber(store.pages, store.folderCounter);
+        const n = global.LauncherLayout.folderNumber(title);
+        if (n && store.pages.some(page => page.apps.some(item =>
+          item !== folder && isFolderItem(item) &&
+          global.LauncherLayout.folderNumber(item.title || item.label) === n))) {
+          e.target.value = folder.title || folder.label;
+          store.emit("state:error", "Этот номер папки уже занят");
+          return;
+        }
+        folder.title = folder.label = n ? "Папка " + n : title;
+        e.target.value = folder.title;
         store.persist(true);
         store.emit("mount", { forceRecreate: false, keepIndex: true });
       });
@@ -70,11 +80,11 @@
       const grid = modal.querySelector(".folder-grid");
       titleInput.value = folder.title || folder.label || "Папка";
       grid.innerHTML = (folder.apps || []).map((app, i) => `
-        <div class="folder-item" data-package="${app.packageName || ""}" data-label="${app.label || ""}" data-folder-app-idx="${i}">
-          <div class="folder-icon" style="background:${app.color || "var(--card)"}">
-            ${app.iconBase64 ? `<img src="data:image/png;base64,${app.iconBase64}" alt="${app.label || ""}" />` : (app.icon || (app.label || "?").charAt(0).toUpperCase())}
+        <div class="folder-item" data-package="${escapeHtml(app.packageName || "")}" data-label="${escapeHtml(app.label || "")}" data-folder-app-idx="${i}">
+          <div class="folder-icon" style="background:${safeColor(app.color)}">
+            ${iconHtml(app)}
           </div>
-          <span>${app.label || ""}</span>
+          <span>${escapeHtml(app.label || "")}</span>
         </div>
       `).join("");
       grid.querySelectorAll(".folder-item").forEach((el) => {

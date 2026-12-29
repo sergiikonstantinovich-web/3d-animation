@@ -19,6 +19,8 @@
       this.currentType = "cube";
       this.bound = false;
       this.timer = null;
+      this.edgeTimer = null;
+      this.edgeDirection = 0;
       this.session = null;
       this.ghostEl = null;
       this.dropTarget = null;
@@ -67,7 +69,35 @@
       if (vEl) vEl.remove();
     }
 
+    clearEdge() {
+      if (this.edgeTimer != null) clearTimeout(this.edgeTimer);
+      this.edgeTimer = null;
+      this.edgeDirection = 0;
+    }
+
+    maybePageTurn(x, y) {
+      const viewport = document.getElementById("viewport");
+      const ctrl=store.controller;
+      if (!viewport || !ctrl || this.session?.kind === "folder" && !this.folderExited) { this.clearEdge(); return; }
+      const rect=viewport.getBoundingClientRect();
+      const dir=y>rect.top+55 && y<rect.bottom-145 ? (x<rect.left+24?-1:x>rect.right-24?1:0):0;
+      if (dir === this.edgeDirection && this.edgeTimer != null) return;
+      this.clearEdge();
+      if (!dir) return;
+      this.edgeDirection=dir;
+      this.edgeTimer=setTimeout(()=>{
+        this.edgeTimer=null;
+        if(!this.active)return;
+        const next=Math.max(0,Math.min(store.pages.length-1,Math.round(ctrl.progress)+dir));
+        if(next!==Math.round(ctrl.progress)){
+          ctrl.progress=next;ctrl.targetIndex=next;ctrl.layout();
+          this.setEmptySlotsHighlight(true);this.applyTargetHighlight(this.findDropTarget(this.lastX,this.lastY));
+        }
+      },650);
+    }
+
     destroyGhost() {
+      this.clearEdge();
       document.body.classList.remove("launcher-dnd-active", "launcher-dnd-folder");
       this.setEmptySlotsHighlight(false);
       if (this.ghostEl) {
@@ -225,7 +255,8 @@
       this.ghostEl = document.createElement("div");
       this.ghostEl.className = "dnd-ghost is-dragging";
       const iconHtml = this.session.el.querySelector("[class*='-app-icon'], .dock-icon, .folder-icon");
-      this.ghostEl.innerHTML = iconHtml ? iconHtml.innerHTML : (this.session.el.dataset.label || "?").slice(0, 1);
+      if (iconHtml) this.ghostEl.append(...Array.from(iconHtml.childNodes, node => node.cloneNode(true)));
+      else this.ghostEl.textContent = (this.session.el.dataset.label || "?").slice(0, 1);
       document.body.appendChild(this.ghostEl);
       this.moveGhost(x, y);
 
@@ -237,7 +268,11 @@
     findActiveGridEl() {
       const vp = document.getElementById("viewport");
       if (!vp) return null;
-      const grids = Array.from(vp.querySelectorAll(".fs-app-grid, [class*='-grid']"));
+      const activeIndex = Math.round(store.controller?.progress || 0);
+      const active = vp.querySelector(`[data-page-index="${activeIndex}"]`);
+      const activeGrid = active?.querySelector(".workspace-grid");
+      if (activeGrid) return activeGrid;
+      const grids = Array.from(vp.querySelectorAll(".workspace-grid"));
       const cx = (vp.clientWidth || window.innerWidth || 360) * 0.5;
       let best = null;
       let bestDist = Infinity;
@@ -277,9 +312,10 @@
       if (gridEl) {
         const gr = gridEl.getBoundingClientRect();
         if (x >= gr.left && x <= gr.right && y >= gr.top && y <= gr.bottom) {
-          const col = Math.min(GRID_COLS - 1, Math.max(0, Math.floor(((x - gr.left) / gr.width) * GRID_COLS)));
-          const row = Math.min(GRID_ROWS - 1, Math.max(0, Math.floor(((y - gr.top) / gr.height) * GRID_ROWS)));
-          const slotIdx = row * GRID_COLS + col;
+          const cells=Array.from(gridEl.querySelectorAll("[data-slot]"));
+          const hit=cells.find(el=>{const r=el.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;});
+          if(!hit)return null;
+          const slotIdx=Number(hit.dataset.slot);
           const screen = gridEl.closest("[data-page-index]");
           const pageIdx = screen
             ? Number(screen.dataset.pageIndex)
@@ -289,7 +325,7 @@
             this.session?.kind === "grid" &&
             this.session.pageIdx === pageIdx &&
             this.session.slotIdx === slotIdx;
-          if (sameCell) return null;
+          if (sameCell || (this.session?.kind==="folder" && this.session.folderPageIdx===pageIdx && this.session.folderSlotIdx===slotIdx)) return null;
 
           const existingEl = gridEl.querySelector(`[data-page="${pageIdx}"][data-slot="${slotIdx}"]`);
           const dstApp = store.pages[pageIdx]?.apps?.[slotIdx];
@@ -456,7 +492,7 @@
       this.bound = true;
 
       const onDown = (e) => {
-        if (global.__launcherExternalDnD || e.target?.closest("#eruda, .eruda-container")) return;
+        if (!store.ready || global.__launcherExternalDnD || (e.type === "mousedown" && e.button !== 0) || e.target?.closest(".launcher-panel, .launcher-tools")) return;
         if (e.touches && e.touches.length !== 1) {
           this.clearTimer("multitouch");
           return;
@@ -514,6 +550,7 @@
         }
 
         this.applyTargetHighlight(this.findDropTarget(pt.clientX, pt.clientY));
+        this.maybePageTurn(pt.clientX, pt.clientY);
       };
 
       const onUp = (e) => {
@@ -521,17 +558,19 @@
         if (!this.active) {
           this.session = null;
           this.folderExited = false;
+          if (pendingSnapshot) { const pending = pendingSnapshot; pendingSnapshot = null; applySnapshot(...pending); }
           return;
         }
         const pt = e?.changedTouches?.[0] || e;
         const x = Number.isFinite(pt?.clientX) ? pt.clientX : this.lastX;
         const y = Number.isFinite(pt?.clientY) ? pt.clientY : this.lastY;
-        const target = this.findDropTarget(x, y) || this.dropTarget;
+        const target = e.type === "touchcancel" ? null : this.findDropTarget(x, y);
 
         this.active = this.state.dragging = this.state.active = this.state.isDragging = false;
         global.__launcherDragging = false;
         this.commitDrop(target);
         this.destroyGhost();
+        if (pendingSnapshot) { const pending = pendingSnapshot; pendingSnapshot = null; applySnapshot(...pending); }
         setTimeout(() => { this.state.suppressClick = false; }, 120);
       };
 
@@ -589,8 +628,24 @@
   }
 
   const dnd = new DnDController();
+  let pendingSnapshot = null;
+  function applySnapshot(pages, dock) {
+    if (dnd.active || dnd.timer) { pendingSnapshot = [pages, dock]; return; }
+    global.LauncherFolders?.closeModal(true);
+    store.applySnapshot(pages, dock);
+    dnd.mount(false, true);
+    removeStaticBootLoader();
+  }
   global.LauncherAPI = Object.assign({}, global.LauncherAPI, {
     setTheme(theme) { store.setTheme(theme); dnd.mount(true, true); },
+    setSnapshot(pages, dock) {
+      if (Array.isArray(pages) && Array.isArray(dock)) applySnapshot(pages, dock);
+    },
+    showLoadError(message) {
+      if (store.ready) { store.emit("state:error", message); return; }
+      const viewport = document.getElementById("viewport");
+      showError(viewport, message);
+    },
     setPages(pages) {
       if (Array.isArray(pages)) {
         store.setPages(pages);
@@ -599,16 +654,25 @@
       }
     },
     setDock(dock, resetDock = false) {
-      if (resetDock) global.LauncherDock?.resetDelegation();
+      // Delegate click handling remains bound to the existing dock.
       store.setDock(dock);
       if (compactDockForSave(store.dock).length) removeStaticBootLoader();
     }
   });
 
+  function showError(viewport, message) {
+    viewport.innerHTML = "";
+    const container = document.createElement("div");
+    container.className = "launcher-load-error";
+    const text = document.createElement("p"); text.textContent = message || "Не удалось загрузить приложения";
+    const button = document.createElement("button"); button.textContent = "Повторить";
+    button.onclick = () => global.AndroidBridge?.refreshApps?.();
+    container.append(text, button); viewport.appendChild(container);
+  }
   const bootInit = () => {
     store.hydrateFromBridge();
     dnd.mount(true, false);
-    if (compactDockForSave(store.dock).length) removeStaticBootLoader();
+    if (store.ready) removeStaticBootLoader();
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootInit, { once: true });

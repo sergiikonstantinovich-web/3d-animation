@@ -1,84 +1,48 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'">
   <title>3D Screen Flip Launcher</title>
-
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="launcher.css" />
-
-  <style>
-    #bootLoader {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      color: var(--text, #f9fafb);
-      background: var(--bg, #090b10);
-      font-size: 14px;
-      letter-spacing: 0.02em;
-      z-index: 40;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
-    }
-    #bootLoader.is-hidden {
-      opacity: 0;
-    }
-    .boot-spinner {
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      border: 3px solid rgba(255, 255, 255, 0.18);
-      border-top-color: var(--accent, #38bdf8);
-      animation: bootSpin 0.8s linear infinite;
-    }
-    @keyframes bootSpin {
-      to { transform: rotate(360deg); }
-    }
-  </style>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="launcher.css">
 </head>
-<body>
-  <div class="viewport-3d" id="viewport">
-    <div id="bootLoader">
-      <div class="boot-spinner"></div>
-      <div>Загрузка…</div>
+<body class="real-launcher">
+  <div class="viewport-3d" id="viewport"></div>
+  <div class="launcher-tools">
+    <div class="launcher-clock">
+      <div class="launcher-date" id="launcherDate"></div>
+      <div class="launcher-time" id="launcherTime" aria-label="Время"></div>
+    </div>
+    <div class="launcher-actions">
+      <button id="allAppsBtn" class="launcher-tool" aria-label="Все приложения">
+        <span class="tool-grid" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Приложения</span>
+      </button>
+      <button id="themesBtn" class="launcher-tool" aria-label="Оформление">
+        <span class="tool-theme" aria-hidden="true"></span><span>Темы</span>
+      </button>
     </div>
   </div>
-  <div class="page-dots" id="pageDots"></div>
-  <div class="dock" id="dock"></div>
-
-  <!-- <script src="eruda.min.js"></script> -->
-  <!-- <script>eruda.init();</script> -->
+  <div class="page-dots" id="pageDots" aria-label="Страницы"></div>
+  <div class="dock" id="dock" aria-label="Избранные приложения"></div>
+  <section id="appDrawer" class="launcher-panel" aria-label="Все приложения" hidden>
+    <header class="drawer-header"><h1>Приложения</h1><button id="closeDrawer" aria-label="Закрыть">×</button></header>
+    <div class="search-box"><span aria-hidden="true">⌕</span><input type="search" id="appSearch" placeholder="Поиск приложений" aria-label="Поиск приложений" autocomplete="off"></div>
+    <div id="appCount" class="app-count"></div>
+    <div id="appResults" class="app-results"></div>
+    <footer class="drawer-footer">
+      <button id="openThemesDrawer">Оформление</button>
+      <button id="defaultHomeBtn">Выбрать лаунчер</button>
+    </footer>
+  </section>
+  <div id="launcherToast" class="launcher-toast" role="status" hidden></div>
+  <script src="launcher-layout.js"></script>
   <script src="launcher-core.js"></script>
   <script src="launcher-swipe.js"></script>
   <script src="launcher-dock.js"></script>
   <script src="launcher-folders.js"></script>
   <script src="launcher-dnd.js"></script>
-
-
-  <script>
-    (function () {
-      const observer = new MutationObserver(() => {
-        const viewport = document.getElementById("viewport");
-        const loader = document.getElementById("bootLoader");
-        if (!viewport || !loader) return;
-        const hasRenderedContent = Array.from(viewport.children).some((el) => el.id !== "bootLoader");
-        if (hasRenderedContent) {
-          loader.classList.add("is-hidden");
-          setTimeout(() => loader.remove(), 220);
-          observer.disconnect();
-        }
-      });
-
-      const viewport = document.getElementById("viewport");
-      if (viewport) {
-        observer.observe(viewport, { childList: true });
-      }
-    })();
-  </script>
+  <script src="launcher-ui.js"></script>
 </body>
 </html>

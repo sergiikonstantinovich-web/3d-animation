@@ -208,7 +208,11 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
   .arc-screen,
   .flip-screen,
   .zoom-screen,
-  .fan-screen
+  .fan-screen,
+.carousel-screen,
+.origami-screen,
+.spiral-screen,
+.elevator-screen
 ) {
   padding: calc(22px + env(safe-area-inset-top)) 14px calc(152px + env(safe-area-inset-bottom));
   justify-content: center;
@@ -224,7 +228,11 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
   .arc-grid,
   .flip-grid,
   .zoom-grid,
-  .fan-grid
+  .fan-grid,
+.carousel-grid,
+.origami-grid,
+.spiral-grid,
+.elevator-grid
 ) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -251,7 +259,11 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
   .arc-app-item,
   .flip-app-item,
   .zoom-app-item,
-  .fan-app-item
+  .fan-app-item,
+.carousel-app-item,
+.origami-app-item,
+.spiral-app-item,
+.elevator-app-item
 ) {
   width: 100%;
   height: 82px;
@@ -272,7 +284,11 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
   .arc-app-icon,
   .flip-app-icon,
   .zoom-app-icon,
-  .fan-app-icon
+  .fan-app-icon,
+.carousel-app-icon,
+.origami-app-icon,
+.spiral-app-icon,
+.elevator-app-icon
 ) {
   width: 52px;
   height: 52px;
@@ -301,7 +317,11 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
   .arc-app-name,
   .flip-app-name,
   .zoom-app-name,
-  .fan-app-name
+  .fan-app-name,
+.carousel-app-name,
+.origami-app-name,
+.spiral-app-name,
+.elevator-app-name
 ) {
   font-size: 11px;
   line-height: 1.15;
@@ -319,14 +339,14 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
 }
 
 /* Пустые ячейки и единая подсветка при Drag-and-Drop */
-[class$="-app-item"].is-empty {
+[class*="-app-item"].is-empty {
   visibility: visible;
   opacity: 0;
   pointer-events: auto;
   background: transparent;
 }
 
-body.launcher-dnd-active [class$="-app-item"].is-empty.dnd-empty-hint {
+body.launcher-dnd-active [class*="-app-item"].is-empty.dnd-empty-hint {
   opacity: 0.55;
   border: 1.5px dashed rgba(56, 189, 248, 0.55);
   border-radius: 18px;
@@ -344,7 +364,7 @@ body.launcher-dnd-folder .dock-slot.dnd-drop-invalid {
   border-color: rgba(248, 113, 113, 0.75);
 }
 
-body.launcher-dnd-folder [class$="-app-item"]:not(.is-empty).dnd-drop-invalid {
+body.launcher-dnd-folder [class*="-app-item"]:not(.is-empty).dnd-drop-invalid {
   outline: 2px solid rgba(248, 113, 113, 0.85);
   outline-offset: 2px;
   border-radius: 18px;
@@ -402,18 +422,40 @@ body.launcher-dnd-folder [class$="-app-item"]:not(.is-empty).dnd-drop-invalid {
 .folder-mini-grid {
   width: 100%;
   height: 100%;
-  padding: 5px;
+  min-width: 0;
+  min-height: 0;
+  padding: 9%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 3px;
+  gap: 7%;
+  box-sizing: border-box;
+  pointer-events: none;
 }
 
-.folder-mini-grid img {
+.folder-mini-grid > .folder-mini-cell {
   width: 100%;
   height: 100%;
-  border-radius: 4px;
-  object-fit: cover;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 24%;
+  color: #fff;
+  font-size: clamp(6px, calc(var(--launcher-icon, 40px) * .24), 12px);
+  line-height: 1;
+  font-weight: 700;
+  text-align: center;
+}
+
+:is([class$="-app-icon"], .dnd-ghost) .folder-mini-cell > img {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 22%;
+  object-fit: contain;
   display: block;
 }
 
@@ -457,8 +499,8 @@ body.launcher-dnd-folder [class$="-app-item"]:not(.is-empty).dnd-drop-invalid {
   max-height: 78vh;
   padding: 20px 16px;
   border-radius: 28px;
-  background: rgba(15, 18, 28, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(31, 37, 52, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.19);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   overflow-y: auto;
   transform: scale(0.92);
@@ -627,3 +669,145 @@ body.launcher-dnd-folder [class$="-app-item"]:not(.is-empty).dnd-drop-invalid {
 .dnd-slot-preview {
   display: none !important;
 }
+
+/* Responsive desktop and native controls. Original animation transforms are unchanged. */
+[hidden] {display:none !important}
+/* All 24 cells share the same tracks, including folders and vacant slots.
+   data-slot is stable even when extra state classes are attached by drag-and-drop. */
+.real-launcher {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --workspace-top: calc(83px + var(--safe-top));
+  --workspace-bottom: calc(83px + var(--dock-icon) + var(--safe-bottom));
+  --workspace-inline: 15px;
+  --row-gap: 4px;
+  --column-gap: 8px;
+  --icon-gap: 5px;
+  --app-caption-height: 24px;
+  --launcher-icon: max(0px, min(58px,
+    calc((100dvh - var(--workspace-top) - var(--workspace-bottom) - 5 * var(--row-gap)) / 6 - var(--app-caption-height) - var(--icon-gap)),
+    calc((100vw - 2 * var(--workspace-inline) - 3 * var(--column-gap)) / 4 - 4px)));
+  --dock-icon: clamp(30px, 11vw, 51px);
+  --glass: rgba(245, 248, 255, .14);
+  --glass-line: rgba(255, 255, 255, .23);
+  color: #fff;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.real-launcher .launcher-tools {
+  position:absolute; top:calc(12px + var(--safe-top)); left:50%;
+  width:min(440px, calc(100% - 36px)); transform:translateX(-50%);
+  display:flex; justify-content:space-between; align-items:center; gap:8px;
+  z-index:35; pointer-events:none;
+}
+.launcher-clock { min-width:0; display:flex; flex-direction:column; gap:2px; }
+.launcher-date { font-size:11px; line-height:15px; font-weight:500; color:#fff; opacity:.82; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; text-shadow:0 1px 5px #0008; }
+.launcher-time { color:#fff; font-weight:550; font-size:29px; line-height:1; letter-spacing:-1.5px; font-variant-numeric:tabular-nums; text-shadow:0 2px 8px #0004; white-space:nowrap; }
+.launcher-actions {
+  display:flex; align-items:center; gap:3px; flex:0 0 auto; pointer-events:auto;
+  border:1px solid var(--glass-line); border-radius:21px; background:var(--glass);
+  padding:3px; box-shadow:0 7px 20px #0002, inset 0 1px 0 #ffffff15;
+  -webkit-backdrop-filter:blur(15px); backdrop-filter:blur(15px);
+}
+.launcher-tool {
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  background:transparent; color:#fff; border:0; border-radius:17px; padding:8px 10px;
+  min-height:38px; font:550 11px system-ui,sans-serif; pointer-events:auto;
+  cursor:pointer; white-space:nowrap; transition:background .14s;
+}
+.launcher-tool + .launcher-tool { border-left:1px solid #ffffff24; border-radius:8px 17px 17px 8px; }
+.launcher-tool:active { background:#ffffff20; }
+.launcher-tool:focus-visible { outline:2px solid #fff; outline-offset:1px; }
+.tool-grid { display:grid; grid-template-columns:repeat(2, 5px); grid-template-rows:repeat(2, 5px); gap:2px; }
+.tool-grid i { width:5px; height:5px; border-radius:1.6px; background:currentColor; }
+.tool-theme { width:14px; height:14px; border:1.5px solid currentColor; border-radius:50%; background:linear-gradient(135deg, currentColor 50%, transparent 50%); flex-shrink:0; }
+
+.real-launcher .viewport-3d [data-page-index] {
+  padding:var(--workspace-top) var(--workspace-inline) var(--workspace-bottom);
+}
+.real-launcher .viewport-3d .workspace-grid {
+  grid-template-rows:repeat(6,minmax(0,1fr)); height:100%; min-height:0; max-height:100%;
+  gap:var(--row-gap) var(--column-gap); align-content:stretch; align-items:stretch;
+}
+.real-launcher .viewport-3d .workspace-grid > [data-slot] {
+  display:grid; grid-template-columns:minmax(0,1fr);
+  grid-template-rows:var(--launcher-icon) var(--app-caption-height);
+  align-content:center; justify-items:center; align-items:start; align-self:stretch;
+  gap:var(--icon-gap); width:100%; height:100%; min-width:0; min-height:0;
+}
+.real-launcher .viewport-3d .workspace-grid > [data-slot].is-empty { opacity:0; }
+.real-launcher.launcher-dnd-active .viewport-3d .workspace-grid > [data-slot].dnd-empty-hint { opacity:.55; }
+.real-launcher .viewport-3d [class$="-app-icon"] {
+  width:var(--launcher-icon); height:var(--launcher-icon); border-radius:27%;
+  border:1px solid #ffffff30; box-shadow:0 4px 11px #060b182b, inset 0 1px 0 #ffffff19;
+}
+.real-launcher .viewport-3d .is-folder > [class$="-app-icon"] {
+  background:rgba(255,255,255,.17) !important;
+  border-color:#ffffff38;
+}
+.real-launcher .viewport-3d [class$="-app-name"] {
+  color:#fff; font-size:11px; line-height:12px; width:100%; height:var(--app-caption-height);
+  max-height:var(--app-caption-height); max-width:100%; font-weight:500; 
+  text-shadow:0 1px 4px #0009; overflow:hidden; display:-webkit-box;
+  -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal;
+}
+.real-launcher .dock {
+  bottom:calc(35px + var(--safe-bottom)); width:min(420px,calc(100vw - 24px));
+  grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; min-width:0; max-width:none; min-height:0;
+  padding:10px 10px 9px; border-radius:26px; background:var(--glass); border:1px solid var(--glass-line);
+  box-shadow:0 10px 28px #0003, inset 0 1px 0 #ffffff1c;
+  -webkit-backdrop-filter:blur(17px); backdrop-filter:blur(17px);
+  align-items:stretch;
+}
+.real-launcher .dock-slot {
+  display:grid; grid-template-rows:var(--dock-icon) 13px; gap:4px;
+  align-content:center; align-items:start; justify-items:center;
+  width:100%; max-width:66px; min-width:0; height:calc(var(--dock-icon) + 17px);
+}
+.real-launcher .dock-icon {
+  width:var(--dock-icon);height:var(--dock-icon);border-radius:27%;
+  box-shadow:0 3px 9px #0003; border:1px solid #ffffff30;
+}
+.real-launcher .dock-slot.is-empty { height:calc(var(--dock-icon) + 17px); opacity:0; align-self:stretch; }
+.real-launcher.launcher-dnd-active .dock-slot.is-empty { opacity:1; }
+.real-launcher .dock-label {font-size:9.5px; line-height:13px; height:13px; color:#fff; max-width:100%; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.real-launcher .page-dots { bottom:calc(12px + var(--safe-bottom)); gap:7px; }
+.real-launcher .dot { width:6px; height:6px; background:#ffffff59; }
+.real-launcher .dot.active { width:15px; border-radius:8px; transform:none; box-shadow:none; background:#fff; }
+@media (max-width:350px) {
+  .real-launcher .launcher-tools {width:calc(100% - 26px)}
+  .launcher-tool { padding-inline:7px; gap:5px; font-size:10px; }
+  .launcher-time {font-size:26px}
+  .real-launcher {--workspace-inline:12px; --column-gap:5px}
+}
+@media (max-height:580px) {
+  .real-launcher { --workspace-top:calc(61px + var(--safe-top)); --workspace-bottom:calc(63px + var(--dock-icon) + var(--safe-bottom)); --row-gap:2px; --icon-gap:3px; --app-caption-height:12px; --dock-icon:clamp(27px, 7vh, 40px); }
+  .real-launcher .launcher-tools { top:calc(6px + var(--safe-top)); }
+  .launcher-time {font-size:23px}
+  .launcher-date {font-size:10px; line-height:13px}
+  .real-launcher .viewport-3d [class$="-app-name"] {font-size:9px;line-height:12px;-webkit-line-clamp:1}
+  .real-launcher .dock {bottom:calc(25px + var(--safe-bottom)); padding:6px 10px; border-radius:20px}
+  .real-launcher .page-dots {bottom:calc(4px + var(--safe-bottom))}
+}
+.launcher-panel {position:fixed;inset:0; z-index:500; background:#10141c; color:#f1f5f9; display:flex;flex-direction:column; padding:18px 18px calc(12px + env(safe-area-inset-bottom));gap:12px;}
+.drawer-header {display:flex;justify-content:space-between;align-items:center;gap:12px;}
+.drawer-header h1 {font-size:25px;letter-spacing:-.5px;}
+.drawer-header button {height:40px;width:40px;border-radius:14px;border:1px solid #374151;background:#1b2433;color:#fff;font-size:26px;line-height:1;}
+.search-box {display:flex;align-items:center;gap:9px;background:#202836;border:1px solid #384457;border-radius:15px;padding:10px 12px;}
+.search-box span {font-size:22px;color:#b8c2d3;}
+.search-box input {min-width:0;width:100%;font:inherit;color:#fff;background:transparent;border:0;outline:none; min-height:28px;}
+.app-count {font-size:12px;color:#a0aec0;}
+.app-results {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;}
+.drawer-app {display:flex;align-items:center;gap:4px; border-bottom:1px solid #ffffff0d;}
+.drawer-app-launch {min-width:0;flex:1;display:flex;align-items:center;gap:12px;text-align:left;padding:10px 2px;color:#fff;font:500 14px system-ui;background:none;border:0;min-height:57px;}
+.drawer-app-icon {width:38px;height:38px;border-radius:11px;display:grid;place-items:center;overflow:hidden;flex:0 0 38px;background:#263449;font-size:20px;}
+.drawer-app-icon img {width:100%;height:100%;object-fit:contain;}
+.drawer-info {width:42px;height:42px;flex:0 0 42px;color:#aab8cf;font-size:20px;border:0;background:none;}
+.drawer-footer{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.drawer-footer button {font:600 12px system-ui;min-height:46px;background:#263247;color:#e0eaff;border:1px solid #3a4a64;border-radius:13px;padding:8px;}
+.drawer-empty,.launcher-load-error {padding:28px 14px;text-align:center;color:#b5c1d3;}
+.launcher-load-error {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;}
+.launcher-load-error button {border:0;background:#b6c4ff;color:#17203b;border-radius:12px;padding:12px 22px;font:600 14px system-ui;}
+.launcher-toast {position:absolute;z-index:980;bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;background:#334155;border:1px solid #64748b;color:#fff;border-radius:12px;padding:10px 14px;font:13px system-ui;}
+
+
+.real-launcher [data-page-index] {will-change:auto;}

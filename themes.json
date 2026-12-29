@@ -9,7 +9,8 @@
       "text": "#f9fafb",
       "card": "rgba(56, 189, 248, 0.15)"
     },
-    "previewType": "cube"
+    "previewType": "cube",
+    "description": "Грани объёмного куба"
   },
   {
     "id": "depth",
@@ -21,7 +22,8 @@
       "text": "#e0f7ff",
       "card": "rgba(0, 240, 255, 0.12)"
     },
-    "previewType": "depth"
+    "previewType": "depth",
+    "description": "Экраны уходят в глубину"
   },
   {
     "id": "platforms",
@@ -33,7 +35,8 @@
       "text": "#fff5ed",
       "card": "rgba(255, 122, 69, 0.15)"
     },
-    "previewType": "platforms"
+    "previewType": "platforms",
+    "description": "Парящие уровни"
   },
   {
     "id": "mint",
@@ -45,7 +48,8 @@
       "text": "#dcfce7",
       "card": "rgba(16, 185, 129, 0.15)"
     },
-    "previewType": "stack"
+    "previewType": "stack",
+    "description": "Стопка экранов"
   },
   {
     "id": "arc",
@@ -57,7 +61,8 @@
       "text": "#ede9fe",
       "card": "rgba(139, 92, 246, 0.15)"
     },
-    "previewType": "arc"
+    "previewType": "arc",
+    "description": "Движение по дуге"
   },
   {
     "id": "flip",
@@ -69,7 +74,8 @@
       "text": "#e0f2fe",
       "card": "rgba(14, 165, 233, 0.15)"
     },
-    "previewType": "flip"
+    "previewType": "flip",
+    "description": "Вертикальный поворот"
   },
   {
     "id": "zoom",
@@ -81,7 +87,8 @@
       "text": "#ffe4e6",
       "card": "rgba(225, 29, 72, 0.15)"
     },
-    "previewType": "zoom"
+    "previewType": "zoom",
+    "description": "Плавное увеличение"
   },
   {
     "id": "fan",
@@ -93,6 +100,59 @@
       "text": "#fef3c7",
       "card": "rgba(245, 158, 11, 0.15)"
     },
-    "previewType": "fan"
+    "previewType": "fan",
+    "description": "Раскрытие веером"
+  },
+  {
+    "id": "carousel",
+    "name": "Карусель",
+    "description": "Боковое вращение экранов",
+    "previewType": "carousel",
+    "previewGradient": "linear-gradient(145deg, #071a22 0%, #155e75 65%, #071a22 100%)",
+    "colors": {
+      "bg": "#071a22",
+      "accent": "#22d3ee",
+      "text": "#ecfeff",
+      "card": "rgba(255, 255, 255, 0.12)"
+    }
+  },
+  {
+    "id": "origami",
+    "name": "Оригами",
+    "description": "Складывающиеся грани",
+    "previewType": "origami",
+    "previewGradient": "linear-gradient(145deg, #25151f 0%, #773658 65%, #25151f 100%)",
+    "colors": {
+      "bg": "#25151f",
+      "accent": "#f9a8d4",
+      "text": "#fff1f7",
+      "card": "rgba(255, 255, 255, 0.12)"
+    }
+  },
+  {
+    "id": "spiral",
+    "name": "Спираль",
+    "description": "Поворот и уход в глубину",
+    "previewType": "spiral",
+    "previewGradient": "linear-gradient(145deg, #18132d 0%, #5b3f83 65%, #18132d 100%)",
+    "colors": {
+      "bg": "#18132d",
+      "accent": "#c4b5fd",
+      "text": "#f5f3ff",
+      "card": "rgba(255, 255, 255, 0.12)"
+    }
+  },
+  {
+    "id": "elevator",
+    "name": "Лифт",
+    "description": "Вертикальное скольжение",
+    "previewType": "elevator",
+    "previewGradient": "linear-gradient(145deg, #101f1c 0%, #34695b 65%, #101f1c 100%)",
+    "colors": {
+      "bg": "#101f1c",
+      "accent": "#86efac",
+      "text": "#f0fdf4",
+      "card": "rgba(255, 255, 255, 0.12)"
+    }
   }
 ]

@@ -2,6 +2,7 @@ package com.example.flip3dlauncher
 
 import android.Manifest
 import android.app.WallpaperManager
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,10 +42,55 @@ class LauncherBridge(
     private val onAppLaunched: ((String) -> Unit)? = null,
     private val onOpenThemes: (() -> Unit)? = null,
     private val onCloseThemes: (() -> Unit)? = null,
-    private val onReloadRequested: (() -> Unit)? = null
+    private val onReloadRequested: (() -> Unit)? = null,
+    private val onRefreshRequested: (() -> Unit)? = null
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val prefs = appContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+
+    @JavascriptInterface
+    fun getSavedLayout(): String = prefs.getString("workspace_layout_v1", "") ?: ""
+
+    /** The entire layout is stored atomically; icon bitmaps are not stored here. */
+    @JavascriptInterface
+    fun saveLayout(layoutJson: String): Boolean = try {
+        val obj = JSONObject(layoutJson)
+        val pages = obj.optJSONArray("pages")
+        val dock = obj.optJSONArray("dock")
+        if (layoutJson.length > 2_000_000 || obj.optInt("version") != 1 ||
+            pages == null || pages.length() !in 1..200 || dock == null || dock.length() != 5) false
+        else prefs.edit().putString("workspace_layout_v1", obj.toString()).commit()
+    } catch (_: Exception) { false }
+
+    @JavascriptInterface
+    fun isDefaultLauncher(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val manager = appContext.getSystemService(RoleManager::class.java)
+            if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return manager.isRoleHeld(RoleManager.ROLE_HOME)
+            }
+        }
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        @Suppress("DEPRECATION")
+        return appContext.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName == appContext.packageName
+    }
+
+    @JavascriptInterface
+    fun openHomeSettings() {
+        mainHandler.post {
+            try {
+                appContext.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+                showToast("Выбери лаунчер в системных настройках приложений по умолчанию")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun refreshApps() { mainHandler.post { onRefreshRequested?.invoke() } }
+
 
     private val dialCandidates = listOf(
         "com.hihonor.dialer",
@@ -155,12 +201,12 @@ class LauncherBridge(
             val launchIntent = pm.getLaunchIntentForPackage(pkg)
             if (launchIntent != null) {
                 val info = queryLauncherActivities(pm, launchIntent).firstOrNull()
-                if (info != null) return pkg to info
+                if (info != null && pkg != appContext.packageName) return pkg to info
             }
             if (fallbackIntent != null) {
                 val intentForPkg = Intent(fallbackIntent).apply { setPackage(pkg) }
                 val resolved = queryLauncherActivities(pm, intentForPkg).firstOrNull()
-                if (resolved != null) return pkg to resolved
+                if (resolved != null && pkg != appContext.packageName) return pkg to resolved
             }
         }
         if (fallbackIntent != null) {
@@ -296,17 +342,21 @@ class LauncherBridge(
                 return@post
             }
             val pm = appContext.packageManager
-            val intent = pm.getLaunchIntentForPackage(packageName)
-                ?: Intent(Intent.ACTION_DIAL).apply {
-                    setPackage(packageName)
-                }.takeIf { it.resolveActivity(pm) != null }
-
-            if (intent != null) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(intent)
-                onAppLaunched?.invoke(packageName)
-            } else {
-                Toast.makeText(appContext, "Не удалось запустить $fallbackLabel", Toast.LENGTH_SHORT).show()
+            try {
+                val intent = pm.getLaunchIntentForPackage(packageName)
+                    ?: listOf(
+                        Intent(Intent.ACTION_DIAL),
+                        Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+                        Intent("android.media.action.STILL_IMAGE_CAMERA")
+                    ).map { it.setPackage(packageName) }.firstOrNull { it.resolveActivity(pm) != null }
+                if (intent == null) {
+                    showToast("Не удалось запустить $fallbackLabel")
+                } else {
+                    appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    onAppLaunched?.invoke(packageName)
+                }
+            } catch (_: Exception) {
+                showToast("Не удалось запустить $fallbackLabel")
             }
         }
     }
@@ -345,9 +395,7 @@ class LauncherBridge(
                     Toast.LENGTH_SHORT
                 ).show()
 
-                mainHandler.postDelayed({
-                    onReloadRequested?.invoke()
-                }, 120)
+                onReloadRequested?.invoke()
             } catch (e: Exception) {
                 Toast.makeText(appContext, "Ошибка темы: ${e.message}", Toast.LENGTH_SHORT).show()
             }
@@ -406,6 +454,12 @@ class LauncherBridge(
     @JavascriptInterface
     fun closeThemes() {
         mainHandler.post { onCloseThemes?.invoke() }
+    }
+
+    fun invalidateIcon(packageName: String) {
+        if (packageName.matches(Regex("[A-Za-z0-9_.]+"))) {
+            File(appContext.filesDir, "icon_cache/$packageName.png").delete()
+        }
     }
 
     private fun getCachedIconBase64(packageName: String, drawable: Drawable): String {
