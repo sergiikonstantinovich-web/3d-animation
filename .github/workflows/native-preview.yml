@@ -31,7 +31,19 @@ jobs:
             echo "::error::Repository secret KEYSTORE_PASSWORD is missing."
             exit 1
           fi
-          echo "Both required signing secrets are available."
+          umask 077
+          keystore="$(mktemp)"
+          cert="$(mktemp)"
+          trap 'rm -f "$keystore" "$cert"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$keystore"
+          keytool -exportcert -keystore "$keystore" -alias taptest -storepass:env KEYSTORE_PASSWORD -file "$cert" >/dev/null
+          actual="$(sha256sum "$cert" | cut -d ' ' -f1)"
+          expected="c03b652ee42b98dfaef49c0d2115fb995642d3eb4e0d90371b13aebfe5123a14"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Signing certificate differs from the previously published APK."
+            exit 1
+          fi
+          echo "Signing certificate matches the previous APK."
       - name: Use runner Android SDK
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
