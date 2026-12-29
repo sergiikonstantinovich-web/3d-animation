@@ -45,6 +45,16 @@ class WorkspaceTest {
         assertEquals(Item.App("a"),afterInstall.pages[0][7]);assertEquals(w.pages[1][19],afterInstall.pages[1][19])
         assertEquals(Item.App(PHONE),afterInstall.dock[3]);assertNotNull(afterInstall.locate("new"))
     }
+    @Test fun startupPrioritizesOnlySavedActivePageAndDock(){
+        val w=Workspace()
+        w.pages[0][0]=Item.App("later")
+        w.pages.add(w.blank());w.pages[1][3]=Item.App("visible")
+        w.pages[1][8]=Item.Folder("f","Папка 1",mutableListOf("folder-a","folder-b"))
+        w.dock[2]=Item.App(PHONE);w.active=1
+        val restored=Workspace().apply{reconcile(listOf("later","visible","folder-a","folder-b",PHONE),listOf(PHONE),w.json())}
+        assertEquals(listOf(PHONE,"visible","folder-a","folder-b"),restored.startupIds())
+        assertEquals(w.json(),restored.json())
+    }
     @Test fun migratesPublishedWebViewLayoutWithoutShiftingIcons(){
         val old="""{"version":1,"nextFolderNumber":9,"pages":[{"name":"Главная","apps":[null,{"packageName":"a"},null,{"type":"folder","id":"legacy","title":"Папка 8","apps":[{"packageName":"b"},{"packageName":"c"}]}]}],"dock":[null,null,{"packageName":"@launcher:phone"},null,null]}"""
         val w=Workspace();w.reconcile(listOf("a","b","c",PHONE),listOf(PHONE),old)

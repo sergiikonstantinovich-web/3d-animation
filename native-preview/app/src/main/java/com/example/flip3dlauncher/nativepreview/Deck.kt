@@ -93,6 +93,8 @@ internal class Deck(context:Context):View(context){
     val current:Int get()= if(::model.isInitialized)progress.roundToInt().coerceIn(0,model.pages.lastIndex) else 0
     val count:Int get()=if(::model.isInitialized)model.pages.size else 0
     init{isClickable=true;isFocusable=true;contentDescription="Рабочий стол: листайте страницы, удерживайте приложение для переноса"}
+    // Refresh icon pixels without changing animation progress, drag, folder or page.
+    fun updateCatalog(apps:Map<String,AppInfo>){catalog=apps;cache.clear();dockLayer=null;invalidate();schedulePrewarm()}
     fun resetData(){anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
     fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate();schedulePrewarm()}
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}

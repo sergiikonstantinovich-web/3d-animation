@@ -4,6 +4,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.util.AtomicFile
+import java.io.File
+import java.security.MessageDigest
 import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -28,13 +32,16 @@ class MainActivity:Activity(){
     private val loader=Executors.newSingleThreadExecutor()
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
-    private var ready=false;private var refreshPending=false
+    private var ready=false;private var refreshPending=false;private var refreshAgain=false
+    private lateinit var loading:ProgressBar
+    private var drawerRefresh:(()->Unit)?=null
     private var dialog:android.app.Dialog?=null
     private var lastCatalogRefresh=0L
     private var catalogReceiverRegistered=false
     private val catalogReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
         lastCatalogRefresh=0L
-        if(ready&&!isFinishing&&hasWindowFocus())refreshApps()
+        if(refreshPending)refreshAgain=true
+        else if(ready&&!isFinishing&&hasWindowFocus())refreshApps()
     }}
     private fun dp(v:Float)=(v*resources.displayMetrics.density).roundToInt()
     private fun glass(radius:Float=20f)=GradientDrawable().apply{setColor(0x35FFFFFF);cornerRadius=dp(radius).toFloat();setStroke(dp(1f),0x40FFFFFF)}
@@ -54,6 +61,9 @@ class MainActivity:Activity(){
         header.addView(button("▦ Приложения"){showDrawer()})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
+        loading=ProgressBar(this).apply{isIndeterminate=true;visibility=View.GONE;contentDescription="Загрузка приложений";indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)}
+        root.addView(loading,FrameLayout.LayoutParams(dp(42f),dp(42f),Gravity.CENTER))
+        main.postDelayed({if(!ready&&!isDestroyed&&refreshPending)loading.visibility=View.VISIBLE},250)
         val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
         catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
         refreshApps()
@@ -62,41 +72,124 @@ class MainActivity:Activity(){
         if(drawable==null)return null
         val size=dp(56f).coerceIn(64,160);Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{b->val c=Canvas(b);val old=Rect(drawable.bounds);drawable.setBounds(0,0,size,size);drawable.draw(c);drawable.bounds=old}
     }.getOrNull()
+    private data class CatalogEntry(val app:AppInfo,val source:ResolveInfo?)
+    private data class CatalogLoad(val entries:Map<String,CatalogEntry>,val defaults:List<String>)
+    private fun originalIcon(info:ResolveInfo):Bitmap?{
+        val activity=info.activityInfo
+        val id=info.iconResource
+        val resId=if(id!=0) id else activity.applicationInfo.icon
+        // Load the app's own resource, not the OEM launcher/PM themed icon.
+        val res=runCatching{packageManager.getResourcesForApplication(activity.applicationInfo)}.getOrNull()?:return null
+        for(candidate in listOf(resId,activity.icon,activity.applicationInfo.icon).filter{it!=0}.distinct()){
+            val raw=runCatching{res.getDrawableForDensity(candidate,resources.displayMetrics.densityDpi,null)}.getOrNull()
+            icon(raw)?.let{return it}
+        }
+        return null
+    }
+    private fun cachedIcon(info:ResolveInfo?,pending:MutableList<Pair<AtomicFile,Bitmap>>):Bitmap?{
+        if(info==null)return null
+        val ai=info.activityInfo.applicationInfo
+        val config=resources.configuration
+        // The APK path changes on update; resource ID/config changes invalidate cached renders.
+        val identity=listOf(ai.packageName,ai.sourceDir,ai.publicSourceDir,info.iconResource,ai.icon,
+            resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
+        val key=MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}
+        val dir=File(cacheDir,"original-icons-v1")
+        val file=AtomicFile(File(dir,"$key.png"))
+        runCatching{file.openRead().use{BitmapFactory.decodeStream(it)}}.getOrNull()?.let{return it}
+        // Fall back to the platform icon only if the original resource is inaccessible.
+        val bitmap=originalIcon(info)?:return icon(runCatching{info.loadIcon(packageManager)}.getOrNull())
+        pending.add(file to bitmap)
+        return bitmap
+    }
+    private fun persistIcons(pending:List<Pair<AtomicFile,Bitmap>>){
+        if(pending.isEmpty())return
+        // Cache writes and PNG compression never delay the first usable screen.
+        val dir=File(cacheDir,"original-icons-v1")
+        runCatching{dir.mkdirs()}
+        for((file,bitmap) in pending){
+            if(Thread.currentThread().isInterrupted)return
+            runCatching{
+                val out=file.startWrite()
+                try{if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,out))throw java.io.IOException("icon encode");file.finishWrite(out)}
+                catch(e:Exception){file.failWrite(out)}
+            }
+        }
+        // Bound disposable cache storage. A missing entry is simply regenerated.
+        runCatching{
+            val files=dir.listFiles()?.filter{it.extension=="png"}.orEmpty().sortedByDescending{it.lastModified()}
+            var total=0L
+            files.forEach{total+=it.length();if(total>32L*1024*1024)it.delete()}
+        }
+    }
     @Suppress("DEPRECATION")
-    private fun loadCatalog():Pair<Map<String,AppInfo>,List<String>>{
+    private fun loadCatalog():CatalogLoad{
         val pm=packageManager
-        val apps=linkedMapOf<String,AppInfo>();val defaults=mutableListOf<String>()
+        val apps=linkedMapOf<String,CatalogEntry>();val defaults=mutableListOf<String>()
         val mainIntent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val infos=pm.queryIntentActivities(mainIntent,0).filter{it.activityInfo.enabled&&it.activityInfo.exported&&it.activityInfo.packageName!=packageName}
         fun categorize(pkg:String,label:String)=when{listOf("com.android.","com.samsung.","com.sec.","com.miui.","com.xiaomi.","com.oneplus.","com.oplus.","com.coloros.","com.huawei.","com.honor.").any{pkg.startsWith(it)}->0;pkg.startsWith("com.google.")->1;label.lowercase().let{it.contains("game")||it.contains("игр")}->2;else->3}
-        val normal=infos.distinctBy{it.activityInfo.packageName}.sortedWith(compareBy({categorize(it.activityInfo.packageName,it.loadLabel(pm).toString())},{it.loadLabel(pm).toString().lowercase(Locale.ROOT)}))
+        val normal=infos.distinctBy{it.activityInfo.packageName}.map{it to runCatching{it.loadLabel(pm).toString()}.getOrDefault(it.activityInfo.packageName)}
+            .sortedWith(compareBy({categorize(it.first.activityInfo.packageName,it.second)},{it.second.lowercase(Locale.ROOT)}))
         val selected=runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull()
         val requests=listOf(Intent(Intent.ACTION_DIAL,Uri.parse("tel:")),Intent(Intent.ACTION_DIAL))
         val phone=(requests.map{Intent(it).setPackage(selected)}+requests).firstNotNullOfOrNull{intent->pm.resolveActivity(intent,PackageManager.MATCH_DEFAULT_ONLY)?.takeIf{it.activityInfo.packageName !in listOf("android",packageName) && (selected==null||it.activityInfo.packageName==selected)}}
         if(phone!=null||selected!=null||pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)){
-            val d=phone?.takeUnless{it.loadLabel(pm).toString().lowercase().let{n->n.contains("contact")||n.contains("контакт")}}?.let{runCatching{it.loadIcon(pm)}.getOrNull()}
-            apps[PHONE]=AppInfo(PHONE,"Телефон",icon(d),Intent(Intent.ACTION_DIAL,Uri.parse("tel:")),"☎");defaults.add(PHONE)
+            val d=phone?.takeUnless{it.loadLabel(pm).toString().lowercase().let{n->n.contains("contact")||n.contains("контакт")}}
+            apps[PHONE]=CatalogEntry(AppInfo(PHONE,"Телефон",null,Intent(Intent.ACTION_DIAL,Uri.parse("tel:")),"☎"),d);defaults.add(PHONE)
         }
         fun defaultSlot(intent:Intent){
             val info=(listOfNotNull(pm.resolveActivity(intent,PackageManager.MATCH_DEFAULT_ONLY))+pm.queryIntentActivities(intent,0)).firstOrNull{it.activityInfo.packageName !in listOf("android",packageName)&& it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName !in apps}?:return
             val pkg=info.activityInfo.packageName
-            apps[pkg]=AppInfo(pkg,info.loadLabel(pm).toString(),icon(runCatching{info.loadIcon(pm)}.getOrNull()),pm.getLaunchIntentForPackage(pkg)?:Intent(intent).setPackage(pkg));defaults.add(pkg)
+            apps[pkg]=CatalogEntry(AppInfo(pkg,info.loadLabel(pm).toString(),null,pm.getLaunchIntentForPackage(pkg)?:Intent(intent).setPackage(pkg)),info);defaults.add(pkg)
         }
         defaultSlot(Intent(Intent.ACTION_SENDTO,Uri.parse("smsto:")));defaultSlot(Intent("android.media.action.STILL_IMAGE_CAMERA"))
-        normal.forEach{ri->runCatching{val pkg=ri.activityInfo.packageName;if(pkg !in apps)apps[pkg]=AppInfo(pkg,ri.loadLabel(pm).toString(),icon(ri.loadIcon(pm)),pm.getLaunchIntentForPackage(pkg)?:Intent(mainIntent).setComponent(ComponentName(pkg,ri.activityInfo.name)))}}
-        return apps to defaults
+        normal.forEach{(ri,label)->runCatching{val pkg=ri.activityInfo.packageName;if(pkg !in apps)apps[pkg]=CatalogEntry(AppInfo(pkg,label,null,pm.getLaunchIntentForPackage(pkg)?:Intent(mainIntent).setComponent(ComponentName(pkg,ri.activityInfo.name))),ri)}}
+        return CatalogLoad(apps,defaults)
+    }
+    private fun applyCatalog(apps:Map<String,AppInfo>,defaults:List<String>){
+        val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
+        val changed=!ready||catalog.keys!=apps.keys
+        catalog=apps
+        if(changed){
+            deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
+        }else deck.updateCatalog(apps)
+        loading.visibility=View.GONE
+        drawerRefresh?.invoke()
     }
     private fun refreshApps(){
-        if(refreshPending||isFinishing)return
-        refreshPending=true;loader.execute {
-            val result=runCatching{loadCatalog()};main.post{
+        if(refreshPending||isFinishing||isDestroyed)return
+        refreshPending=true
+        val first=!ready
+        val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
+        loader.execute {
+            val pending=mutableListOf<Pair<AtomicFile,Bitmap>>()
+            val result=runCatching{
+                val (entries,defaults)=loadCatalog()
+                check(entries.isNotEmpty())
+                val apps=entries.mapValuesTo(linkedMapOf()){it.value.app}
+                val layout=Workspace().apply{reconcile(entries.keys,defaults,saved)}
+                val priority=layout.startupIds()
+                fun addIcon(id:String){val entry=entries[id]?:return;apps[id]=entry.app.copy(icon=runCatching{cachedIcon(entry.source,pending)}.getOrNull())}
+                if(first){
+                    // Publish the entire catalog (including launch intents) as soon as the
+                    // dock/current page icons are ready; other pages decode off the UI thread.
+                    priority.forEach(::addIcon)
+                    val initial=LinkedHashMap(apps)
+                    main.post{if(!isDestroyed&&!isFinishing)applyCatalog(initial,defaults)}
+                }
+                val remaining=if(first)entries.keys-priority.toSet() else entries.keys
+                remaining.forEach(::addIcon)
+                apps to defaults
+            }
+            main.post{
                 refreshPending=false;if(isDestroyed||isFinishing)return@post
                 result.onSuccess{(apps,defaults)->
-                    if(apps.isEmpty()){toast("Не удалось получить список приложений");return@onSuccess}
-                    val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
-                    catalog=apps;deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;lastCatalogRefresh=SystemClock.elapsedRealtime();save()
-                }.onFailure{toast("Не удалось обновить приложения")}
+                    applyCatalog(apps,defaults);lastCatalogRefresh=SystemClock.elapsedRealtime()
+                }.onFailure{loading.visibility=View.GONE;toast("Не удалось обновить приложения")}
+                if(refreshAgain){refreshAgain=false;refreshApps()}
             }
+            persistIcons(pending)
         }
     }
     private fun save(durable:Boolean=false){
@@ -153,7 +246,7 @@ class MainActivity:Activity(){
             override fun getItem(i:Int)=filtered[i]
             override fun getItemId(i:Int)=i.toLong()
             override fun getView(i:Int,convert:View?,parent:ViewGroup):View{
-                val app=filtered[i]
+                val app=catalog[filtered[i].id]?:filtered[i]
                 val row=LinearLayout(this@MainActivity).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(2f),dp(8f),0,dp(8f))}
                 val iconFrame=FrameLayout(this@MainActivity).apply{background=shape(0xff263449.toInt(),11f);clipToOutline=true}
                 if(app.icon!=null)iconFrame.addView(ImageView(this@MainActivity).apply{setImageBitmap(app.icon);scaleType=ImageView.ScaleType.FIT_CENTER},FrameLayout.LayoutParams(-1,-1))
@@ -168,6 +261,8 @@ class MainActivity:Activity(){
             }
         }
         list.adapter=adapter;count.text="Всего: ${filtered.size}"
+        drawerRefresh={adapter.notifyDataSetChanged()}
+        drawer.setOnDismissListener{drawerRefresh=null}
         search.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,countN:Int){

@@ -137,6 +137,10 @@ internal class Workspace {
         for(id in ids){if(id in used)continue;val s=firstFree(0)?:break;set(s,app(id))}
         prune()
     }
+    /** First-frame icons: dock and active screen, including members of visible folders. */
+    fun startupIds():List<String> = (dock+pages[active.coerceIn(0,pages.lastIndex)]).flatMap{
+        when(it){is Item.App->listOf(it.id);is Item.Folder->it.apps;null->emptyList()}
+    }.distinct()
     fun json():String {
         fun pack(item:Item?):Any = when(item){
             is Item.App->JSONObject().put("packageName",item.id)
