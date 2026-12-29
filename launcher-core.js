@@ -302,6 +302,18 @@
 
   }
 
+  // Only write style properties whose actual animation value changed. Keep cache
+  // outside DOM to avoid repeated style serialization / selector work on every frame.
+  const styleCache = new WeakMap();
+  function setFrameStyle(node, property, value) {
+    if (!node) return;
+    let cached = styleCache.get(node);
+    if (!cached) { cached = Object.create(null); styleCache.set(node, cached); }
+    if (cached[property] === value) return;
+    cached[property] = value;
+    node.style[property] = value;
+  }
+
   class BasePreview {
     constructor({ viewport, pageDots, pages, onLaunchApp, onOpenFolder }) {
       this.viewport = viewport;
@@ -321,7 +333,12 @@
       this.velocityX = 0;
       this.running = false;
       this._rafId = null;
+      this._dragRafId = null;
       this._bound = {};
+      this.viewportWidth = 360;
+      this.viewportHeight = 640;
+      this._visibleRange = null;
+      this._activeDot = -1;
       this.sensitivity = 1.6;
     }
 
@@ -329,6 +346,65 @@
     set targetIndex(value) {
       this._targetIndex = Number.isFinite(value) ? value : 0;
       if (this.running) global.LauncherSwipe?.startLoop(this);
+    }
+
+    measureViewport() {
+      if (!this.viewport) return;
+      this.viewportWidth = this.viewport.clientWidth || 360;
+      this.viewportHeight = this.viewport.clientHeight || 640;
+    }
+
+    resetFrameCache() {
+      this._visibleRange = null;
+      this._activeDot = -1;
+    }
+
+    initScreen(node) {
+      setFrameStyle(node, "visibility", "hidden");
+      setFrameStyle(node, "pointerEvents", "none");
+      setFrameStyle(node, "willChange", "auto");
+    }
+
+    // The range differs by effect. The existing formulas decide exactly which
+    // rear screens are visible; only distant screens are skipped.
+    forVisibleScreens(items, radius, visit, cube = false) {
+      // Use the same absolute-distance predicate at the two boundaries, even
+      // when floating-point rounding makes progress + radius an exact integer.
+      let first = Math.max(0, Math.floor(this.progress - radius));
+      let last = Math.min(items.length - 1, Math.ceil(this.progress + radius));
+      while (first <= last && Math.abs(first - this.progress) > radius) first++;
+      while (last >= first && Math.abs(last - this.progress) > radius) last--;
+      const old = this._visibleRange;
+      const element = item => cube ? item.el : item;
+      if (old) {
+        for (let i = old.first; i <= old.last; i++) {
+          if (i >= first && i <= last) continue;
+          const node = element(items[i]);
+          this.initScreen(node);
+        }
+      }
+      for (let i = first; i <= last; i++) {
+        const item = items[i];
+        const node = element(item);
+        if (!old || i < old.first || i > old.last) {
+          setFrameStyle(node, "visibility", "visible");
+          if (!cube) setFrameStyle(node, "willChange", "transform, opacity");
+        }
+        visit(item, i);
+      }
+      this._visibleRange = { first, last };
+    }
+
+    updateDots() {
+      const active = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
+      if (this._activeDot === active) return;
+      this.dots[this._activeDot]?.classList.toggle("active", false);
+      this.dots[active]?.classList.toggle("active", true);
+      this._activeDot = active;
+    }
+
+    cancelDragFrame() {
+      if (this._dragRafId != null) { cancelAnimationFrame(this._dragRafId); this._dragRafId = null; }
     }
 
     static clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
@@ -360,6 +436,7 @@
     }
 
     setPages(pages, keepIndex = true) {
+      this.cancelDragFrame();
       this.pages = normalizePages(pages);
       const maxIdx = Math.max(0, this.pages.length - 1);
       const nextIdx = keepIndex ? BasePreview.clamp(Math.round(this.targetIndex), 0, maxIdx) : 0;
@@ -386,10 +463,12 @@
       this.isDragging = false;
       this.swipeLocked = false;
       if (this._rafId != null) { cancelAnimationFrame(this._rafId); this._rafId = null; }
+      this.cancelDragFrame();
       if (global.LauncherSwipe) global.LauncherSwipe.unbind(this);
     }
 
     resetGesture() {
+      this.cancelDragFrame();
       this.isDragging = false;
       this.swipeLocked = false;
       this.velocityX = 0;
@@ -412,6 +491,8 @@
       this.viewport.innerHTML = "";
       if (this.pageDots) this.pageDots.innerHTML = "";
       this.faces = []; this.dots = [];
+      this.resetFrameCache();
+      this.measureViewport();
       this.viewport.style.background = (this.theme && this.theme.previewGradient) || "var(--bg, #090b10)";
       if (!this.pages.length) {
         showLoader(this.viewport, (this.theme && this.theme.name) || "Загрузка…");
@@ -427,10 +508,14 @@
         const face = document.createElement("section");
         face.className = "fs-screen-face"; face.dataset.pageIndex = String(idx);
         face.style.backfaceVisibility = face.style.webkitBackfaceVisibility = "hidden";
+        this.initScreen(face);
         const appsHtml = (page.apps || []).map((app, sIdx) => this.renderAppItem("fs", app, idx, sIdx)).join("");
         face.innerHTML = `<div class="fs-app-grid workspace-grid">${appsHtml}</div><div class="fs-shade-overlay"></div>`;
         this.prism.appendChild(face);
-        this.faces.push({ el: face, shade: face.querySelector(".fs-shade-overlay"), grid: face.querySelector(".fs-app-grid") });
+        const shade = face.querySelector(".fs-shade-overlay");
+        // Black with animated opacity = the original rgba(0,0,0,a), but compositable.
+        shade.style.background = "#000";
+        this.faces.push({ el: face, shade, grid: face.querySelector(".fs-app-grid") });
         face.querySelectorAll(".fs-app-item:not(.is-empty)").forEach((item) => {
           item.addEventListener("click", () => {
             if (!BasePreview.canLaunch() || Math.abs(idx - this.progress) > 0.5) return;
@@ -451,33 +536,32 @@
     }
     layout() {
       if (!this.prism || !this.pages.length) return;
-      const width = this.viewport.clientWidth || 360, radius = width * 0.5, angle = -this.progress * 90;
-      this.prism.style.transform = `translateZ(${-radius}px) rotateY(${angle.toFixed(3)}deg)`;
-      this.faces.forEach((f, idx) => {
-        const diff = this.progress - idx, absDiff = Math.abs(diff), visible = absDiff <= 1.5;
-        f.el.style.visibility = visible ? "visible" : "hidden";
-        if (!visible) return;
-        f.el.style.transform = `rotateY(${idx * 90}deg) translateZ(${radius}px)`;
-        f.shade.style.background = `rgba(0,0,0,${(BasePreview.clamp((absDiff * 90) / 90, 0, 1) * 0.55).toFixed(3)})`;
-        f.el.style.pointerEvents = absDiff < 0.5 ? "auto" : "none";
+      const width = this.viewportWidth, radius = width * 0.5, angle = -this.progress * 90;
+      setFrameStyle(this.prism, "transform", `translateZ(${-radius}px) rotateY(${angle.toFixed(3)}deg)`);
+      this.forVisibleScreens(this.faces, 1.5, (f, idx) => {
+        const diff = this.progress - idx, absDiff = Math.abs(diff);
+        setFrameStyle(f.el, "transform", `rotateY(${idx * 90}deg) translateZ(${radius}px)`);
+        setFrameStyle(f.shade, "opacity", (BasePreview.clamp((absDiff * 90) / 90, 0, 1) * 0.55).toFixed(3));
+        setFrameStyle(f.el, "pointerEvents", absDiff < 0.5 ? "auto" : "none");
         if (f.grid) {
-          f.grid.style.transform = `translate3d(${(-diff * 22).toFixed(1)}px,0,0)`;
-          f.grid.style.opacity = BasePreview.clamp(1 - absDiff * 0.75, 0.25, 1).toFixed(3);
+          setFrameStyle(f.grid, "transform", `translate3d(${(-diff * 22).toFixed(1)}px,0,0)`);
+          setFrameStyle(f.grid, "opacity", BasePreview.clamp(1 - absDiff * 0.75, 0.25, 1).toFixed(3));
         }
-      });
-      const active = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
-      this.dots.forEach((d, i) => d.classList.toggle("active", i === active));
+      }, true);
+      this.updateDots();
     }
   }
 
   function makeScreenClass(prefix, sensitivity, defaultBg, layoutFn) {
     return class extends BasePreview {
-      constructor(opts) { super(opts); this.theme = opts.theme || {}; this.sensitivity = sensitivity; this.screens = []; this.dots = []; }
+      constructor(opts) { super(opts); this.theme = opts.theme || {}; this.sensitivity = sensitivity; this.screens = []; this.grids = []; this.dots = []; }
       render() {
         if (!this.viewport) return;
         this.viewport.innerHTML = "";
         if (this.pageDots) this.pageDots.innerHTML = "";
-        this.screens = []; this.dots = [];
+        this.screens = []; this.grids = []; this.dots = [];
+        this.resetFrameCache();
+        this.measureViewport();
         this.viewport.style.background = (this.theme && this.theme.previewGradient) || defaultBg;
         if (!this.pages.length) {
           showLoader(this.viewport, (this.theme && this.theme.name) || "Загрузка…");
@@ -489,9 +573,11 @@
           const screen = document.createElement("section");
           screen.className = `${prefix}-screen`; screen.dataset.pageIndex = String(idx);
           screen.style.backfaceVisibility = screen.style.webkitBackfaceVisibility = "hidden";
+          this.initScreen(screen);
           const appsHtml = (page.apps || []).map((app, sIdx) => this.renderAppItem(prefix, app, idx, sIdx)).join("");
           screen.innerHTML = `<div class="${prefix}-grid workspace-grid">${appsHtml}</div>`;
           track.appendChild(screen); this.screens.push(screen);
+          this.grids.push(screen.querySelector(`.${prefix}-grid`));
           screen.querySelectorAll(`.${prefix}-app-item:not(.is-empty)`).forEach((item) => {
             item.addEventListener("click", () => {
               if (!BasePreview.canLaunch() || Math.abs(idx - this.progress) > 0.5) return;
@@ -514,155 +600,138 @@
       layout() {
         if (!this.screens.length || !this.pages.length) return;
         layoutFn.call(this, prefix);
-        const active = BasePreview.clamp(Math.round(this.progress), 0, this.pages.length - 1);
-        this.dots.forEach((d, i) => d.classList.toggle("active", i === active));
+        this.updateDots();
       }
     };
   }
 
   function styleNewScreen(scr, distance, transform) {
-    scr.style.visibility = distance <= 1.35 ? "visible" : "hidden";
-    scr.style.pointerEvents = distance < 0.5 ? "auto" : "none";
-    if (distance > 1.35) return;
-    scr.style.transform = transform;
-    scr.style.opacity = String(Math.max(0, 1 - distance * 0.68));
-    scr.style.zIndex = String(20 - Math.round(distance * 10));
-    scr.style.transition = "none";
+    setFrameStyle(scr, "pointerEvents", distance < 0.5 ? "auto" : "none");
+    setFrameStyle(scr, "transform", transform);
+    setFrameStyle(scr, "opacity", String(Math.max(0, 1 - distance * 0.68)));
+    setFrameStyle(scr, "zIndex", String(20 - Math.round(distance * 10)));
+    setFrameStyle(scr, "transition", "none");
   }
   const ANIMATION_TYPES = {
     cube: CubePreview,
     depth: makeScreenClass("depth", 1.4, "linear-gradient(135deg,#0a0e1a,#0f1f3a)", function (p) {
       const base = this.progress;
-      this.screens.forEach((scr, idx) => {
+      this.forVisibleScreens(this.screens, 1.6, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 1.6 ? "visible" : "hidden";
-        if (abs > 1.6) return;
         let z = 0, y = 0, scale = 1, opacity = 1;
         if (offset > 0) { z = -Math.min(offset, 2) * 320; scale = 1 - Math.min(offset, 2) * 0.1; opacity = Math.max(0, 0.45 - (offset - 1) * 0.15); }
         else if (offset < 0) { const g = Math.min(-offset, 2); z = g * 140; y = g * 90; scale = 1 + g * 0.1; opacity = Math.max(0, 1 - g * 1.5); }
-        scr.style.transform = `translate3d(0,${y.toFixed(1)}px,${z.toFixed(1)}px) scale(${scale.toFixed(3)})`;
-        scr.style.opacity = opacity.toFixed(2); scr.style.zIndex = String(20 - Math.round(abs * 10));
-        scr.style.pointerEvents = abs < 0.5 ? "auto" : "none"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
-        if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3);
+        setFrameStyle(scr, "transform", `translate3d(0,${y.toFixed(1)}px,${z.toFixed(1)}px) scale(${scale.toFixed(3)})`);
+        setFrameStyle(scr, "opacity", opacity.toFixed(2)); setFrameStyle(scr, "zIndex", String(20 - Math.round(abs * 10)));
+        setFrameStyle(scr, "pointerEvents", abs < 0.5 ? "auto" : "none"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
+        if (grid) setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.5, 0.5, 1).toFixed(3));
       });
     }),
     platforms: makeScreenClass("platforms", 1.5, "linear-gradient(135deg,#1a0f0a,#3d1a0a)", function (p) {
       const base = this.progress;
-      this.screens.forEach((scr, idx) => {
+      this.forVisibleScreens(this.screens, 1.6, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 1.6 ? "visible" : "hidden";
-        if (abs > 1.6) return;
         const isActive = abs < 0.5, g = Math.max(-offset, 0);
-        scr.style.transform = `translate3d(0,${((offset > 0 ? -offset * 120 : 0) + g * 200).toFixed(1)}px,${((offset > 0 ? -offset * 200 : 0) + g * 140).toFixed(1)}px) scale(${(isActive ? 1 : Math.max(0.75, 1 - abs * 0.1)).toFixed(3)})`;
-        scr.style.opacity = (offset < 0 ? Math.max(g > 0.6 ? 0 : 1 - g * 1.6, 0) : (isActive ? 1 : Math.max(0, 0.55 - abs * 0.18))).toFixed(2);
-        scr.style.zIndex = String(20 - Math.round(abs * 10)); scr.style.pointerEvents = isActive ? "auto" : "none"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
-        if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+        setFrameStyle(scr, "transform", `translate3d(0,${((offset > 0 ? -offset * 120 : 0) + g * 200).toFixed(1)}px,${((offset > 0 ? -offset * 200 : 0) + g * 140).toFixed(1)}px) scale(${(isActive ? 1 : Math.max(0.75, 1 - abs * 0.1)).toFixed(3)})`);
+        setFrameStyle(scr, "opacity", (offset < 0 ? Math.max(g > 0.6 ? 0 : 1 - g * 1.6, 0) : (isActive ? 1 : Math.max(0, 0.55 - abs * 0.18))).toFixed(2));
+        setFrameStyle(scr, "zIndex", String(20 - Math.round(abs * 10))); setFrameStyle(scr, "pointerEvents", isActive ? "auto" : "none"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
+        if (grid) setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3));
       });
     }),
     stack: makeScreenClass("stack", 1.6, "linear-gradient(135deg,#021a0f,#052e16)", function (p) {
       const base = this.progress;
-      this.screens.forEach((scr, idx) => {
+      this.forVisibleScreens(this.screens, 2.2, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 2.2 ? "visible" : "hidden";
-        if (abs > 2.2) return;
         const pos = Math.max(offset, 0), g = Math.max(-offset, 0);
-        scr.style.transform = `translate3d(${(pos * 8 - g * 320).toFixed(1)}px,${(pos * 24 + g * 80).toFixed(1)}px,${(-pos * 120).toFixed(1)}px) rotateZ(${(-pos * 1.5 - g * 16).toFixed(1)}deg) scale(${(1 - pos * 0.07).toFixed(3)})`;
-        scr.style.opacity = (offset < 0 ? Math.max(g > 0.6 ? 0 : 1 - g * 1.6, 0) : 1).toFixed(2);
-        scr.style.zIndex = String(20 - Math.round(offset * 10)); scr.style.pointerEvents = abs < 0.5 ? "auto" : "none"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
-        if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3);
+        setFrameStyle(scr, "transform", `translate3d(${(pos * 8 - g * 320).toFixed(1)}px,${(pos * 24 + g * 80).toFixed(1)}px,${(-pos * 120).toFixed(1)}px) rotateZ(${(-pos * 1.5 - g * 16).toFixed(1)}deg) scale(${(1 - pos * 0.07).toFixed(3)})`);
+        setFrameStyle(scr, "opacity", (offset < 0 ? Math.max(g > 0.6 ? 0 : 1 - g * 1.6, 0) : 1).toFixed(2));
+        setFrameStyle(scr, "zIndex", String(20 - Math.round(offset * 10))); setFrameStyle(scr, "pointerEvents", abs < 0.5 ? "auto" : "none"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
+        if (grid) setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.55, 0.45, 1).toFixed(3));
       });
     }),
     arc: makeScreenClass("arc", 1.5, "linear-gradient(135deg,#0f0520,#2e1065)", function (p) {
-      const base = this.progress, radius = Math.min(this.viewport.clientWidth || 360, this.viewport.clientHeight || 640) * 0.55;
-      this.screens.forEach((scr, idx) => {
+      const base = this.progress, radius = Math.min(this.viewportWidth, this.viewportHeight) * 0.55;
+      this.forVisibleScreens(this.screens, 1.8, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 1.8 ? "visible" : "hidden";
-        if (abs > 1.8) return;
         const isActive = abs < 0.5, rad = (Math.max(-80, Math.min(80, offset * 35)) * Math.PI) / 180;
-        scr.style.transform = `translate3d(${(Math.sin(rad) * radius).toFixed(1)}px,${((1 - Math.cos(rad)) * radius).toFixed(1)}px,${(-abs * 200).toFixed(1)}px) scale(${(1 - Math.min(abs, 2) * 0.08).toFixed(3)})`;
-        scr.style.opacity = (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2)).toFixed(2);
-        scr.style.zIndex = String(20 - Math.round(abs * 10)); scr.style.pointerEvents = isActive ? "auto" : "none"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
-        if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+        setFrameStyle(scr, "transform", `translate3d(${(Math.sin(rad) * radius).toFixed(1)}px,${((1 - Math.cos(rad)) * radius).toFixed(1)}px,${(-abs * 200).toFixed(1)}px) scale(${(1 - Math.min(abs, 2) * 0.08).toFixed(3)})`);
+        setFrameStyle(scr, "opacity", (isActive ? 1 : Math.max(0, 0.55 - abs * 0.2)).toFixed(2));
+        setFrameStyle(scr, "zIndex", String(20 - Math.round(abs * 10))); setFrameStyle(scr, "pointerEvents", isActive ? "auto" : "none"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
+        if (grid) setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3));
       });
     }),
     flip: makeScreenClass("flip", 1.5, "linear-gradient(135deg,#001428,#00305a)", function (p) {
       const base = this.progress;
-      this.screens.forEach((scr, idx) => {
+      this.forVisibleScreens(this.screens, 1.5, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 1.5 ? "visible" : "hidden";
-        if (abs > 1.5) return;
         const isActive = abs < 0.5, rx = offset > 0 ? Math.min(offset, 1) * 90 : Math.max(offset, -1) * 90;
-        scr.style.transform = `translate3d(0,0,${(-abs * 220).toFixed(1)}px) rotateX(${rx.toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.06).toFixed(3)})`;
-        scr.style.opacity = (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3)).toFixed(2);
-        scr.style.zIndex = String(20 - Math.round(abs * 10)); scr.style.pointerEvents = isActive ? "auto" : "none";
-        scr.style.transformOrigin = offset > 0 ? "50% 0%" : "50% 100%"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
-        if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
+        setFrameStyle(scr, "transform", `translate3d(0,0,${(-abs * 220).toFixed(1)}px) rotateX(${rx.toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.06).toFixed(3)})`);
+        setFrameStyle(scr, "opacity", (isActive ? 1 : Math.max(0, 0.6 - abs * 0.3)).toFixed(2));
+        setFrameStyle(scr, "zIndex", String(20 - Math.round(abs * 10))); setFrameStyle(scr, "pointerEvents", isActive ? "auto" : "none");
+        setFrameStyle(scr, "transformOrigin", offset > 0 ? "50% 0%" : "50% 100%"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
+        if (grid) setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3));
       });
     }),
     zoom: makeScreenClass("zoom", 1.5, "linear-gradient(135deg,#1a0208,#4a0415)", function (p) {
       const base = this.progress;
-      this.screens.forEach((scr, idx) => {
+      this.forVisibleScreens(this.screens, 1.5, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 1.5 ? "visible" : "hidden";
-        if (abs > 1.5) return;
         let scale = 1, opacity = 1;
         if (offset > 0) { scale = Math.max(0.72, 1 - offset * 0.22); opacity = Math.max(0, 0.6 - offset * 0.35); }
         else if (offset < 0) { const g = Math.min(-offset, 2); scale = Math.min(1.28, 1 + g * 0.18); opacity = Math.max(0, 1 - g * 1.4); }
-        scr.style.transform = `translate3d(0,0,0) scale(${scale.toFixed(3)})`;
-        scr.style.opacity = opacity.toFixed(2); scr.style.zIndex = String(20 - Math.round(abs * 10));
-        scr.style.pointerEvents = abs < 0.5 ? "auto" : "none"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
-        if (grid) grid.style.opacity = BasePreview.clamp(1 - abs * 0.6, 0.4, 1).toFixed(3);
+        setFrameStyle(scr, "transform", `translate3d(0,0,0) scale(${scale.toFixed(3)})`);
+        setFrameStyle(scr, "opacity", opacity.toFixed(2)); setFrameStyle(scr, "zIndex", String(20 - Math.round(abs * 10)));
+        setFrameStyle(scr, "pointerEvents", abs < 0.5 ? "auto" : "none"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
+        if (grid) setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.6, 0.4, 1).toFixed(3));
       });
     }),
     fan: makeScreenClass("fan", 1.5, "linear-gradient(135deg,#1a0f00,#422006)", function (p) {
       const base = this.progress;
-      this.screens.forEach((scr, idx) => {
+      this.forVisibleScreens(this.screens, 2.0, (scr, idx) => {
         const offset = idx - base, abs = Math.abs(offset);
-        scr.style.visibility = abs <= 2.0 ? "visible" : "hidden";
-        if (abs > 2.0) return;
         const isActive = abs < 0.5;
-        scr.style.transform = `translate3d(${(offset * 55).toFixed(1)}px,${(-abs * 14).toFixed(1)}px,0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.12).toFixed(3)})`;
-        scr.style.transformOrigin = "50% 100%"; scr.style.opacity = (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22)).toFixed(2);
-        scr.style.zIndex = String(20 - Math.round(abs * 10)); scr.style.pointerEvents = isActive ? "auto" : "none"; scr.style.transition = "none";
-        const grid = scr.querySelector(`.${p}-grid`);
+        setFrameStyle(scr, "transform", `translate3d(${(offset * 55).toFixed(1)}px,${(-abs * 14).toFixed(1)}px,0) rotateZ(${(offset * 5).toFixed(1)}deg) scale(${(1 - Math.min(abs, 2) * 0.12).toFixed(3)})`);
+        setFrameStyle(scr, "transformOrigin", "50% 100%"); setFrameStyle(scr, "opacity", (isActive ? 1 : Math.max(0, 0.65 - abs * 0.22)).toFixed(2));
+        setFrameStyle(scr, "zIndex", String(20 - Math.round(abs * 10))); setFrameStyle(scr, "pointerEvents", isActive ? "auto" : "none"); setFrameStyle(scr, "transition", "none");
+        const grid = this.grids[idx];
         if (grid) {
-          grid.style.opacity = BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3);
-          grid.style.transform = isActive ? "scale(1)" : "scale(0.9)";
+          setFrameStyle(grid, "opacity", BasePreview.clamp(1 - abs * 0.65, 0.35, 1).toFixed(3));
+          setFrameStyle(grid, "transform", isActive ? "scale(1)" : "scale(0.9)");
         }
       });
     })
     ,carousel: makeScreenClass("carousel", 1.35, "linear-gradient(135deg,#08252b,#155e75)", function () {
-      const w = this.viewport.clientWidth || 360;
-      this.screens.forEach((scr, i) => {
+      const w = this.viewportWidth;
+      this.forVisibleScreens(this.screens, 1.35, (scr, i) => {
         const d = i - this.progress, a = Math.abs(d);
         const x = d * w * 0.78;
         styleNewScreen(scr, a, `translate3d(${x}px,0,${-a * 170}px) rotateY(${-d * 48}deg) scale(${1- Math.min(a,1.4)*.08})`);
       });
     }),
     origami: makeScreenClass("origami", 1.25, "linear-gradient(135deg,#291a29,#733d59)", function () {
-      const w = this.viewport.clientWidth || 360;
-      this.screens.forEach((scr,i) => {
+      const w = this.viewportWidth;
+      this.forVisibleScreens(this.screens, 1.35, (scr, i) => {
         const d = i - this.progress, a = Math.abs(d);
-        scr.style.transformOrigin = d < 0 ? "100% 50%" : "0% 50%";
+        setFrameStyle(scr, "transformOrigin", d < 0 ? "100% 50%" : "0% 50%");
         styleNewScreen(scr,a,`translate3d(${d*w*.86}px,0,${-a*80}px) rotateY(${d*65}deg)`);
       });
     }),
     spiral: makeScreenClass("spiral", 1.35, "linear-gradient(135deg,#1e1639,#513b82)", function () {
-      const w = this.viewport.clientWidth || 360;
-      this.screens.forEach((scr,i) => {
+      const w = this.viewportWidth;
+      this.forVisibleScreens(this.screens, 1.35, (scr, i) => {
         const d=i-this.progress,a=Math.abs(d);
         styleNewScreen(scr,a,`translate3d(${d*w*.47}px,${a*80}px,${-a*240}px) rotateZ(${d*34}deg) scale(${1-Math.min(a,1.5)*.27})`);
       });
     }),
     elevator: makeScreenClass("elevator", 1.45, "linear-gradient(135deg,#182d28,#3d6756)", function () {
-      const h = this.viewport.clientHeight || 640;
-      this.screens.forEach((scr,i) => {
+      const h = this.viewportHeight;
+      this.forVisibleScreens(this.screens, 1.35, (scr, i) => {
         const d=i-this.progress,a=Math.abs(d);
         styleNewScreen(scr,a,`translate3d(0,${d*h*.82}px,${-a*130}px) scale(${1-Math.min(a,1.4)*.06})`);
       });

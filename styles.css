@@ -152,12 +152,10 @@ body {
 .platforms-screen,
 .flip-screen {
   transform-style: preserve-3d;
-  will-change: transform, opacity, filter;
 }
 
 .stack-screen {
   transform-style: preserve-3d;
-  will-change: transform, opacity, filter;
 }
 
 .zoom-screen,
@@ -167,11 +165,6 @@ body {
 .spiral-screen,
 .elevator-screen {
   transform-style: preserve-3d;
-  will-change: transform, opacity;
-}
-
-.arc-screen {
-  will-change: transform, opacity, filter;
 }
 
 .fs-app-grid,
@@ -195,10 +188,6 @@ body {
   max-width: 420px;
   width: 100%;
   align-self: center;
-}
-
-.fs-app-grid {
-  will-change: transform;
 }
 
 .platforms-grid {
@@ -301,7 +290,6 @@ body {
     radial-gradient(circle at 48% 65%, rgba(168, 85, 247, 0.28), transparent 36%),
     radial-gradient(circle at 76% 28%, rgba(244, 63, 94, 0.25), transparent 34%),
     linear-gradient(115deg, #0b1020 0%, #171530 35%, #102428 70%, #1f1124 100%);
-  will-change: transform;
   pointer-events: none;
   z-index: 0;
 }
