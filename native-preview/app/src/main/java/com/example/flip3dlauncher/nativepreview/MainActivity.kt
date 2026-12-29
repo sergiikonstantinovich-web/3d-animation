@@ -25,6 +25,7 @@ class MainActivity:Activity(){
     private lateinit var deck:Deck
     private lateinit var root:FrameLayout
     private lateinit var clock:TextView
+    private lateinit var dateLabel:TextView
     private lateinit var prefs:android.content.SharedPreferences
     private val workspace=Workspace()
     private val main=Handler(Looper.getMainLooper())
@@ -38,11 +39,16 @@ class MainActivity:Activity(){
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
     private var ready=false;private var refreshPending=false
-    private var dialog:AlertDialog?=null
+    private var dialog:android.app.Dialog?=null
     private var lastCatalogRefresh=0L
+    private var catalogReceiverRegistered=false
+    private val catalogReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
+        lastCatalogRefresh=0L
+        if(ready&&!isFinishing&&hasWindowFocus())refreshApps()
+    }}
     private val metricListener=Window.OnFrameMetricsAvailableListener{_,m,missed->stats?.add(m.getMetric(FrameMetrics.TOTAL_DURATION),missed)}
     private val stopBenchmark=Runnable{finishBenchmark(false)}
-    private val tick=object:Runnable{override fun run(){if(!isDestroyed&&::clock.isInitialized){val now=Date();clock.text=SimpleDateFormat("EEE, d MMMM\nHH:mm",Locale("ru")).format(now);main.postDelayed(this,60000-System.currentTimeMillis()%60000)}}}
+    private val tick=object:Runnable{override fun run(){if(!isDestroyed&&::clock.isInitialized){val now=Date();dateLabel.text=SimpleDateFormat("EEE, d MMMM",Locale("ru")).format(now).replaceFirstChar{it.uppercase()};clock.text=SimpleDateFormat("HH:mm",Locale("ru")).format(now);main.postDelayed(this,60000-System.currentTimeMillis()%60000)}}}
     private fun dp(v:Float)=(v*resources.displayMetrics.density).roundToInt()
     private fun glass(radius:Float=20f)=GradientDrawable().apply{setColor(0x35FFFFFF);cornerRadius=dp(radius).toFloat();setStroke(dp(1f),0x40FFFFFF)}
     private fun txt(s:String,size:Float=14f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.WHITE);includeFontPadding=false;gravity=Gravity.CENTER}
@@ -57,17 +63,22 @@ class MainActivity:Activity(){
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready&&!running)save()};onDrawer={showDrawer()};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-        clock=txt("",18f).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;typeface=Typeface.DEFAULT_BOLD}
-        header.addView(clock,LinearLayout.LayoutParams(0,-2,1f))
+        val timeColumn=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.START}
+        dateLabel=txt("",11f).apply{gravity=Gravity.START;setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.END;alpha=.82f}
+        clock=txt("",29f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);letterSpacing=-.04f}
+        timeColumn.addView(dateLabel,LinearLayout.LayoutParams(-1,-2));timeColumn.addView(clock,LinearLayout.LayoutParams(-1,-2))
+        header.addView(timeColumn,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(button("▦ Приложения"){showDrawer()})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
+        val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
+        catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
         metricsThread.start();root.post{if(!isDestroyed)registered=runCatching{window.addOnFrameMetricsAvailableListener(metricListener,Handler(metricsThread.looper))}.isSuccess}
         refreshApps()
     }
     private fun icon(drawable:Drawable?):Bitmap?=runCatching{
         if(drawable==null)return null
-        val size=dp(72f).coerceIn(72,216);Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{b->val c=Canvas(b);val old=Rect(drawable.bounds);drawable.setBounds(0,0,size,size);drawable.draw(c);drawable.bounds=old}
+        val size=dp(56f).coerceIn(64,160);Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{b->val c=Canvas(b);val old=Rect(drawable.bounds);drawable.setBounds(0,0,size,size);drawable.draw(c);drawable.bounds=old}
     }.getOrNull()
     @Suppress("DEPRECATION")
     private fun loadCatalog():Pair<Map<String,AppInfo>,List<String>>{
@@ -126,31 +137,66 @@ class MainActivity:Activity(){
     private fun showDrawer(){
         if(!ready||running)return
         dialog?.dismiss()
-        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(15f),dp(8f),dp(15f),dp(8f))}
-        val search=EditText(this).apply{hint="Поиск приложений";isSingleLine=true}
-        val count=TextView(this);val list=ListView(this)
-        box.addView(search);box.addView(count);box.addView(list,LinearLayout.LayoutParams(-1,dp(400f)))
-        val btn=Button(this).apply{text=if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер";setOnClickListener{dialog?.dismiss();homeSettings()}}
-        box.addView(btn)
-        val theme=Button(this).apply{text="Оформление";setOnClickListener{dialog?.dismiss();showThemes()}};box.addView(theme)
+        val drawer=android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar)
+        drawer.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val bg=0xff10141c.toInt()
+        fun shape(color:Int,r:Float=15f)=GradientDrawable().apply{setColor(color);cornerRadius=dp(r).toFloat();setStroke(dp(1f),0xff384457.toInt())}
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(bg);setPadding(dp(18f),dp(18f),dp(18f),dp(12f))}
+        val titleRow=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        val title=txt("Приложения",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
+        titleRow.addView(title,LinearLayout.LayoutParams(0,-2,1f))
+        val close=txt("×",26f).apply{background=shape(0xff1b2433.toInt(),14f);setOnClickListener{drawer.dismiss()}}
+        titleRow.addView(close,LinearLayout.LayoutParams(dp(40f),dp(40f)));box.addView(titleRow)
+        val searchBox=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;background=shape(0xff202836.toInt());setPadding(dp(12f),dp(4f),dp(12f),dp(4f))}
+        searchBox.addView(txt("⌕",22f),LinearLayout.LayoutParams(dp(28f),dp(40f)))
+        val search=EditText(this).apply{hint="Поиск приложений";isSingleLine=true;setTextColor(Color.WHITE);setHintTextColor(0xffa0aec0.toInt());background=null;textSize=15f;setPadding(dp(5f),0,0,0)}
+        searchBox.addView(search,LinearLayout.LayoutParams(0,dp(44f),1f))
+        box.addView(searchBox,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12f);bottomMargin=dp(12f)})
+        val count=txt("",12f).apply{gravity=Gravity.START;setTextColor(0xffa0aec0.toInt())}
+        box.addView(count)
+        val list=ListView(this).apply{divider=android.graphics.drawable.ColorDrawable(0x0dFFFFFF);dividerHeight=dp(1f);setBackgroundColor(bg)}
+        box.addView(list,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(5f)})
+        val footer=LinearLayout(this).apply{gravity=Gravity.CENTER}
+        val theme=txt("Оформление",12f).apply{background=shape(0xff263247.toInt(),13f);setOnClickListener{drawer.dismiss();showThemes()}}
+        val home=txt(if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер",12f).apply{background=shape(0xff263247.toInt(),13f);setOnClickListener{drawer.dismiss();homeSettings()}}
+        footer.addView(theme,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginEnd=dp(5f)})
+        footer.addView(home,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginStart=dp(5f)})
+        box.addView(footer,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12f)})
         var filtered=catalog.values.sortedBy{it.label.lowercase(Locale("ru"))}
         val adapter=object:BaseAdapter(){
             override fun getCount()=filtered.size
             override fun getItem(i:Int)=filtered[i]
             override fun getItemId(i:Int)=i.toLong()
             override fun getView(i:Int,convert:View?,parent:ViewGroup):View{
-                val app=filtered[i];val row=LinearLayout(this@MainActivity).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6f),dp(5f),dp(6f),dp(5f))}
-                val image=ImageView(this@MainActivity).apply{setImageBitmap(app.icon);contentDescription=app.label}
-                row.addView(image,LinearLayout.LayoutParams(dp(42f),dp(42f)))
-                val name=TextView(this@MainActivity).apply{text=app.label;textSize=16f;setPadding(dp(10f),0,0,0);gravity=Gravity.CENTER_VERTICAL}
-                row.addView(name,LinearLayout.LayoutParams(0,dp(48f),1f));val info=Button(this@MainActivity).apply{text="ⓘ";setOnClickListener{appInfo(app.id)}}
-                row.addView(info,LinearLayout.LayoutParams(dp(56f),dp(48f)))
-                name.setOnClickListener{dialog?.dismiss();launch(app.id)};image.setOnClickListener{dialog?.dismiss();launch(app.id)};row.setOnClickListener{dialog?.dismiss();launch(app.id)};return row
+                val app=filtered[i]
+                val row=LinearLayout(this@MainActivity).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(2f),dp(8f),0,dp(8f))}
+                val iconFrame=FrameLayout(this@MainActivity).apply{background=shape(0xff263449.toInt(),11f);clipToOutline=true}
+                if(app.icon!=null)iconFrame.addView(ImageView(this@MainActivity).apply{setImageBitmap(app.icon);scaleType=ImageView.ScaleType.FIT_CENTER},FrameLayout.LayoutParams(-1,-1))
+                else iconFrame.addView(txt(app.glyph,21f),FrameLayout.LayoutParams(-1,-1))
+                row.addView(iconFrame,LinearLayout.LayoutParams(dp(38f),dp(38f)))
+                val name=txt(app.label,14f).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(dp(12f),0,dp(4f),0)}
+                row.addView(name,LinearLayout.LayoutParams(0,dp(42f),1f))
+                val details=txt("ⓘ",20f).apply{setTextColor(0xffaab8cf.toInt());contentDescription="О приложении ${app.label}";setOnClickListener{appInfo(app.id)}}
+                row.addView(details,LinearLayout.LayoutParams(dp(42f),dp(42f)))
+                val open={drawer.dismiss();launch(app.id)}
+                name.setOnClickListener{open()};iconFrame.setOnClickListener{open()};row.setOnClickListener{open()};return row
             }
-        };list.adapter=adapter;count.text="Всего: ${filtered.size}"
-        search.addTextChangedListener(object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,countN:Int){val q=s.toString().trim().lowercase(Locale.ROOT);filtered=catalog.values.filter{it.label.lowercase(Locale.ROOT).contains(q)||it.id.lowercase(Locale.ROOT).contains(q)||(it.id==PHONE&&"телефон звонки звонилка набор номера dialer phone".contains(q))}.sortedBy{it.label.lowercase(Locale("ru"))};count.text="Найдено: ${filtered.size}";adapter.notifyDataSetChanged()};override fun afterTextChanged(s:Editable?) {}})
-        dialog=AlertDialog.Builder(this).setTitle("Приложения").setView(box).setNegativeButton("Закрыть",null).create();dialog?.show()
-        dialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        }
+        list.adapter=adapter;count.text="Всего: ${filtered.size}"
+        search.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,countN:Int){
+                val q=s.toString().trim().lowercase(Locale.ROOT)
+                filtered=catalog.values.filter{it.label.lowercase(Locale.ROOT).contains(q)||it.id.lowercase(Locale.ROOT).contains(q)||(it.id==PHONE&&"телефон звонки звонилка набор номера dialer phone".contains(q))}.sortedBy{it.label.lowercase(Locale("ru"))}
+                count.text=if(q.isEmpty())"Всего: ${filtered.size}" else if(filtered.isEmpty())"Ничего не найдено" else "Найдено: ${filtered.size}"
+                adapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s:Editable?) {}
+        })
+        drawer.setContentView(box);dialog=drawer;drawer.show()
+        drawer.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
+        drawer.window?.statusBarColor=bg;drawer.window?.navigationBarColor=bg
+        drawer.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     private fun rename(slot:Slot){
         val f=workspace.get(slot) as? Item.Folder ?: return
@@ -166,25 +212,14 @@ class MainActivity:Activity(){
     }
     private fun showThemes(){
         if(running)return
-        dialog?.dismiss();var e=effect;var p=palette;var r=reduced
-        val scroll=ScrollView(this);val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12f),dp(8f),dp(12f),dp(8f))};scroll.addView(body)
-        val preview=Deck(this).apply{previewMode=true;model=Workspace().apply{repeat(2){pages.add(blank())};val ids=this@MainActivity.catalog.keys.toList();for(i in pages.indices)for(j in 0 until min(12,ids.size))pages[i][j*2]=Item.App(ids[(i*12+j)%ids.size])};catalog=this@MainActivity.catalog;setAppearance(e,p,r)}
-        body.addView(preview,LinearLayout.LayoutParams(-1,dp(210f)))
-        val arrows=LinearLayout(this).apply{gravity=Gravity.CENTER}
-        arrows.addView(Button(this).apply{text="‹";setOnClickListener{preview.goTo(preview.current-1)}})
-        arrows.addView(Button(this).apply{text="›";setOnClickListener{preview.goTo(preview.current+1)}});body.addView(arrows)
-        val effectList=Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,effects.map{it.title});setSelection(e)}
-        val paletteList=Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,paletteNames);setSelection(p)}
-        body.addView(TextView(this).apply{text="Эффекты перехода · 12 вариантов"});body.addView(effectList)
-        body.addView(TextView(this).apply{text="Фон"});body.addView(paletteList)
-        val toggle=Switch(this).apply{text="Меньше движения";isChecked=r};body.addView(toggle)
-        fun update(){preview.setAppearance(e,p,r)}
-        effectList.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){e=position;update()};override fun onNothingSelected(parent:AdapterView<*>?){}}
-        paletteList.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){p=position;update()};override fun onNothingSelected(parent:AdapterView<*>?){}}
-        toggle.setOnCheckedChangeListener{_,checked->r=checked;update()}
-        body.addView(Button(this).apply{text="Выбрать лаунчер по умолчанию";setOnClickListener{dialog?.dismiss();homeSettings()}})
-        body.addView(Button(this).apply{text="Тест 10 с";setOnClickListener{dialog?.dismiss();beginBenchmark()}})
-        dialog=AlertDialog.Builder(this).setTitle("Оформление").setView(scroll).setNegativeButton("Рабочий стол",null).setPositiveButton("Применить"){_,_->effect=e;palette=p;reduced=r;prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).apply();deck.setAppearance(e,p,r);toast("Оформление применено")}.create()
+        dialog?.dismiss()
+        dialog=Appearance(this,effect,palette,reduced,catalog,
+            onApply={e,p,r->
+                effect=e;palette=p;reduced=r
+                prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).apply()
+                deck.setAppearance(e,p,r);toast("Оформление применено")
+            },
+            onHome={homeSettings()},onTest={beginBenchmark()})
         dialog?.show()
     }
     @Suppress("DEPRECATION")
@@ -202,11 +237,11 @@ class MainActivity:Activity(){
         if(!cancelled&&s!=null)AlertDialog.Builder(this).setTitle(effects[effect].title+" · Native").setMessage(s.report(hz(),(SystemClock.elapsedRealtime()-started)/1000.0)+"\n\nFrameMetrics.TOTAL_DURATION — время обработки кадра, не гарантия фактических FPS.").setPositiveButton("ОК",null).show()
     }
     override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);dialog?.dismiss();if(running)finishBenchmark(true);if(::deck.isInitialized)deck.home()}
-    override fun onResume(){super.onResume();main.removeCallbacks(tick);main.post(tick);if(ready && SystemClock.elapsedRealtime()-lastCatalogRefresh>2000)refreshApps()}
+    override fun onResume(){super.onResume();main.removeCallbacks(tick);main.post(tick);if(ready && (lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000))refreshApps()}
     override fun onPause(){main.removeCallbacks(tick);if(running)finishBenchmark(true);if(::deck.isInitialized)deck.settle();save();super.onPause()}
     @Deprecated("Native Back handling")
     override fun onBackPressed(){if(running){finishBenchmark(true);return};if(deck.closeFolder())return;deck.home()}
-    override fun onDestroy(){main.removeCallbacksAndMessages(null);stats=null;if(registered)window.removeOnFrameMetricsAvailableListener(metricListener);metricsThread.quitSafely();loader.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);stats=null;if(registered)window.removeOnFrameMetricsAvailableListener(metricListener);metricsThread.quitSafely();loader.shutdownNow();super.onDestroy()}
     private class Stats{
         private val values=ArrayList<Double>();private var missed=0
         @Synchronized fun add(ns:Long,miss:Int){missed+=miss;if(ns>0)values.add(ns/1e6)}

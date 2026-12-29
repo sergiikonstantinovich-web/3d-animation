@@ -33,6 +33,7 @@ internal class Deck(context:Context):View(context){
     private val rect=RectF();private val mat=Matrix();private val camera=Camera();private val transform=Pose()
     private val grid=RectF();private val dockRect=RectF();private val folderRect=RectF()
     private var gradient:LinearGradient?=null
+    private var dockWidth=0f;private var dockFrom=0f;private var dockTarget=0f;private var dockStarted=0L
     private val cache=object:LinkedHashMap<Int,Bitmap>(8,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Int,Bitmap>?):Boolean = size>5
     }
@@ -70,13 +71,24 @@ internal class Deck(context:Context):View(context){
     fun resetData(){anim?.cancel();cache.clear();if(::model.isInitialized)progress=model.active.toFloat();invalidate()}
     fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate()}
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}
-    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();updateGradient()}
+    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockWidth=0f;dockTarget=0f;updateGradient()}
     private fun geometry(){
-        val top=if(previewMode)dp(7f) else dp(if(height/density<580)61f else 83f)
-        val bottom=if(previewMode)dp(12f) else dp(if(height/density<580)108f else 130f)
-        grid.set(dp(15f),top,width-dp(15f),max(top+6f,height-bottom))
+        val top=if(previewMode)dp(14f) else dp(if(height/density<580)61f else 83f)
+        val bottom=if(previewMode)dp(24f) else dp(if(height/density<580)108f else 130f)
+        val side=dp(if(previewMode)26f else 15f)
+        grid.set(side,top,width-side,max(top+6f,height-bottom))
         val n=if(drag!=null)5 else max(1,model.dock.count{it!=null})
-        val dw=min(width-dp(24f),dp(22f+n*66f+(n-1)*4f))
+        val target=min(width-dp(24f),dp(22f+n*66f+(n-1)*4f)).coerceAtLeast(1f)
+        if(dockWidth<=0f || reduced || drag!=null){dockWidth=target;dockTarget=target}
+        else {
+            if(dockTarget!=target){dockFrom=dockWidth;dockTarget=target;dockStarted=android.os.SystemClock.uptimeMillis()}
+            if(dockWidth!=dockTarget){
+                val t=((android.os.SystemClock.uptimeMillis()-dockStarted)/180f).coerceIn(0f,1f)
+                dockWidth=if(t>=1f)dockTarget else dockFrom+(dockTarget-dockFrom)*(1-(1-t)*(1-t))
+                if(t<1f)postInvalidateOnAnimation()
+            }
+        }
+        val dw=dockWidth
         val dh=min(dp(82f),height*.2f)
         val y=height-dp(35f)-dh
         dockRect.set((width-dw)/2,y,(width+dw)/2,y+dh)
@@ -94,11 +106,11 @@ internal class Deck(context:Context):View(context){
         }
     }
     private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false){
-        val caption=dp(if(small)13f else 23f)
-        val size=min(dp(if(small)51f else 58f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
+        val caption=dp(if(small)13f else if(previewMode)20f else 23f)
+        val size=min(dp(if(small)51f else if(previewMode)41f else 58f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
         val x=cell.centerX();val y=cell.top+max(0f,(cell.height()-size-caption-dp(3f))/2)
         icon(c,item,RectF(x-size/2,y,x+size/2,y+size))
-        textPaint.textSize=dp(if(small)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
+        textPaint.textSize=dp(if(small||previewMode)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
         val maxW=cell.width()-dp(3f)
         val s=label(item);val n=textPaint.breakText(s,true,maxW,null)
         val line1=if(n<s.length&&small)s.take(max(0,n-1))+"…" else s.take(n)
@@ -107,11 +119,11 @@ internal class Deck(context:Context):View(context){
         if(!small&&n<s.length && base+dp(11f)<cell.bottom){val rem=s.substring(n).trim();val k=textPaint.breakText(rem,true,maxW,null);c.drawText(if(k<rem.length)rem.take(max(k-1,0))+"…" else rem,x,base+dp(11f),textPaint)}
         textPaint.clearShadowLayer()
     }
-    private fun cell(slot:Int):RectF {val cw=grid.width()/4;val ch=grid.height()/6;val col=slot%4;val row=slot/4;return RectF(grid.left+cw*col,grid.top+ch*row,grid.left+cw*(col+1),grid.top+ch*(row+1))}
+    private fun cell(slot:Int):RectF {val cw=grid.width()/4;val ch=grid.height()/(if(previewMode)3 else 6);val col=slot%4;val row=slot/4;return RectF(grid.left+cw*col,grid.top+ch*row,grid.left+cw*(col+1),grid.top+ch*(row+1))}
     private fun bitmap(page:Int):Bitmap {
         cache[page]?.let{return it}
-        val b=Bitmap.createBitmap(width.coerceAtLeast(1),height.coerceAtLeast(1),Bitmap.Config.ARGB_8888)
-        val c=Canvas(b)
+        val b=Bitmap.createBitmap(ceil(grid.width()).toInt().coerceAtLeast(1),ceil(grid.height()).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+        val c=Canvas(b);c.translate(-grid.left,-grid.top)
         for(i in 0 until PAGE_SIZE)model.pages[page][i]?.let{drawCell(c,it,cell(i))}
         cache[page]=b;return b
     }
@@ -133,7 +145,7 @@ internal class Deck(context:Context):View(context){
             c.save()
             c.translate(p.x*persp,p.y*persp)
             c.translate(px,py);camera.save();camera.rotateX(p.rx);camera.rotateY(p.ry);camera.rotateZ(p.rz);camera.getMatrix(mat);camera.restore();c.concat(mat);c.scale(p.scale*persp,p.scale*persp);c.translate(-px,-py)
-            val image=bitmap(i);paint.alpha=(p.alpha*255).roundToInt();paint.shader=null;c.drawBitmap(image,0f,0f,paint)
+            val image=bitmap(i);paint.alpha=(p.alpha*255).roundToInt();paint.shader=null;c.drawBitmap(image,grid.left,grid.top,paint)
             c.restore()
         }
         paint.alpha=255
@@ -145,7 +157,7 @@ internal class Deck(context:Context):View(context){
             visible.forEachIndexed{j,i->val r=RectF(dockRect.left+dp(6f)+j*dw,dockRect.top+dp(4f),dockRect.left+dp(6f)+(j+1)*dw,dockRect.bottom-dp(4f)); val item=model.dock[i];if(item!=null)drawCell(c,item,r,true)else if(drag!=null)fill(c,r.apply{inset(dp(6f),dp(12f))},dp(12f),0x29FFFFFF)}
         }
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=height-dp(if(previewMode)6f else 14f)
-        for(i in model.pages.indices){val x=width/2f+(i-(model.pages.size-1)/2f)*dotStep; val r=if(i==a)min(dp(5f),dotStep*.45f) else min(dp(2.5f),dotStep*.31f);paint.color=if(i==a)Color.WHITE else 0x59FFFFFF;c.drawCircle(x,y,r,paint)}
+        for(i in model.pages.indices){val x=width/2f+(i-(model.pages.size-1)/2f)*dotStep; val r=if(i==a)min(dp(5f),dotStep*.45f) else min(dp(2.5f),dotStep*.31f);paint.color=if(i==a)Color.WHITE else 0x59FFFFFF;if(i==a)c.drawRoundRect(x-r*1.35f,y-dp(3f),x+r*1.35f,y+dp(3f),dp(5f),dp(5f),paint)else c.drawCircle(x,y,r,paint)}
         if(!previewMode){folder?.let{drawFolder(c,it)};drag?.let{s->model.get(s)?.let{item->
             val dest=if(folder!=null&&folderRect.contains(lastX,lastY))null else hit(lastX,lastY,false);if(dest!=null && dest.page>=0&&dest.child<0){val rr=cell(dest.index).apply{inset(dp(3f),dp(3f))};paint.color=0x99FFFFFF.toInt();paint.strokeWidth=dp(2f);paint.style=Paint.Style.STROKE;c.drawRoundRect(rr,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
             val sz=dp(62f);icon(c,item,RectF(lastX-sz/2,lastY-sz/2,lastX+sz/2,lastY+sz/2))
@@ -166,7 +178,7 @@ internal class Deck(context:Context):View(context){
         if(!previewMode && dockRect.contains(x,y)){
             val visible=if(drag!=null)model.dock.indices.toList() else model.dock.indices.filter{model.dock[it]!=null}
             if(visible.isEmpty())return null
-            val i=((x-dockRect.left)/dockRect.width()*visible.size).toInt().coerceIn(0,visible.lastIndex);return Slot(-1,visible[i])
+            val i=((x-dockRect.left-dp(6f))/(dockRect.width()-dp(12f)).coerceAtLeast(1f)*visible.size).toInt().coerceIn(0,visible.lastIndex);return Slot(-1,visible[i])
         }
         if(grid.contains(x,y)){val col=((x-grid.left)/grid.width()*4).toInt().coerceIn(0,3);val row=((y-grid.top)/grid.height()*6).toInt().coerceIn(0,5);return Slot(current,row*4+col)}
         return null
