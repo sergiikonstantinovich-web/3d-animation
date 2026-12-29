@@ -18,7 +18,7 @@ private val MUTED=Color.parseColor("#a5aebc")
 private val LINE=Color.parseColor("#303744")
 private val CHOICE=Color.parseColor("#8eb8ec")
 private val CHOSEN=Color.parseColor("#25364b")
-private val descriptions=listOf("Грани объёмного куба","Экраны уходят в глубину","Парящие уровни","Стопка экранов","Движение по дуге","Вертикальный поворот","Плавное увеличение","Раскрытие веером","Боковое вращение экранов","Складывающиеся грани","Поворот и уход в глубину","Вертикальное скольжение")
+private val descriptions=listOf("Грани объёмного куба","Экраны уходят в глубину","Парящие уровни","Стопка экранов","Движение по дуге","Вертикальный поворот","Плавное увеличение","Раскрытие веером","Боковое вращение экранов","Складки бумажной гармошки","Поворот и уход в глубину","Вертикальное скольжение")
 private val accents=colors("38bdf8","00f0ff","ff7a45","10b981","8b5cf6","0ea5e9","e11d48","f59e0b","22d3ee","f9a8d4","c4b5fd","86efac")
 private fun Context.d(v:Float)=(v*resources.displayMetrics.density).roundToInt()
 private fun Context.rounded(color:Int,r:Float=20f,stroke:Int=LINE)=GradientDrawable().apply{setColor(color);cornerRadius=d(r).toFloat();setStroke(d(1f),stroke)}
@@ -32,7 +32,7 @@ private fun LinearLayout.space(n:Int){addView(View(context),LinearLayout.LayoutP
 internal class Appearance(
     private val ctx:Context, initialEffect:Int, initialPalette:Int, initialReduced:Boolean,
     private val apps:Map<String,AppInfo>, private val onApply:(Int,Int,Boolean)->Unit,
-    private val onHome:()->Unit, private val onTest:()->Unit
+    private val onHome:()->Unit
 ):Dialog(ctx,android.R.style.Theme_Material_NoActionBar){
     private var effect=initialEffect
     private var palette=initialPalette
@@ -134,7 +134,6 @@ internal class Appearance(
         motion.addView(motionText,LinearLayout.LayoutParams(0,-2,1f))
         val toggle=Switch(ctx).apply{isChecked=reduced;contentDescription="Меньше движения";setOnCheckedChangeListener{_,checked->reduced=checked;update()}}
         motion.addView(toggle);content.addView(motion);content.space(14)
-        content.addView(ctx.action("Тест 10 с"){dismiss();onTest()})
         val footer=LinearLayout(ctx).apply{gravity=Gravity.CENTER_VERTICAL;background=ctx.rounded(Color.parseColor("#202631"),23f,Color.parseColor("#3b4454"));setPadding(ctx.d(14f),ctx.d(9f),ctx.d(10f),ctx.d(9f))}
         val footerText=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL}
         footerText.addView(ctx.caption("Выбранный эффект",10.5f,MUTED));footerText.space(4)

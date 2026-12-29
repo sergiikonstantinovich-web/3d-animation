@@ -6,11 +6,20 @@ android {
     namespace 'com.example.flip3dlauncher.nativepreview'
     compileSdk 34
     defaultConfig {
-        applicationId 'com.example.flip3dlauncher.nativepreview'
+        applicationId 'com.example.flip3dlauncher'
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName '3.0-native-alpha4'
+        versionCode 300
+        versionName '3.0.0'
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.nativepreview'
+            versionNameSuffix '-preview'
+        }
+        release {
+            minifyEnabled false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -19,4 +28,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

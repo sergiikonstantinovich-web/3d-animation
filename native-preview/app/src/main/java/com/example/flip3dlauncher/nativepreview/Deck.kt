@@ -20,6 +20,7 @@ internal class Deck(context:Context):View(context){
     var effect=8;var palette=0;var reduced=false
     var onOpen:(String)->Unit={}
     var onChanged:()->Unit={}
+    var onLayoutChanged:()->Unit={}
     var onDrawer:()->Unit={}
     var onRename:(Slot)->Unit={}
     var onAdd:(Slot)->Unit={}
@@ -34,9 +35,13 @@ internal class Deck(context:Context):View(context){
     private val grid=RectF();private val dockRect=RectF();private val folderRect=RectF()
     private var gradient:LinearGradient?=null
     private var dockWidth=0f;private var dockFrom=0f;private var dockTarget=0f;private var dockStarted=0L
-    private val cache=object:LinkedHashMap<Int,Bitmap>(8,.75f,true){
-        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Int,Bitmap>?):Boolean = size>cacheLimit()
+    private data class PageImage(val sharp:Bitmap,var soft:Bitmap?=null)
+    private val cache=object:LinkedHashMap<Int,PageImage>(8,.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Int,PageImage>?):Boolean = size>cacheLimit()
     }
+    private var dockLayer:Bitmap?=null
+    private val source=Rect();private val destination=RectF()
+    private val pageOrder=IntArray(5)
     private fun cacheLimit():Int {
         val pageBytes=(ceil(grid.width()).toLong()*ceil(grid.height()).toLong()*4).coerceAtLeast(1L)
         val budget=min(48L*1024*1024,Runtime.getRuntime().maxMemory()/5)
@@ -50,10 +55,10 @@ internal class Deck(context:Context):View(context){
                 gestureActive || drag!=null || anim?.isRunning==true) return
             geometry()
             val nearest=model.pages.indices.sortedBy{abs(it-current)}.take(cacheLimit())
-            val next=nearest.firstOrNull{!cache.containsKey(it)}?:return
+            val next=nearest.firstOrNull{!cache.containsKey(it)||(effects[effect].id=="stack"&&cache[it]?.soft==null)}?:return
             // Render one missing grid at rest, not in the animation path.
-            bitmap(next)
-            if(nearest.any{!cache.containsKey(it)})handler.postDelayed(this,55)
+            val entry=bitmap(next);if(effects[effect].id=="stack")soft(entry)
+            handler.postDelayed(this,55)
         }
     }
     private fun schedulePrewarm(){handler.removeCallbacks(prewarm);handler.postDelayed(prewarm,65)}
@@ -88,12 +93,12 @@ internal class Deck(context:Context):View(context){
     val current:Int get()= if(::model.isInitialized)progress.roundToInt().coerceIn(0,model.pages.lastIndex) else 0
     val count:Int get()=if(::model.isInitialized)model.pages.size else 0
     init{isClickable=true;isFocusable=true;contentDescription="Рабочий стол: листайте страницы, удерживайте приложение для переноса"}
-    fun resetData(){anim?.cancel();cache.clear();if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
-    fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate()}
+    fun resetData(){anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
+    fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate();schedulePrewarm()}
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}
-    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
+    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockLayer=null;dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
     private fun geometry(){
-        val top=if(previewMode)dp(14f) else dp(if(height/density<580)61f else 83f)
+        val top=if(previewMode)dp(14f) else dp(65f)
         val bottom=if(previewMode)dp(24f) else dp(if(height/density<580)108f else 130f)
         val side=dp(if(previewMode)26f else 15f)
         grid.set(side,top,width-side,max(top+6f,height-bottom))
@@ -140,13 +145,62 @@ internal class Deck(context:Context):View(context){
         textPaint.clearShadowLayer()
     }
     private fun cell(slot:Int):RectF {val cw=grid.width()/4;val ch=grid.height()/(if(previewMode)3 else 6);val col=slot%4;val row=slot/4;return RectF(grid.left+cw*col,grid.top+ch*row,grid.left+cw*(col+1),grid.top+ch*(row+1))}
-    private fun bitmap(page:Int):Bitmap {
+    private fun bitmap(page:Int):PageImage {
         cache[page]?.let{return it}
         if(cache.size>=cacheLimit() && cache.isNotEmpty())cache.remove(cache.entries.iterator().next().key)
         val b=Bitmap.createBitmap(ceil(grid.width()).toInt().coerceAtLeast(1),ceil(grid.height()).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         val c=Canvas(b);c.translate(-grid.left,-grid.top)
         for(i in 0 until PAGE_SIZE)model.pages[page][i]?.let{drawCell(c,it,cell(i))}
-        b.setHasAlpha(true);b.prepareToDraw();cache[page]=b;return b
+        b.setHasAlpha(true);b.prepareToDraw();return PageImage(b).also{cache[page]=it}
+    }
+    /** Rasterise blur at reduced resolution once, never use a full-screen blur per frame. */
+    private fun soft(entry:PageImage):Bitmap{
+        entry.soft?.let{return it}
+        val w=max(1,entry.sharp.width/6);val h=max(1,entry.sharp.height/6)
+        val b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val blurPaint=Paint(Paint.FILTER_BITMAP_FLAG)
+        Canvas(b).drawBitmap(entry.sharp,null,Rect(0,0,w,h),blurPaint)
+        // Blur premultiplied colours and alpha together, avoiding dark halos.
+        val src=IntArray(w*h);val dst=IntArray(w*h);b.getPixels(src,0,w,0,0,w,h)
+        for(y in 0 until h)for(x in 0 until w){
+            var aa=0;var rr=0;var gg=0;var bb=0;var count=0
+            for(dy in -1..1)for(dx in -1..1){
+                val v=src[(y+dy).coerceIn(0,h-1)*w+(x+dx).coerceIn(0,w-1)]
+                val alpha=Color.alpha(v);aa+=alpha;rr+=Color.red(v)*alpha;gg+=Color.green(v)*alpha;bb+=Color.blue(v)*alpha;count++
+            }
+            dst[y*w+x]=if(aa==0)0 else Color.argb(aa/count,rr/aa,gg/aa,bb/aa)
+        }
+        b.setPixels(dst,0,w,0,0,w,h);b.prepareToDraw();entry.soft=b;return b
+    }
+    private fun drawOrigami(c:Canvas,image:Bitmap,d:Float){
+        val compression=origamiCompression(d);val rise=origamiCrease(d,grid.height())
+        val foldedW=grid.width()*compression;val stripW=foldedW/4
+        val left=grid.centerX()-foldedW/2
+        for(k in 0 until 4){
+            val x0=left+k*stripW;val y0=if(k%2==0)-rise/2 else rise/2
+            val slope=(if(k%2==0)rise else -rise)/stripW.coerceAtLeast(1f)
+            source.set(k*image.width/4,0,(k+1)*image.width/4,image.height)
+            destination.set(0f,0f,stripW,grid.height())
+            c.save();c.translate(x0,grid.top+y0);c.skew(0f,slope)
+            c.drawBitmap(image,source,destination,paint);c.restore()
+        }
+    }
+    private fun drawDock(c:Canvas,bounds:RectF,allSlots:Boolean){
+        fill(c,bounds,dp(26f),0x32FFFFFF);paint.color=0x44FFFFFF;paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1f);c.drawRoundRect(bounds,dp(26f),dp(26f),paint);paint.style=Paint.Style.FILL
+        val visible=if(allSlots)model.dock.indices.toList() else model.dock.indices.filter{model.dock[it]!=null}
+        val dw=(bounds.width()-dp(12f))/max(1,visible.size)
+        visible.forEachIndexed{j,i->val r=RectF(bounds.left+dp(6f)+j*dw,bounds.top+dp(4f),bounds.left+dp(6f)+(j+1)*dw,bounds.bottom-dp(4f));val item=model.dock[i];if(item!=null)drawCell(c,item,r,true)else if(allSlots)fill(c,r.apply{inset(dp(6f),dp(12f))},dp(12f),0x29FFFFFF)}
+    }
+    private fun drawDockLayer(c:Canvas){
+        if(drag!=null){drawDock(c,dockRect,true);return}
+        val w=ceil(dockTarget).toInt().coerceAtLeast(1);val h=ceil(dockRect.height()).toInt().coerceAtLeast(1)
+        var layer=dockLayer
+        if(layer==null||layer.width!=w||layer.height!=h){
+            layer=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            drawDock(Canvas(layer),RectF(0f,0f,w.toFloat(),h.toFloat()),false)
+            layer.prepareToDraw();dockLayer=layer
+        }
+        paint.alpha=255;paint.shader=null;c.drawBitmap(layer,null,dockRect,paint)
     }
     override fun onDraw(c:Canvas){
         super.onDraw(c)
@@ -155,47 +209,53 @@ internal class Deck(context:Context):View(context){
         paint.shader=gradient;paint.alpha=255;c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);paint.shader=null
         val a=current
         // Only nearest 5 surfaces are sampled; no layout or icon decoding on animation frames.
-        val radius=when(effects[effect].id){"stack"->2.2f;"fan"->2f;"arc"->1.8f;"depth","platforms"->1.6f;"cube","flip","zoom"->1.5f;else->1.35f}
+        val id=effects[effect].id
+        val radius=when(id){"stack"->1.55f;"fan"->1.6f;"arc"->1.5f;"depth","platforms"->1.45f;"cube","flip","zoom"->1.35f;else->1.25f}
         val lo=max(0,ceil(progress-radius).toInt());val hi=min(model.pages.lastIndex,floor(progress+radius).toInt())
         c.save();c.clipRect(0f,grid.top,width.toFloat(),grid.bottom)
-        // Furthest first; active rendered last. Cache stores transparent native pages.
-        val order=(lo..hi).sortedByDescending{abs(it-progress)}
-        for(i in order) {
-            val d=i-progress;pose(effects[effect].id,d,width.toFloat(),if(effects[effect].id=="elevator")grid.height() else height.toFloat(),density,transform)
-            val p=transform;if(p.alpha<=.01f || abs(d)>2.2f)continue
+        // Reuse a tiny fixed buffer for far-to-near painting.
+        var n=0
+        for(i in lo..hi){
+            var j=n
+            while(j>0 && abs(pageOrder[j-1]-progress)<abs(i-progress)){pageOrder[j]=pageOrder[j-1];j--}
+            pageOrder[j]=i;n++
+        }
+        for(k in 0 until n){
+            val i=pageOrder[k];val d=i-progress
+            if(reduced && i!=a)continue
+            pose(id,d,width.toFloat(),grid.height(),density,transform)
+            val p=transform;if(p.alpha<=.01f)continue
             val persp=(dp(1100f)/(dp(1100f)-p.z)).coerceIn(.45f,1.7f)
-            val px=width*p.px;val py=height*p.py
-            c.save()
-            c.translate(p.x*persp,p.y*persp)
-            c.translate(px,py)
-            camera.save()
-            // The screen-height flip needs a distant camera to stay in front
-            // of the projection plane even with a top/bottom pivot.
-            camera.setLocation(0f,0f,if(effects[effect].id=="flip")-max(12f,height*2.5f/72f) else -8f)
-            camera.rotateX(p.rx);camera.rotateY(p.ry);camera.rotateZ(p.rz);camera.getMatrix(mat);camera.restore()
+            val px=width*p.px;val py=grid.top+grid.height()*p.py
+            c.save();c.translate(p.x*persp,p.y*persp);c.translate(px,py)
             val scale=p.scale*persp
-            mat.getValues(matrixValues)
-            val perspectiveX=matrixValues[Matrix.MPERSP_0]
-            val perspectiveY=matrixValues[Matrix.MPERSP_1]
-            val perspectiveW=matrixValues[Matrix.MPERSP_2]
-            // A finite denominator at every grid corner prevents an infinite
-            // perspective transform. Keep the same fold as an orthographic fallback.
-            val left=(grid.left-px)*scale;val right=(grid.right-px)*scale
-            val top=(grid.top-py)*scale;val bottom=(grid.bottom-py)*scale
-            val minDen=perspectiveW+min(perspectiveX*left,perspectiveX*right)+min(perspectiveY*top,perspectiveY*bottom)
-            if(matrixValues.all{it.isFinite()}&&minDen>.08f)c.concat(mat)
-            else {c.rotate(p.rz);c.scale(max(.15f,abs(cos(p.ry*PI/180)).toFloat()),max(.15f,abs(cos(p.rx*PI/180)).toFloat()))}
+            // Most effects need only an affine transform. Avoid the expensive
+            // perspective-sampling path on the slowest vertical flip/carousel.
+            if(id=="flip"){
+                c.scale(1f,max(.18f,abs(cos(p.rx*PI/180)).toFloat()))
+            }else if(id=="carousel"){
+                c.skew(0f,(sin(p.ry*PI/180)*.055).toFloat())
+                c.scale(max(.25f,abs(cos(p.ry*PI/180)).toFloat()),1f)
+            }else if(p.rx!=0f||p.ry!=0f){
+                camera.save();camera.setLocation(0f,0f,-max(10f,width*1.6f/72f));camera.rotateX(p.rx);camera.rotateY(p.ry);camera.rotateZ(p.rz);camera.getMatrix(mat);camera.restore()
+                mat.getValues(matrixValues)
+                val u=matrixValues[Matrix.MPERSP_0];val v=matrixValues[Matrix.MPERSP_1]
+                val minDen=matrixValues[Matrix.MPERSP_2]+min(u*(grid.left-px)*scale,u*(grid.right-px)*scale)+min(v*(grid.top-py)*scale,v*(grid.bottom-py)*scale)
+                if(matrixValues.all{it.isFinite()}&&minDen>.08f)c.concat(mat)
+                else{c.rotate(p.rz);c.scale(max(.15f,abs(cos(p.ry*PI/180)).toFloat()),max(.15f,abs(cos(p.rx*PI/180)).toFloat()))}
+            }else if(p.rz!=0f)c.rotate(p.rz)
             c.scale(scale,scale);c.translate(-px,-py)
-            val image=bitmap(i);paint.alpha=(p.alpha*255).roundToInt();paint.shader=null;c.drawBitmap(image,grid.left,grid.top,paint)
+            val entry=bitmap(i)
+            val image=if(id=="stack"&&usesSoftStack(d))soft(entry) else entry.sharp
+            paint.alpha=(p.alpha*255).roundToInt();paint.shader=null
+            if(id=="origami"&&abs(d)>.015f)drawOrigami(c,image,d)
+            else c.drawBitmap(image,null,grid,paint)
             c.restore()
         }
         c.restore();paint.alpha=255
         if(!previewMode){
             if(drag!=null) for(i in 0 until PAGE_SIZE)if(model.pages[a][i]==null){val r=cell(i).apply{inset(dp(7f),dp(7f))};paint.color=0x59FFFFFF;paint.strokeWidth=dp(1f);paint.style=Paint.Style.STROKE;c.drawRoundRect(r,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
-            fill(c,dockRect,dp(26f),0x32FFFFFF);paint.color=0x44FFFFFF;paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1f);c.drawRoundRect(dockRect,dp(26f),dp(26f),paint);paint.style=Paint.Style.FILL
-            val visible=if(drag!=null)model.dock.indices.toList() else model.dock.indices.filter{model.dock[it]!=null}
-            val dw=(dockRect.width()-dp(12f))/max(1,visible.size)
-            visible.forEachIndexed{j,i->val r=RectF(dockRect.left+dp(6f)+j*dw,dockRect.top+dp(4f),dockRect.left+dp(6f)+(j+1)*dw,dockRect.bottom-dp(4f)); val item=model.dock[i];if(item!=null)drawCell(c,item,r,true)else if(drag!=null)fill(c,r.apply{inset(dp(6f),dp(12f))},dp(12f),0x29FFFFFF)}
+            drawDockLayer(c)
         }
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=height-dp(if(previewMode)6f else 14f)
         for(i in model.pages.indices){val x=width/2f+(i-(model.pages.size-1)/2f)*dotStep; val r=if(i==a)min(dp(5f),dotStep*.45f) else min(dp(2.5f),dotStep*.31f);paint.color=if(i==a)Color.WHITE else 0x59FFFFFF;if(i==a)c.drawRoundRect(x-r*1.35f,y-dp(3f),x+r*1.35f,y+dp(3f),dp(5f),dp(5f),paint)else c.drawCircle(x,y,r,paint)}
@@ -252,7 +312,7 @@ internal class Deck(context:Context):View(context){
                 return true}
             MotionEvent.ACTION_UP->{gestureActive=false;schedulePrewarm();handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);edge=0
                 val src=drag
-                if(src!=null){val dst=if(folder!=null&&folderRect.contains(x,y))null else hit(x,y,false);drag=null;if(dst!=null){model.active=current;model.move(src,dst)};if(temporaryPage)model.prune();temporaryPage=false;folder=null;resetData();onChanged();return true}
+                if(src!=null){val dst=if(folder!=null&&folderRect.contains(x,y))null else hit(x,y,false);drag=null;if(dst!=null){model.active=current;model.move(src,dst)};if(temporaryPage)model.prune();temporaryPage=false;folder=null;resetData();onLayoutChanged();return true}
                 if(folder!=null){val loc=folder!!;val f=model.get(loc) as? Item.Folder
                     if(!folderRect.contains(x,y))closeFolder()
                     else if(moved && abs(y-downY)>dp(25f)){folderScroll=(folderScroll+if(y<downY)12 else -12).coerceIn(0,max(0,(f?.apps?.size?:0)-15));invalidate()}

@@ -8,10 +8,15 @@
         <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>
         <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA"/></intent>
     </queries>
-    <application android:label="3D Flip Native" android:icon="@drawable/launcher_icon"
+    <application android:label="3D Flip Launcher" android:icon="@drawable/launcher_icon"
         android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true"
-        android:allowBackup="false" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+        android:allowBackup="true" android:supportsRtl="true">
+        <activity android:name="com.example.flip3dlauncher.nativepreview.MainActivity"
+            android:exported="false" android:launchMode="singleTask"/>
+        <!-- Preserve the published launcher's component on an in-place update. -->
+        <activity-alias android:name="com.example.flip3dlauncher.MainActivity"
+            android:targetActivity="com.example.flip3dlauncher.nativepreview.MainActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -21,6 +26,6 @@
                 <category android:name="android.intent.category.HOME"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 </manifest>

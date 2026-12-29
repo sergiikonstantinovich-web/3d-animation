@@ -29,12 +29,18 @@ internal fun pose(id:String,d:Float,w:Float,h:Float,dp:Float,p:Pose){
         "cube"->{ val v=(d*90).coerceIn(-90f,90f);val rad=v*PI/180;p.x=(sin(rad)*w*.5).toFloat();p.z=((cos(rad)-1)*w*.5).toFloat();p.ry=v;p.alpha=(1-a*.75f).coerceAtLeast(.25f);if(a>=1)p.alpha=0f }
         "depth"->{p.z=if(d>0)-min(d,2f)*320*dp else g*140*dp;p.y=g*90*dp;p.scale=if(d>0)1-min(d,2f)*.1f else 1+g*.1f;p.alpha=if(d>0).45f-(d-1)*.15f else 1-g*1.5f}
         "platforms"->{p.y=(-pos*120+g*200)*dp;p.z=(-pos*200+g*140)*dp;p.scale=if(active)1f else max(.75f,1-a*.1f);p.alpha=if(d<0)1-g*1.6f else if(active)1f else .55f-a*.18f}
-        "stack"->{p.x=(pos*8-g*320)*dp;p.y=(pos*24+g*80)*dp;p.z=-pos*120*dp;p.rz=-pos*1.5f-g*16;p.scale=1-pos*.07f;p.alpha=if(d<0)1-g*1.6f else 1f}
+        "stack"->{
+            // A distant, softly blurred stack, not several full-size icon grids.
+            p.x=pos*w*.19f-g*w*.85f;p.y=(pos*33+g*35)*dp
+            p.z=-pos*250*dp;p.rz=-pos*3-g*12
+            p.scale=1-min(pos,2f)*.21f;p.alpha=if(d<0)1-g*1.65f else 1-min(pos,1f)*.66f
+            if(pos>1f)p.alpha*=max(0f,1-(pos-1)*1.8f)
+        }
         "arc"->{val rad=(d*35).coerceIn(-80f,80f)*PI/180;val radius=min(w,h)*.55f;p.x=(sin(rad)*radius).toFloat();p.y=((1-cos(rad))*radius).toFloat();p.z=-a*200*dp;p.scale=1-min(a,2f)*.08f;p.alpha=if(active)1f else .55f-a*.2f}
         "flip"->{
             // A true 90-degree projection can become singular on mobile GPU drivers.
             // Retain a visible, narrow rear face without crossing the camera plane.
-            p.rx=d.coerceIn(-1f,1f)*80f;p.z=-a*220*dp;p.scale=1-min(a,2f)*.09f
+            p.rx=d.coerceIn(-1f,1f)*78f;p.y=d*h*.27f;p.z=-a*200*dp;p.scale=1-min(a,2f)*.12f
             p.py=if(d>0)0f else 1f;p.alpha=if(active)1f else .58f-a*.30f
         }
         "zoom"->{p.scale=if(d>0)max(.72f,1-d*.22f) else min(1.28f,1+g*.18f);p.alpha=if(d>0).6f-d*.35f else 1-g*1.4f}
@@ -44,9 +50,19 @@ internal fun pose(id:String,d:Float,w:Float,h:Float,dp:Float,p:Pose){
             p.scale=1-min(a,2f)*.17f;p.alpha=if(active)1f else .48f-a*.15f
         }
         "carousel"->{p.x=d*w*.78f;p.z=-a*170*dp;p.ry=-d*48;p.scale=1-min(a,1.4f)*.08f;p.alpha=1-a*.68f}
-        "origami"->{p.x=d*w*.86f;p.z=-a*80*dp;p.ry=d*65;p.px=if(d<0)1f else 0f;p.alpha=1-a*.68f}
+        "origami"->{p.x=d*w*.72f;p.z=-a*95*dp;p.scale=1-min(a,1f)*.12f;p.alpha=1-a*.72f}
         "spiral"->{p.x=d*w*.47f;p.y=a*80*dp;p.z=-a*240*dp;p.rz=d*34;p.scale=1-min(a,1.5f)*.27f;p.alpha=1-a*.68f}
         "elevator"->{p.y=d*h*.82f;p.z=-a*130*dp;p.scale=1-min(a,1.4f)*.06f;p.alpha=1-a*.68f}
     }
     p.alpha=p.alpha.coerceIn(0f,1f);p.scale=p.scale.coerceAtLeast(.2f)
+}
+
+/** Compression and alternating crease rise of a four-panel paper fold. */
+internal fun origamiCompression(distance:Float)=cos(min(abs(distance),1f)*1.05f).coerceIn(.48f,1f)
+internal fun origamiCrease(distance:Float,height:Float)=sin(min(abs(distance),1f)*1.05f)*height*.065f
+internal fun usesSoftStack(distance:Float)=distance>.47f
+
+internal fun legacyEffect(id:String?):Int {
+    val mapped=when(id){"cube3d"->"cube";"mint"->"stack";else->id}
+    return effects.indexOfFirst{it.id==mapped}.takeIf{it>=0}?:8
 }

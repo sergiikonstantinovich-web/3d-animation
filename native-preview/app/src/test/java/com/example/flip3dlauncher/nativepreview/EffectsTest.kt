@@ -34,4 +34,19 @@ class EffectsTest {
         pose("fan",0f,1080f,2000f,3f,p)
         assertEquals(1f,p.scale,0.001f);assertEquals(1f,p.alpha,0.001f)
     }
+    @Test fun emeraldRearIsDistantTranslucentAndSoft(){
+        val p=Pose();pose("stack",1f,1080f,2000f,3f,p)
+        assertTrue(p.z < -500f && p.scale < .85f && p.alpha in .2f..0.45f && p.x>150f)
+        assertTrue(usesSoftStack(1f));assertFalse(usesSoftStack(0f))
+        pose("stack",0f,1080f,2000f,3f,p);assertEquals(1f,p.scale,0.001f);assertEquals(1f,p.alpha,0.001f)
+    }
+    @Test fun origamiIsAnAccordionNotCube(){
+        val p=Pose();pose("origami",.75f,1080f,2000f,3f,p);assertEquals(0f,p.ry,0f)
+        assertTrue(origamiCompression(.75f)<.8f);assertTrue(origamiCrease(.75f,1000f)>0f)
+        assertEquals(1f,origamiCompression(0f),.001f);assertEquals(0f,origamiCrease(0f,1000f),.001f)
+        pose("cube",.75f,1080f,2000f,3f,p);assertTrue(abs(p.ry)>40f)
+    }
+    @Test fun publishedThemeIdentifiersMigrate(){
+        assertEquals(0,legacyEffect("cube3d"));assertEquals(3,legacyEffect("mint"));assertEquals(9,legacyEffect("origami"))
+    }
 }
