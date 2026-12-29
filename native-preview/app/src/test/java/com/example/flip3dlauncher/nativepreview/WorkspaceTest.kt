@@ -50,7 +50,7 @@ class WorkspaceTest {
         w.pages[0][0]=Item.App("later")
         w.pages.add(w.blank());w.pages[1][3]=Item.App("visible")
         w.pages[1][8]=Item.Folder("f","Папка 1",mutableListOf("folder-a","folder-b"))
-        w.dock[2]=Item.App(PHONE);w.active=1
+        w.dock[2]=Item.App(PHONE);w.active=1;w.nextFolder=2
         val restored=Workspace().apply{reconcile(listOf("later","visible","folder-a","folder-b",PHONE),listOf(PHONE),w.json())}
         assertEquals(listOf(PHONE,"visible","folder-a","folder-b"),restored.startupIds())
         assertEquals(w.json(),restored.json())
