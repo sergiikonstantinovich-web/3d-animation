@@ -19,8 +19,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.util.Base64
-import android.util.Log
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -92,21 +92,84 @@ class LauncherBridge(
     fun refreshApps() { mainHandler.post { onRefreshRequested?.invoke() } }
 
 
-    private val dialCandidates = listOf(
-        "com.hihonor.dialer",
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.samsung.android.dialer",
-        "com.samsung.android.incallui",
-        "com.miui.dialer",
-        "com.oneplus.dialer",
-        "com.coloros.dialer",
-        "com.oplus.dialer",
-        "com.huawei.contacts",
-        "com.hihonor.contacts",
-        "com.android.contacts",
-        "com.google.android.contacts"
+    private companion object {
+        // Not an Android package name. A separate stable identity is necessary
+        // when the OEM exposes Phone and Contacts from the same package.
+        const val PHONE_SHORTCUT_ID = "@launcher:phone"
+    }
+
+    private fun defaultDialerPackage(): String? = runCatching {
+        appContext.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+            ?.takeIf { it.isNotBlank() && it != appContext.packageName }
+    }.getOrNull()
+
+    // No number is supplied and no CALL_PHONE permission is requested.
+    private fun dialIntents(): List<Intent> = listOf(
+        Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
+        Intent(Intent.ACTION_DIAL)
     )
+
+    private fun resolveDialActivity(pm: PackageManager, selected: String?): ResolveInfo? {
+        val requests = dialIntents()
+        val scoped = if (selected != null) requests.map { Intent(it).setPackage(selected) } else emptyList()
+        for (intent in scoped + requests) {
+            @Suppress("DEPRECATION")
+            val info = runCatching { pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
+            val activity = info?.activityInfo ?: continue
+            if (!activity.exported || !activity.enabled || activity.packageName == "android" ||
+                activity.packageName == appContext.packageName) continue
+            // With a known default, avoid borrowing an unrelated app's icon.
+            if (selected != null && activity.packageName != selected) continue
+            return info
+        }
+        return null
+    }
+
+    private fun buildPhoneShortcut(pm: PackageManager): JSONObject? {
+        val selected = defaultDialerPackage()
+        val resolved = resolveDialActivity(pm, selected)
+        if (selected == null && resolved == null && !pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+            return null
+        }
+        // Keep a recognizable handset glyph if the resolved activity advertises
+        // itself as Contacts, or if Android hides its icon from this process.
+        val base64 = runCatching {
+            val label = resolved?.loadLabel(pm)?.toString().orEmpty().lowercase()
+            if (resolved != null && !label.contains("контакт") && !label.contains("contact")) {
+                drawableToBase64(resolved.loadIcon(pm))
+            } else ""
+        }.getOrDefault("")
+        return JSONObject().apply {
+            put("label", "Телефон")
+            put("packageName", PHONE_SHORTCUT_ID)
+            put("icon", "☎")
+            put("color", "#21875C")
+            put("iconBase64", base64)
+        }
+    }
+
+    private fun openSystemPhone() {
+        val selected = defaultDialerPackage()
+        val requests = dialIntents()
+        val scoped = if (selected != null) requests.map { Intent(it).setPackage(selected) } else emptyList()
+        // Try the actual default dialer first. If OEM-specific dispatch fails,
+        // let Android resolve the standard dial intent. Do not start Contacts'
+        // generic launcher activity or initiate a phone call automatically.
+        for (intent in scoped + requests) {
+            try {
+                appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                onAppLaunched?.invoke(selected ?: PHONE_SHORTCUT_ID)
+                return
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Try the next standard variant.
+            } catch (_: SecurityException) {
+                // Some OEMs restrict particular activities.
+            } catch (_: Exception) {
+                // Do not crash the launcher on an OEM-specific dispatch failure.
+            }
+        }
+        showToast("Не удалось открыть системное приложение «Телефон»")
+    }
 
     private val smsCandidates = listOf(
         "com.android.mms",
@@ -221,18 +284,10 @@ class LauncherBridge(
     }
 
     private fun resolveDefaultDockEntries(pm: PackageManager): List<Pair<String, ResolveInfo>> {
-        val dialIntent = Intent(Intent.ACTION_DIAL)
         val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
         val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
 
-        val dialResolved = queryLauncherActivities(pm, dialIntent)
-        Log.d(
-            "LauncherBridge",
-            "ACTION_DIAL candidates: ${dialResolved.mapNotNull { it.activityInfo?.packageName }}"
-        )
-
         val slots = listOf(
-            resolveSlotPackage(pm, dialCandidates, dialIntent),
             resolveSlotPackage(pm, smsCandidates, smsIntent),
             resolveSlotPackage(pm, cameraCandidates, cameraIntent)
         )
@@ -293,11 +348,13 @@ class LauncherBridge(
         return pagesArray.toString()
     }
 
-    // Dock по умолчанию: звонки, SMS, камера (с fallback через ACTION_DIAL)
+    // Phone has its own stable shortcut; Contacts remains an ordinary application.
+    // On a new layout the phone is the first dock item, followed by SMS and camera.
     fun buildDockJson(): String {
         val pm = appContext.packageManager
         val entries = resolveDefaultDockEntries(pm)
         val dock = JSONArray()
+        buildPhoneShortcut(pm)?.let { dock.put(it) }
 
         for ((pkg, resolveInfo) in entries) {
             val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
@@ -322,9 +379,17 @@ class LauncherBridge(
     fun openAppInfo(packageName: String) {
         if (packageName.isBlank()) return
         mainHandler.post {
+            val actualPackage = if (packageName == PHONE_SHORTCUT_ID) {
+                defaultDialerPackage()
+                    ?: resolveDialActivity(appContext.packageManager, null)?.activityInfo?.packageName
+            } else packageName
+            if (actualPackage.isNullOrBlank()) {
+                showToast("Системное приложение «Телефон» не найдено")
+                return@post
+            }
             try {
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
+                    data = Uri.parse("package:$actualPackage")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 appContext.startActivity(intent)
@@ -337,6 +402,10 @@ class LauncherBridge(
     @JavascriptInterface
     fun launchApp(packageName: String, fallbackLabel: String) {
         mainHandler.post {
+            if (packageName == PHONE_SHORTCUT_ID) {
+                openSystemPhone()
+                return@post
+            }
             if (packageName.isBlank()) {
                 Toast.makeText(appContext, "Для «$fallbackLabel» не привязан пакет", Toast.LENGTH_SHORT).show()
                 return@post
