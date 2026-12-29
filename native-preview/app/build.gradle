@@ -9,16 +9,19 @@ android {
         applicationId 'com.example.flip3dlauncher'
         minSdk 24
         targetSdk 34
-        versionCode 301
-        versionName '3.0.1'
+        versionCode 310
+        versionName '3.1.0'
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.nativepreview'
+            applicationIdSuffix '.premiumpreview'
             versionNameSuffix '-preview'
         }
         release {
             minifyEnabled false
+            resValue 'string', 'CONSOLE_APPLICATION_ID', (providers.gradleProperty('RUSTORE_CONSOLE_APP_ID').orElse('0').get())
+            resValue 'string', 'APP_SCHEME', 'com.example.flip3dlauncher.rustore.pay'
+            resValue 'string', 'RUSTORE_SANDBOX', (providers.gradleProperty('RUSTORE_SANDBOX').orElse('false').get())
         }
     }
     compileOptions {
@@ -29,6 +32,7 @@ android {
 }
 
 dependencies {
+    releaseImplementation "ru.rustore.sdk:pay:11.3.0"
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }

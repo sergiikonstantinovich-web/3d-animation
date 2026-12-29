@@ -18,6 +18,8 @@ import android.telecom.TelecomManager
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.*
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import java.util.*
 import java.util.concurrent.Executors
@@ -32,10 +34,17 @@ class MainActivity:Activity(){
     private val loader=Executors.newSingleThreadExecutor()
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
+    private lateinit var payments:PremiumPayment
+    private lateinit var wallpaperMotion:WallpaperMotion
+    private var wallpaper=Wall.NONE
+    private var checkedPremium=false
+    private var resumed=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
     private lateinit var loading:ProgressBar
     private var drawerRefresh:(()->Unit)?=null
     private var dialog:android.app.Dialog?=null
+    private data class FolderEditor(val slot:Slot,val folder:Item.Folder,val overlay:FrameLayout,val field:EditText)
+    private var folderEditor:FolderEditor?=null
     private var lastCatalogRefresh=0L
     private var catalogReceiverRegistered=false
     private val catalogReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
@@ -51,15 +60,21 @@ class MainActivity:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
+        payments=createPayments(this)
+        wallpaper=safeWallpaper(Wall.from(prefs.getString("native_wallpaper",null)),payments.entitled)
         val oldEffect=legacyEffect(prefs.getString("theme_id",null))
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()
         root=FrameLayout(this);setContentView(root)
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onDrawer={showDrawer()};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
+        wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
+        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper)}
+        payments.handleIntent(intent)
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
         header.addView(button("▦ Приложения"){showDrawer()})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
+        header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
         loading=ProgressBar(this).apply{isIndeterminate=true;visibility=View.GONE;contentDescription="Загрузка приложений";indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)}
         root.addView(loading,FrameLayout.LayoutParams(dp(42f),dp(42f),Gravity.CENTER))
@@ -152,7 +167,7 @@ class MainActivity:Activity(){
         val changed=!ready||catalog.keys!=apps.keys
         catalog=apps
         if(changed){
-            deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
+            finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
         }else deck.updateCatalog(apps)
         loading.visibility=View.GONE
         drawerRefresh?.invoke()
@@ -279,9 +294,70 @@ class MainActivity:Activity(){
         drawer.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     private fun rename(slot:Slot){
+        if(folderEditor!=null)return
         val f=workspace.get(slot) as? Item.Folder ?: return
-        val edit=EditText(this).apply{setText(f.title);setSingleLine();filters=arrayOf(android.text.InputFilter.LengthFilter(24))}
-        AlertDialog.Builder(this).setTitle("Название папки").setView(edit).setNegativeButton("Отмена",null).setPositiveButton("Сохранить"){_,_->if(workspace.rename(slot,edit.text.toString())){deck.resetData();save(true)}else toast("Этот номер папки уже занят")}.show()
+        if(deck.folderTitleBounds(slot)==null)return
+        val overlay=FrameLayout(this).apply{setOnClickListener{finishFolderRename(false)}}
+        val pill=LinearLayout(this).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;isClickable=true
+            background=GradientDrawable().apply{setColor(0xFF363636.toInt());cornerRadius=dp(22f).toFloat()}
+            setPadding(dp(13f),0,dp(6f),0)
+        }
+        val edit=EditText(this).apply{
+            setSingleLine();inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions=EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            filters=arrayOf(android.text.InputFilter.LengthFilter(24))
+            setTextColor(Color.WHITE);textSize=22f;gravity=Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
+            background=null;includeFontPadding=false;setPadding(0,0,0,0)
+            highlightColor=0xff786653.toInt();setSelectAllOnFocus(true)
+            contentDescription="Название папки";setText(f.title)
+            setOnEditorActionListener{_,action,event->
+                if(action==EditorInfo.IME_ACTION_DONE || (event?.keyCode==KeyEvent.KEYCODE_ENTER && event.action==KeyEvent.ACTION_UP)){
+                    finishFolderRename(true);true
+                }else false
+            }
+        }
+        val cancel=txt("×",30f).apply{contentDescription="Отменить переименование";setOnClickListener{finishFolderRename(false)}}
+        pill.addView(edit,LinearLayout.LayoutParams(0,-1,1f))
+        pill.addView(cancel,LinearLayout.LayoutParams(dp(42f),-1))
+        overlay.addView(pill,FrameLayout.LayoutParams(dp(160f),dp(44f)))
+        val state=FolderEditor(slot,f,overlay,edit);folderEditor=state
+        deck.setFolderTitleEditing(true)
+        fun position(){
+            if(folderEditor!==state)return
+            val bounds=deck.folderTitleBounds(slot)?:return
+            val cap=min(dp(280f),(bounds.width()-dp(20f)).roundToInt()).coerceAtLeast(dp(100f))
+            val fieldWidth=(edit.paint.measureText(f.title)+dp(66f)).roundToInt().coerceIn(min(dp(160f),cap),cap)
+            val lp=pill.layoutParams as FrameLayout.LayoutParams
+            val x=(bounds.centerX()-fieldWidth/2).roundToInt()
+            val y=(bounds.centerY()-dp(22f)).roundToInt()
+            if(lp.width!=fieldWidth || lp.leftMargin!=x || lp.topMargin!=y){
+                lp.width=fieldWidth;lp.leftMargin=x;lp.topMargin=y;pill.layoutParams=lp
+            }
+        }
+        overlay.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->position()}
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        position()
+        edit.requestFocus();edit.selectAll()
+        edit.post{
+            if(folderEditor===state)getSystemService(InputMethodManager::class.java)?.showSoftInput(edit,InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+    private fun finishFolderRename(apply:Boolean):Boolean{
+        val state=folderEditor?:return false
+        if(apply && workspace.get(state.slot)===state.folder){
+            if(!workspace.rename(state.slot,state.field.text.toString())){
+                toast("Этот номер папки уже занят");state.field.selectAll();return true
+            }
+            deck.resetData();save(true)
+        }
+        folderEditor=null
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(state.field.windowToken,0)
+        root.removeView(state.overlay)
+        deck.setFolderTitleEditing(false)
+        deck.requestFocus()
+        return true
     }
     private fun addToFolder(slot:Slot){
         val f=workspace.get(slot) as? Item.Folder ?: return
@@ -296,15 +372,44 @@ class MainActivity:Activity(){
             onApply={e,p,r->
                 effect=e;palette=p;reduced=r
                 prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).apply()
-                deck.setAppearance(e,p,r);toast("Оформление применено")
+                deck.setAppearance(e,p,r);updateWallpaperMotion();toast("Оформление применено")
             },
             onHome={homeSettings()})
         dialog?.show()
     }
-    override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);dialog?.dismiss();if(::deck.isInitialized)deck.home()}
-    override fun onResume(){super.onResume();if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()}
-    override fun onPause(){if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
+    private fun updateWallpaperMotion(){
+        if(!::wallpaperMotion.isInitialized)return
+        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
+    }
+    private fun applyWallpaper(wall:Wall){
+        if(!allowedWallpaper(wall,payments.entitled))return
+        wallpaper=wall;prefs.edit().putString("native_wallpaper",wall.name).apply()
+        deck.setWallpaper(wall);updateWallpaperMotion()
+    }
+    private fun checkWallpaperEntitlement(){
+        if(!allowedWallpaper(wallpaper,payments.entitled))applyWallpaper(Wall.NONE)
+    }
+    private fun showWallpapers(){
+        finishFolderRename(false);dialog?.dismiss()
+        dialog=PremiumGallery(this,wallpaper,payments,reduced,
+            applyWall={applyWallpaper(it)},entitlementChanged={if(!isDestroyed)checkWallpaperEntitlement()})
+        dialog?.show()
+    }
+    override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent);setIntent(intent)
+        if(::payments.isInitialized&&payments.handleIntent(intent))return
+        finishFolderRename(false);dialog?.dismiss();if(::deck.isInitialized)deck.home()
+    }
+    override fun onResume(){
+        super.onResume();resumed=true;updateWallpaperMotion()
+        if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()
+        if(!checkedPremium&&payments.entitled&&payments.configured&&!payments.testMode){
+            checkedPremium=true;payments.restore{if(!isDestroyed&&it.isSuccess)checkWallpaperEntitlement()}
+        }
+    }
+    override fun onPause(){resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")
-    override fun onBackPressed(){if(deck.closeFolder())return;deck.home()}
-    override fun onDestroy(){if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
+    override fun onBackPressed(){if(finishFolderRename(false)||deck.closeFolder())return;deck.home()}
+    override fun onDestroy(){if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
 }

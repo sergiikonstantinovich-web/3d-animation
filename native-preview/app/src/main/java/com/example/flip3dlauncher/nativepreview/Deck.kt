@@ -34,6 +34,10 @@ internal class Deck(context:Context):View(context){
     private val rect=RectF();private val mat=Matrix();private val matrixValues=FloatArray(9);private val camera=Camera();private val transform=Pose()
     private val grid=RectF();private val dockRect=RectF();private val folderRect=RectF()
     private var gradient:LinearGradient?=null
+    private var wallArt:WallArt?=null
+    private var wallTiltX=0f;private var wallTiltY=0f
+    fun setWallpaper(wall:Wall){wallArt=if(wall==Wall.NONE)null else WallArt(wall);wallTiltX=0f;wallTiltY=0f;invalidate()}
+    fun setWallpaperTilt(x:Float,y:Float){if(wallArt==null||reduced)return;wallTiltX=x;wallTiltY=y;postInvalidateOnAnimation()}
     private var dockWidth=0f;private var dockFrom=0f;private var dockTarget=0f;private var dockStarted=0L
     private data class PageImage(val sharp:Bitmap,var soft:Bitmap?=null)
     private val cache=object:LinkedHashMap<Int,PageImage>(8,.75f,true){
@@ -69,6 +73,7 @@ internal class Deck(context:Context):View(context){
     private var drag:Slot?=null;private var pending:Slot?=null
     private var swiping=false;private var moved=false
     private var folder:Slot?=null;private var folderScroll=0
+    private var folderTitleEditing=false;private var folderReferenceHeight=0
     private var temporaryPage=false
     private var edge=0
     private val slop=ViewConfiguration.get(context).scaledTouchSlop
@@ -209,6 +214,7 @@ internal class Deck(context:Context):View(context){
         if(!::model.isInitialized || width<=0 || height<=0)return
         geometry()
         paint.shader=gradient;paint.alpha=255;c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);paint.shader=null
+        wallArt?.draw(c,width.toFloat(),height.toFloat(),if(reduced)0f else wallTiltX,if(reduced)0f else wallTiltY,true)
         val a=current
         // Only nearest 5 surfaces are sampled; no layout or icon decoding on animation frames.
         val id=effects[effect].id
@@ -266,9 +272,28 @@ internal class Deck(context:Context):View(context){
             val sz=dp(62f);icon(c,item,RectF(lastX-sz/2,lastY-sz/2,lastX+sz/2,lastY+sz/2))
         }}}
     }
-    private fun setupFolder(f:Item.Folder){val rows=min(5,max(1,(f.apps.size+2)/3));val fw=min(width-dp(40f),dp(380f));val fh=min(height-dp(100f),dp(110f+rows*82f));folderRect.set((width-fw)/2,(height-fh)/2,(width+fw)/2,(height+fh)/2)}
+    private fun setupFolder(f:Item.Folder){
+        val rows=min(5,max(1,(f.apps.size+2)/3))
+        val fw=min(width-dp(40f),dp(380f))
+        // Preserve the folder's normal rows when the IME shrinks the window. The
+        // lower rows can sit behind the keyboard rather than become tiny icons.
+        val availableHeight=if(folderTitleEditing)max(height,folderReferenceHeight) else height
+        val fh=min((availableHeight-dp(100f)).coerceAtLeast(dp(110f)),dp(110f+rows*82f))
+        val top=if(folderTitleEditing)max(dp(55f),(height-fh)/2) else (height-fh)/2
+        folderRect.set((width-fw)/2,top,(width+fw)/2,top+fh)
+    }
+    fun setFolderTitleEditing(editing:Boolean){
+        folderTitleEditing=editing;folderReferenceHeight=if(editing)height else 0
+        invalidate()
+    }
+    fun folderTitleBounds(slot:Slot):RectF?{
+        if(folder!=slot)return null
+        val f=model.get(slot) as? Item.Folder?:return null
+        setupFolder(f)
+        return RectF(folderRect.left,folderRect.top,folderRect.right,folderRect.top+dp(55f))
+    }
     private fun folderCell(j:Int):RectF {val fw=folderRect.width()/3;val rows=min(5,max(1,((model.get(folder!!) as? Item.Folder)?.apps?.size?:1)+2)/3);val ch=(folderRect.height()-dp(110f))/rows;val row=j/3;val col=j%3;return RectF(folderRect.left+col*fw,folderRect.top+dp(55f)+row*ch,folderRect.left+(col+1)*fw,folderRect.top+dp(55f)+(row+1)*ch)}
-    private fun drawFolder(c:Canvas,s:Slot){val f=model.get(s) as? Item.Folder?:run{folder=null;return};setupFolder(f);paint.color=0x99000000.toInt();c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);fill(c,folderRect,dp(26f),0xF02B3445.toInt());glyph(c,f.title+"  ✎",folderRect.centerX(),folderRect.top+dp(28f),dp(19f))
+    private fun drawFolder(c:Canvas,s:Slot){val f=model.get(s) as? Item.Folder?:run{folder=null;return};setupFolder(f);paint.color=0x99000000.toInt();c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);fill(c,folderRect,dp(26f),0xF02B3445.toInt());if(!folderTitleEditing)glyph(c,f.title+"  ✎",folderRect.centerX(),folderRect.top+dp(28f),dp(19f))
         for(j in 0 until min(15,f.apps.size-folderScroll)){drawCell(c,Item.App(f.apps[folderScroll+j]),folderCell(j))}
         glyph(c,"+ Добавить",folderRect.centerX(),folderRect.bottom-dp(25f),dp(16f));if(f.apps.size>15)glyph(c,"${folderScroll+1}–${min(f.apps.size,folderScroll+15)} / ${f.apps.size}",folderRect.centerX(),folderRect.bottom-dp(48f),dp(10f))
     }
