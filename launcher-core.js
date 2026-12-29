@@ -254,9 +254,28 @@
       return { id, title: `Папка ${n}` };
     }
 
+    pruneEmptyPages() {
+      if (!this.ready || !global.LauncherLayout) return false;
+      const compact = global.LauncherLayout.pruneEmptyPages(this.pages, this.controller?.targetIndex || 0);
+      if (!compact.removed) return false;
+      this.pages = compact.pages;
+      if (this.openFolderCtx) {
+        const idx = compact.indices.indexOf(this.openFolderCtx.pageIdx);
+        // The open picker holds this same object; update it in place.
+        if (idx >= 0) this.openFolderCtx.pageIdx = idx;
+        else global.LauncherFolders?.closeModal(true);
+      }
+      if (this.controller) {
+        this.controller.progress = compact.activeIndex;
+        this.controller.targetIndex = compact.activeIndex;
+      }
+      return true;
+    }
+
     persist() {
       if (!this.ready || !global.LauncherLayout) return false;
       this.folderCounter = global.LauncherLayout.nextFolderNumber(this.pages, this.folderCounter);
+      this.pruneEmptyPages();
       const layout = global.LauncherLayout.serialize(this.pages, this.dock, this.folderCounter);
       try {
         if (global.AndroidBridge?.saveLayout) {
@@ -290,7 +309,11 @@
 
     applySnapshot(pages, dock) {
       const previous = this.ready ? global.LauncherLayout.serialize(this.pages, this.dock, this.folderCounter) : this.readLayout();
-      const result = global.LauncherLayout.reconcile(pages, dock, previous);
+      const result = global.LauncherLayout.reconcile(pages, dock, previous, this.controller?.targetIndex || 0);
+      if (this.controller) {
+        this.controller.progress = result.activeIndex;
+        this.controller.targetIndex = result.activeIndex;
+      }
       this.catalog = result.catalog;
       this.folderCounter = result.nextFolderNumber;
       this.pages = normalizePages(result.pages);

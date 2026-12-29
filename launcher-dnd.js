@@ -88,8 +88,17 @@
       this.edgeTimer=setTimeout(()=>{
         this.edgeTimer=null;
         if(!this.active)return;
-        const next=Math.max(0,Math.min(store.pages.length-1,Math.round(ctrl.progress)+dir));
-        if(next!==Math.round(ctrl.progress)){
+        const current=Math.round(ctrl.progress);
+        if (dir > 0 && current === store.pages.length - 1 && store.pages.length < 200 &&
+            store.pages[current]?.apps?.some(a => a && !a.__empty)) {
+          // A single temporary page is available when dragging beyond the final
+          // occupied desktop. Cancellation and committed drops prune it if empty.
+          store.pages.push({name:"Экран " + (store.pages.length + 1),apps:Array.from({length:GRID_SIZE},()=>({__empty:true}))});
+          ctrl.targetIndex=store.pages.length-1;
+          ctrl.setPages(store.pages,true);
+        }
+        const next=Math.max(0,Math.min(store.pages.length-1,current+dir));
+        if(next!==current){
           ctrl.progress=next;ctrl.targetIndex=next;ctrl.layout();
           this.setEmptySlotsHighlight(true);this.applyTargetHighlight(this.findDropTarget(this.lastX,this.lastY));
         }
@@ -416,7 +425,9 @@
         this.purgeAppDuplicates(srcApp, pages, { kind: "dock", dockIdx: idx });
         store.dock[idx] = srcApp;
 
-        if (hasPrev) {
+        if (hasPrev && s.kind === "dock") {
+          if (idx !== s.dockIdx) store.dock[s.dockIdx] = prev;
+        } else if (hasPrev) {
           let dstPage = fallbackPage;
           let dstSlot = -1;
           if (s.kind === "grid" && pages[s.pageIdx] && (!pages[s.pageIdx].apps[s.slotIdx] || pages[s.pageIdx].apps[s.slotIdx].__empty)) {
@@ -570,6 +581,11 @@
         global.__launcherDragging = false;
         this.commitDrop(target);
         this.destroyGhost();
+        // A cancelled drag may have created a transient new screen.
+        if (store.pruneEmptyPages()) {
+          store.persist();
+          this.mount(false,true);
+        }
         if (pendingSnapshot) { const pending = pendingSnapshot; pendingSnapshot = null; applySnapshot(...pending); }
         setTimeout(() => { this.state.suppressClick = false; }, 120);
       };

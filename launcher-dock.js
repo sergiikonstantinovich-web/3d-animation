@@ -32,6 +32,8 @@
       this.ensureDelegation(dockEl);
       store.dock = normalizeDock(store.dock).slice(0, DOCK_MAX_SLOTS);
       dockEl.classList.add("visible");
+      const count = store.dock.filter(app => app && !app.__empty).length;
+      dockEl.style.setProperty("--dock-count", String(Math.max(1,count)));
       dockEl.innerHTML = store.dock.map((app, idx) => {
         if (!app || app.__empty) {
           return `<div class="dock-slot is-empty" data-dock-idx="${idx}" data-empty="1"></div>`;

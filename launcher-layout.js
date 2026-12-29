@@ -47,7 +47,23 @@
       dock: Array.from({length: DOCK}, (_, i) => pack(dock?.[i]))
     };
   }
-  function reconcile(pages, dock, prior) {
+  // Compact only whole empty desktops. The 24-cell coordinates inside every
+  // retained desktop and the order of retained desktops remain unchanged.
+  function pruneEmptyPages(pages, activeIndex = 0) {
+    const source = Array.isArray(pages) ? pages : [];
+    const indices = [];
+    source.forEach((page, i) => {
+      if ((page.apps || []).some(a => folder(a) ? (a.apps || []).some(key) : Boolean(key(a)))) indices.push(i);
+    });
+    if (!indices.length && source.length) indices.push(0);
+    const retained = indices.map(i => source[i]);
+    if (!retained.length) retained.push({name:"Главная",apps:Array.from({length:SIZE},empty)});
+    const safe = Math.max(0, Math.min(source.length - 1, Math.round(Number(activeIndex) || 0)));
+    const next = indices.findIndex(i => i >= safe);
+    return {pages:retained, activeIndex:next < 0 ? Math.max(0,retained.length - 1) : next,
+      indices, removed:source.length !== retained.length};
+  }
+  function reconcile(pages, dock, prior, activeIndex = 0) {
     const catalog = new Map();
     const addCatalog = a => { const k = key(a); if (k && !catalog.has(k)) catalog.set(k, a); };
     (dock || []).forEach(addCatalog);
@@ -97,8 +113,9 @@
       used.add(pkg);
     }
     const counter = normalizeFolderTitles(resultPages, saved ? nextFolderNumber(source.pages, source.nextFolderNumber) : 1);
-    return { pages: resultPages, dock: resultDock, catalog: [...catalog.values()], nextFolderNumber: counter };
+    const compact = pruneEmptyPages(resultPages, activeIndex);
+    return { pages: compact.pages, activeIndex:compact.activeIndex, dock: resultDock, catalog: [...catalog.values()], nextFolderNumber: counter };
   }
-  global.LauncherLayout = { serialize, reconcile, nextFolderNumber, folderNumber };
+  global.LauncherLayout = { serialize, reconcile, pruneEmptyPages, nextFolderNumber, folderNumber };
   if (typeof module !== "undefined") module.exports = global.LauncherLayout;
 })(typeof window !== "undefined" ? window : globalThis);

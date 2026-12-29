@@ -752,8 +752,13 @@ body.launcher-dnd-folder [class*="-app-item"]:not(.is-empty).dnd-drop-invalid {
   -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal;
 }
 .real-launcher .dock {
-  bottom:calc(35px + var(--safe-bottom)); width:min(420px,calc(100vw - 24px));
-  grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; min-width:0; max-width:none; min-height:0;
+  --dock-count:1; --dock-cell:clamp(39px,15vw,66px);
+  bottom:calc(35px + var(--safe-bottom));
+  width:min(calc(100vw - 24px), calc(22px + var(--dock-count) * var(--dock-cell) + (var(--dock-count) - 1) * 4px));
+  grid-template-columns:repeat(var(--dock-count),minmax(0,1fr)); gap:4px; min-width:0; max-width:none;
+  min-height:calc(var(--dock-icon) + 38px);
+  box-sizing:border-box;
+  transition:width .18s ease, opacity .18s ease;
   padding:10px 10px 9px; border-radius:26px; background:var(--glass); border:1px solid var(--glass-line);
   box-shadow:0 10px 28px #0003, inset 0 1px 0 #ffffff1c;
   -webkit-backdrop-filter:none; backdrop-filter:none;
@@ -768,8 +773,10 @@ body.launcher-dnd-folder [class*="-app-item"]:not(.is-empty).dnd-drop-invalid {
   width:var(--dock-icon);height:var(--dock-icon);border-radius:27%;
   box-shadow:0 3px 9px #0003; border:1px solid #ffffff30;
 }
-.real-launcher .dock-slot.is-empty { height:calc(var(--dock-icon) + 17px); opacity:0; align-self:stretch; }
-.real-launcher.launcher-dnd-active .dock-slot.is-empty { opacity:1; }
+.real-launcher .dock-slot.is-empty { display:none; height:calc(var(--dock-icon) + 17px); align-self:stretch; }
+.real-launcher.launcher-dnd-active .dock { --dock-count:5 !important; transition:none; }
+.real-launcher.launcher-dnd-active .dock-slot.is-empty { display:grid; opacity:1; }
+@media (prefers-reduced-motion:reduce) { .real-launcher .dock {transition:none;} }
 .real-launcher .dock-label {font-size:9.5px; line-height:13px; height:13px; color:#fff; max-width:100%; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .real-launcher .page-dots { bottom:calc(12px + var(--safe-bottom)); gap:7px; }
 .real-launcher .dot { width:6px; height:6px; background:#ffffff59; }
@@ -786,7 +793,7 @@ body.launcher-dnd-folder [class*="-app-item"]:not(.is-empty).dnd-drop-invalid {
   .launcher-time {font-size:23px}
   .launcher-date {font-size:10px; line-height:13px}
   .real-launcher .viewport-3d [class$="-app-name"] {font-size:9px;line-height:12px;-webkit-line-clamp:1}
-  .real-launcher .dock {bottom:calc(25px + var(--safe-bottom)); padding:6px 10px; border-radius:20px}
+  .real-launcher .dock {bottom:calc(25px + var(--safe-bottom)); padding:6px 10px; border-radius:20px; min-height:calc(var(--dock-icon) + 31px)}
   .real-launcher .page-dots {bottom:calc(4px + var(--safe-bottom))}
 }
 .launcher-panel {position:fixed;inset:0; z-index:500; background:#10141c; color:#f1f5f9; display:flex;flex-direction:column; padding:18px 18px calc(12px + env(safe-area-inset-bottom));gap:12px;}
