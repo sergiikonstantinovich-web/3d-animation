@@ -15,6 +15,9 @@ internal class WallpaperGallery(
     private val applyWall:(Wall)->Unit
 ):Dialog(host,android.R.style.Theme_Material_NoActionBar){
     private var selected=initial
+    private var collection=WallpaperCollection.of(initial)
+    private val lastSelection=mutableMapOf(collection to initial)
+    private val tabs=linkedMapOf<WallpaperCollection,TextView>()
     private lateinit var preview:Preview
     private lateinit var description:TextView
     private lateinit var title:TextView
@@ -48,11 +51,17 @@ internal class WallpaperGallery(
         row.addView(action("×"){dismiss()},LinearLayout.LayoutParams(dp(42f),dp(42f)));root.addView(row)
         val sub=text("8 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
         root.addView(sub,LinearLayout.LayoutParams(-1,dp(28f)))
+        val collections=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
+        lateinit var switchCollection:(WallpaperCollection)->Unit
+        WallpaperCollection.entries.forEach{group->
+            val tab=action(group.title){switchCollection(group)}
+            tabs[group]=tab
+            collections.addView(tab,LinearLayout.LayoutParams(0,dp(40f),1f).apply{marginEnd=if(group==WallpaperCollection.GRAPHICS)dp(6f) else 0})
+        }
+        root.addView(collections,LinearLayout.LayoutParams(-1,dp(47f)))
         preview=Preview();root.addView(preview,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10f)})
         val scroller=HorizontalScrollView(host).apply{isHorizontalScrollBarEnabled=false}
         val options=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
-        Wall.entries.forEach{w->val chip=action(w.title){selected=w;preview.select(w);update()}
-            chips[w]=chip;options.addView(chip,LinearLayout.LayoutParams(-2,dp(43f)).apply{marginEnd=dp(6f)})}
         scroller.addView(options)
         // Keep navigation affordances visible even when the last chip is fully clipped.
         val navigation=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
@@ -92,9 +101,25 @@ internal class WallpaperGallery(
         }
         scroller.setOnScrollChangeListener{_,_,_,_,_->updateArrows()}
         scroller.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->updateArrows()}
-        scroller.post{
-            chips[selected]?.let{scroller.scrollTo(it.left-dp(8f),0)}
-            updateArrows()
+        fun rebuildOptions(){
+            options.removeAllViews();chips.clear()
+            collection.walls().forEach{w->
+                val chip=action(w.title){selected=w;lastSelection[collection]=w;preview.select(w);update()}
+                chips[w]=chip;options.addView(chip,LinearLayout.LayoutParams(-2,dp(43f)).apply{marginEnd=dp(6f)})
+            }
+            scroller.scrollTo(0,0)
+            scroller.post{
+                chips[selected]?.let{scroller.scrollTo(it.left-dp(8f),0)}
+                updateArrows()
+            }
+        }
+        switchCollection={group->
+            if(group!=collection){
+                lastSelection[collection]=selected
+                collection=group
+                selected=lastSelection[group]?:group.walls().first{it!=Wall.NONE}
+                rebuildOptions();preview.select(selected);update()
+            }
         }
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
@@ -105,9 +130,13 @@ internal class WallpaperGallery(
         root.addView(apply,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})
         setContentView(root)
         window?.setLayout(-1,-1);window?.statusBarColor=0xff10141c.toInt();window?.navigationBarColor=0xff10141c.toInt()
-        preview.select(selected);update()
+        rebuildOptions();preview.select(selected);update()
     }
     private fun update(){
+        tabs.forEach{(group,tab)->
+            tab.background=shape(if(group==collection)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(group==collection)0xff91b7d9.toInt() else 0)
+            tab.isSelected=group==collection
+        }
         title.text=selected.title
         description.text=selected.description
         chips.forEach{(w,t)->t.background=shape(if(w==selected)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(w==selected)0xff91b7d9.toInt() else 0)}
