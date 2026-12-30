@@ -10,11 +10,14 @@ import ru.rustore.sdk.pay.model.*
 /** Only the store-confirmed, exact non-consumable unlock can grant Premium. */
 internal fun createPayments(activity:Activity):PremiumPayment=StorePayments(activity)
 private class StorePayments(private val activity:Activity):PremiumPayment {
-    private val unlock=AtomicFile(File(activity.noBackupFilesDir,"premium_lifetime_v1"))
     private val product=ProductId(PREMIUM_ID)
     private val allowSandbox=activity.getString(R.string.RUSTORE_SANDBOX)=="true"
-    override val configured=activity.getString(R.string.CONSOLE_APPLICATION_ID).let{it.toLongOrNull()?.let{v->v>0}==true}
-    override val testMode=allowSandbox
+    private val consoleId=activity.getString(R.string.CONSOLE_APPLICATION_ID).toLongOrNull()?.takeIf{it>0}
+    override val configured=consoleId!=null
+    // Never import v1: it did not distinguish sandbox and actual ownership.
+    private val unlock=AtomicFile(File(activity.noBackupFilesDir,premiumCacheName(consoleId ?: 0L,allowSandbox)))
+    override val testMode=false
+    override val sandboxMode=allowSandbox
     private var owned=configured&&runCatching{unlock.openRead().use{it.read()==1}}.getOrDefault(false)
     override val entitled get()=owned
     private fun store(value:Boolean):Boolean{
@@ -23,7 +26,7 @@ private class StorePayments(private val activity:Activity):PremiumPayment {
         catch(e:Exception){unlock.failWrite(out);throw e}
     }
     private fun valid(p:Purchase):Boolean=p is ProductPurchase&&p.productId==product&&
-        p.productType==ProductType.NON_CONSUMABLE_PRODUCT&&p.status==ProductPurchaseStatus.CONFIRMED&&(!p.sandbox||allowSandbox)
+        p.productType==ProductType.NON_CONSUMABLE_PRODUCT&&p.status==ProductPurchaseStatus.CONFIRMED&&matchesPremiumEnvironment(p.sandbox,allowSandbox)
     private fun finish(done:(Result<Boolean>)->Unit,block:()->Boolean){activity.runOnUiThread{done(runCatching(block))}}
     override fun price(done:(String?)->Unit){
         if(!configured){done(null);return}

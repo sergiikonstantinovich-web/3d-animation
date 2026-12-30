@@ -115,19 +115,19 @@ internal class PremiumGallery(
     private fun update(){
         title.text=selected.title
         description.text=selected.description
-        priceText.text=when{unlocked->"◆ Premium активен · все обои";payments.testMode->"◆ Premium навсегда · 149 ₽ · тест без списания";!payments.configured->"◆ Premium · подключение RuStore ожидается";quote!=null->"◆ Premium навсегда · $quote";else->"◆ Premium · цена уточняется в RuStore"}
+        priceText.text=when{unlocked->"◆ Premium активен · все обои";payments.testMode->"◆ Premium навсегда · 149 ₽ · тест без списания";payments.sandboxMode->"◆ Проверяйте отметку «Тестовая покупка» в RuStore";!payments.configured->"◆ Premium · подключение RuStore ожидается";quote!=null->"◆ Premium навсегда · $quote";else->"◆ Premium · цена уточняется в RuStore"}
         val canApply=allowedWallpaper(selected,unlocked)
         apply.isEnabled=canApply&&!busy;apply.alpha=if(apply.isEnabled)1f else .45f
         apply.background=shape(if(canApply)0xff3d637e.toInt() else 0xff26344d.toInt())
         apply.text=if(canApply)"Применить" else "🔒 Premium"
-        buy.text=when{unlocked->"Куплено";busy->"Проверяем…";payments.testMode->"Тест покупки";quote!=null->"Купить $quote";else->"Premium"}
+        buy.text=when{unlocked->"Куплено";busy->"Проверяем…";payments.testMode->"Тест покупки";payments.sandboxMode->"Тест RuStore";quote!=null->"Купить $quote";else->"Premium"}
         buy.isEnabled=!unlocked&&!busy&&payments.configured&&quote!=null;buy.alpha=if(buy.isEnabled)1f else .5f
         restore.isEnabled=payments.configured&&!busy
         chips.forEach{(w,t)->t.background=shape(if(w==selected)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(w==selected)0xff91b7d9.toInt() else 0)}
     }
     private fun purchase(recover:Boolean){
         if(busy||!payments.configured||(!recover&&quote==null))return
-        busy=true;status.text=if(recover)"Проверяем покупки…" else "Ожидаем подтверждение…";update()
+        busy=true;status.text=if(recover)"Проверяем покупки…" else if(payments.sandboxMode&&!payments.testMode)"Без отметки «Тестовая покупка» отмените оплату" else "Ожидаем подтверждение…";update()
         val finished:(Result<Boolean>)->Unit={r->
             entitlementChanged()
             if(!closed){
