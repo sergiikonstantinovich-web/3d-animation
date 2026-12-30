@@ -123,9 +123,9 @@ internal class Deck(context:Context):View(context){
         val bottom=if(previewMode)dp(24f) else dp(if(height/density<580)108f else 130f)
         val side=dp(if(previewMode)26f else 15f)
         grid.set(side,top,width-side,max(top+6f,height-bottom))
-        val n=if(drag!=null)5 else max(1,model.dock.count{it!=null})
+        val n=max(1,model.dock.count{it!=null})
         val target=min(width-dp(24f),dp(22f+n*66f+(n-1)*4f)).coerceAtLeast(1f)
-        if(dockWidth<=0f || reduced || drag!=null){dockWidth=target;dockTarget=target}
+        if(dockWidth<=0f || reduced){dockWidth=target;dockTarget=target}
         else {
             if(dockTarget!=target){dockFrom=dockWidth;dockTarget=target;dockStarted=android.os.SystemClock.uptimeMillis()}
             if(dockWidth!=dockTarget){
@@ -225,7 +225,19 @@ internal class Deck(context:Context):View(context){
         visible.forEachIndexed{j,i->val r=RectF(bounds.left+dp(6f)+j*dw,bounds.top+dp(4f),bounds.left+dp(6f)+(j+1)*dw,bounds.bottom-dp(4f));val item=model.dock[i];if(item!=null)drawCell(c,item,r,true)else if(allSlots)fill(c,r.apply{inset(dp(6f),dp(12f))},dp(12f),0x29FFFFFF)}
     }
     private fun drawDockLayer(c:Canvas){
-        if(drag!=null){drawDock(c,dockRect,true);return}
+        if(drag!=null){
+            drawDock(c,dockRect,false)
+            // Free dock slots are offered outside the existing pill without stretching it.
+            if(lastY in dockRect.top..dockRect.bottom&&model.dock.any{it==null}){
+                if(model.dock.none{it!=null})glyph(c,"+",dockRect.centerX(),dockRect.centerY(),dp(20f))
+                else for(x in listOf(dockRect.left/2f,(dockRect.right+width)/2f)){
+                    val radius=min(dp(11f),min(x,width-x)).coerceAtLeast(dp(3f))
+                    paint.color=0x40FFFFFF;c.drawCircle(x,dockRect.centerY(),radius,paint)
+                    glyph(c,"+",x,dockRect.centerY(),min(dp(17f),radius*1.35f))
+                }
+            }
+            return
+        }
         val w=ceil(dockTarget).toInt().coerceAtLeast(1);val h=ceil(dockRect.height()).toInt().coerceAtLeast(1)
         var layer=dockLayer
         if(layer==null||layer.width!=w||layer.height!=h){
@@ -320,7 +332,11 @@ internal class Deck(context:Context):View(context){
     }
     private fun folderCell(j:Int):RectF {val fw=folderRect.width()/3;val rows=min(5,max(1,((model.get(folder!!) as? Item.Folder)?.apps?.size?:1)+2)/3);val ch=(folderRect.height()-dp(110f))/rows;val row=j/3;val col=j%3;return RectF(folderRect.left+col*fw,folderRect.top+dp(55f)+row*ch,folderRect.left+(col+1)*fw,folderRect.top+dp(55f)+(row+1)*ch)}
     private fun drawFolder(c:Canvas,s:Slot){val f=model.get(s) as? Item.Folder?:run{folder=null;return};setupFolder(f);paint.color=0x99000000.toInt();c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);fill(c,folderRect,dp(26f),0xF02B3445.toInt());if(!folderTitleEditing)glyph(c,f.title+"  ✎",folderRect.centerX(),folderRect.top+dp(28f),dp(19f))
-        for(j in 0 until min(15,f.apps.size-folderScroll)){drawCell(c,Item.App(f.apps[folderScroll+j]),folderCell(j))}
+        for(j in 0 until min(15,f.apps.size-folderScroll)){
+            val child=Slot(s.page,s.index,folderScroll+j);val cell=folderCell(j)
+            if(drag==child){fill(c,cell.apply{inset(dp(9f),dp(10f))},dp(12f),0x25FFFFFF)}
+            else drawCell(c,Item.App(f.apps[folderScroll+j]),cell)
+        }
         glyph(c,"+ Добавить",folderRect.centerX(),folderRect.bottom-dp(25f),dp(16f));if(f.apps.size>15)glyph(c,"${folderScroll+1}–${min(f.apps.size,folderScroll+15)} / ${f.apps.size}",folderRect.centerX(),folderRect.bottom-dp(48f),dp(10f))
     }
     private fun hit(x:Float,y:Float,folderHit:Boolean=true):Slot? {
@@ -329,10 +345,14 @@ internal class Deck(context:Context):View(context){
             for(j in 0 until min(15,f.apps.size-folderScroll))if(folderCell(j).contains(x,y))return Slot(s.page,s.index,j+folderScroll)
             return null
         }
-        if(!previewMode && dockRect.contains(x,y)){
-            val visible=if(drag!=null)model.dock.indices.toList() else model.dock.indices.filter{model.dock[it]!=null}
-            if(visible.isEmpty())return null
-            val i=((x-dockRect.left-dp(6f))/(dockRect.width()-dp(12f)).coerceAtLeast(1f)*visible.size).toInt().coerceIn(0,visible.lastIndex);return Slot(-1,visible[i])
+        if(!previewMode && y in dockRect.top..dockRect.bottom){
+            val visible=model.dock.indices.filter{model.dock[it]!=null}
+            val empty=model.dock.indexOf(null)
+            if(drag!=null&&empty>=0&&(visible.isEmpty()||!dockRect.contains(x,y)))return Slot(-1,empty)
+            if(dockRect.contains(x,y)&&visible.isNotEmpty()){
+                val i=((x-dockRect.left-dp(6f))/(dockRect.width()-dp(12f)).coerceAtLeast(1f)*visible.size).toInt().coerceIn(0,visible.lastIndex)
+                return Slot(-1,visible[i])
+            }
         }
         if(grid.contains(x,y)){val col=((x-grid.left)/grid.width()*4).toInt().coerceIn(0,3);val row=((y-grid.top)/grid.height()*6).toInt().coerceIn(0,5);return Slot(current,row*4+col)}
         return null
@@ -363,6 +383,15 @@ internal class Deck(context:Context):View(context){
     }
     private fun finishDrag(x:Float,y:Float){
         val src=drag?:return
+        val open=folder
+        if(src.child>=0&&open!=null&&src.page==open.page&&src.index==open.index&&folderRect.contains(x,y)){
+            val dst=hit(x,y,true)
+            handler.removeCallbacks(edgeTurn);edge=0;dragTurn.reset();drag=null;pending=null
+            val changed=dst!=null&&model.reorderFolder(src,dst)
+            if(changed){cache.clear();dockLayer=null;onLayoutChanged()}
+            invalidate();schedulePrewarm()
+            return
+        }
         // The animation is at its exact destination; hit-test only that page.
         val dst=if(folder!=null&&folderRect.contains(x,y))null else hit(x,y,false)
         handler.removeCallbacks(edgeTurn);edge=0;dragTurn.reset();drag=null;pending=null
@@ -384,7 +413,11 @@ internal class Deck(context:Context):View(context){
             MotionEvent.ACTION_DOWN->{gestureActive=true;handler.removeCallbacks(prewarm);anim?.cancel();downX=x;downY=y;lastX=x;lastY=y;startProgress=progress;swiping=false;moved=false;pending=if(previewMode)null else hit(x,y);handler.postDelayed(hold,300);return true}
             MotionEvent.ACTION_MOVE->{lastX=x;lastY=y;val dx=x-downX;val dy=y-downY
                 if(abs(dx)>slop||abs(dy)>slop){moved=true;handler.removeCallbacks(hold)}
-                if(drag!=null){if(folder!=null&&!folderRect.contains(x,y))folder=null;trackEdge(x,y);invalidate();return true}
+                if(drag!=null){
+                    if(folder!=null&&!folderRect.contains(x,y))folder=null
+                    if(folder==null)trackEdge(x,y) else {handler.removeCallbacks(edgeTurn);edge=0}
+                    invalidate();return true
+                }
                 if(folder!=null)return true
                 if(moved&&abs(dx)>abs(dy)){swiping=true;progress=(startProgress-dx/(width*.78f).coerceAtLeast(1f)).coerceIn(0f,(count-1).toFloat());if(reduced)progress=progress.roundToInt().toFloat();invalidate()}
                 return true}

@@ -31,9 +31,28 @@ class WorkspaceTest {
         assertTrue(w.move(Slot(0,5,1),Slot(0,6)))
         assertEquals(Item.App("b"),w.pages[0][5]);assertEquals(Item.App("a"),w.pages[0][6]);assertEquals(Item.App("c"),w.dock[0])
     }
-    @Test fun rejectedFolderToDockKeepsData(){
-        val w=Workspace();val f=Item.Folder("f","Папка 1", mutableListOf("a","b"));w.pages[0][7]=f
-        assertFalse(w.move(Slot(0,7),Slot(-1,1)));assertSame(f,w.pages[0][7])
+    @Test fun folderCanMoveIntoDockAndSurviveRestart(){
+        val w=Workspace();val f=Item.Folder("f","Папка 1", mutableListOf("a","b","c"));w.pages[0][7]=f;w.nextFolder=2
+        w.pages[0][8]=Item.App("d");w.dock[1]=Item.App("e")
+        assertTrue(w.move(Slot(0,7),Slot(-1,1)));assertSame(f,w.dock[1]);assertEquals(Item.App("e"),w.pages[0][7])
+        assertTrue(w.move(Slot(0,8),Slot(-1,1)));assertEquals(listOf("a","b","c","d"),f.apps)
+        assertTrue(w.reorderFolder(Slot(-1,1,0),Slot(-1,1,2)));assertEquals(listOf("c","b","a","d"),f.apps)
+        assertEquals(Slot(-1,1,2),w.locate("a"))
+        val restored=Workspace().apply{reconcile(listOf("a","b","c","d","e"),emptyList(),w.json())}
+        assertEquals(w.json(),restored.json())
+        assertTrue(restored.move(Slot(-1,1,2),Slot(0,2)));assertEquals(Item.App("a"),restored.pages[0][2])
+    }
+    @Test fun reorderDesktopFolderDoesNotMoveOrCollapseIt(){
+        val w=Workspace();val f=Item.Folder("f","Папка 1",mutableListOf("a","b","c","d"));w.pages[0][7]=f
+        assertTrue(w.reorderFolder(Slot(0,7,0),Slot(0,7,3)));assertEquals(listOf("d","b","c","a"),f.apps)
+        assertFalse(w.reorderFolder(Slot(0,7,0),Slot(0,7,9)))
+        assertFalse(w.reorderFolder(Slot(0,7,0),Slot(0,8,1)))
+        assertSame(f,w.pages[0][7]);assertEquals(1,w.pages.size)
+    }
+    @Test fun twoMemberDockFolderCollapsesWhenChildLeaves(){
+        val w=Workspace();w.dock[3]=Item.Folder("f","Папка 1",mutableListOf("a","b"))
+        assertTrue(w.move(Slot(-1,3,0),Slot(0,4)))
+        assertEquals(Item.App("b"),w.dock[3]);assertEquals(Item.App("a"),w.pages[0][4])
     }
     @Test fun restartRetainsExactPageCellsFoldersDockAndActivePage(){
         val w=Workspace();w.pages[0][7]=Item.App("a");w.pages.add(w.blank())
