@@ -446,7 +446,7 @@ class MainActivity:Activity(){
         if(folderEditor!=null)return
         val f=workspace.get(slot) as? Item.Folder ?: return
         if(deck.folderTitleBounds(slot)==null)return
-        val overlay=FrameLayout(this).apply{setOnClickListener{finishFolderRename(false)}}
+        val overlay=FrameLayout(this).apply{setOnClickListener{finishFolderRename(true)}}
         val pill=LinearLayout(this).apply{
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;isClickable=true
             background=GradientDrawable().apply{setColor(0xFF363636.toInt());cornerRadius=dp(22f).toFloat()}
