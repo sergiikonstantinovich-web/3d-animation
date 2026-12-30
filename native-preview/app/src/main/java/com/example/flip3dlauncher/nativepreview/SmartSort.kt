@@ -44,6 +44,10 @@ internal object AppClassifier {
         if(app.platformCategory==0)return SmartCategory.GAMES
         if(packageIs("org.telegram.messenger","com.whatsapp","com.viber.voip","com.discord","com.vkontakte.android","com.facebook.orca","com.google.android.gm","com.microsoft.office.outlook","com.skype.raider","com.instagram.android","com.snapchat.android","com.twitter.android","com.facebook.katana","com.zhiliaoapp.musically","com.tencent.mm")
             ||app.id==PHONE||has("telegram|whatsapp|viber|discord|instagram|facebook|messenger|chat|wechat|signal|snapchat|skype|mail|email|vk|tiktok|телефон|контакты|сообщения|почта|чаты|вконтакте|одноклассники|телеграм","мессендж|соцсет|сообщен"))return SmartCategory.COMMUNICATION
+        // Food and delivery are more specific than the generic Uber/market rules.
+        if(packageIs("ru.foodfox.client","ru.yandex.eda","ru.yandex.lavka","com.deliveryclub","com.ubercab.eats","com.mcdonalds.app")
+            ||has("food|eats|restaurant|recipe|cooking|еда|рецепты","ресторан|кулинар|рецепт")||phrase("доставка еды","яндекс еда","яндекс лавка"))return SmartCategory.FOOD
+        if(packageIs("com.amazon.avod.thirdpartyclient"))return SmartCategory.VIDEO
         if(packageIs("ru.ozon.app.android","com.wildberries.ru","ru.beru.android","com.alibaba.aliexpresshd","com.amazon.mShop.android.shopping".lowercase(Locale.ROOT),"ru.avito","ru.yandex.market","com.ebay.mobile","com.temu")
             ||has("shopping|shop|marketplace|ozon|wildberries|aliexpress|avito|amazon|ebay|temu|авито|озон|вайлдберриз","покупк|магазин|маркетплейс|товар")||phrase("яндекс маркет","яндекс.маркет"))return SmartCategory.SHOPPING
         if(packageIs("com.google.android.apps.maps","ru.yandex.yandexmaps","ru.yandex.yandexnavi","ru.yandex.taxi","ru.dublgis.dgismobile","com.ubercab","com.citymobil","ru.rzd.passenger","com.booking","com.trivago","ru.aviasales")
@@ -60,8 +64,6 @@ internal object AppClassifier {
         if(has("news|rss|newspaper|новости","новост|газет"))return SmartCategory.NEWS
         if(packageIs("com.duolingo","org.khanacademy.android","org.coursera.android","com.udemy.android")
             ||has("learning|education|study|duolingo|coursera|udemy|school|dictionary|обучение|учеба","образован|словар|учебн|обучен"))return SmartCategory.LEARNING
-        if(packageIs("ru.foodfox.client","ru.yandex.eda","ru.yandex.lavka","com.deliveryclub","com.ubercab.eats","com.mcdonalds.app")
-            ||has("food|eats|restaurant|recipe|cooking|еда|рецепты","ресторан|кулинар|рецепт")||phrase("доставка еды","яндекс еда","яндекс лавка"))return SmartCategory.FOOD
         if(has("health|medical|medicine|pharmacy|doctor|clinic|meditation|здоровье|аптека","медицин|аптек|клиник|здоров|медитац"))return SmartCategory.HEALTH
         if(has("settings|calculator|clock|files|filemanager|browser|security|vpn|flashlight|accessibility|tools|utility|utilities|настройки|часы|браузер|файлы","калькулятор|фонарик|безопасност|инструмент|доступност"))return SmartCategory.TOOLS
         // Android appCategory is coarse and may be absent. Match only documented values.
