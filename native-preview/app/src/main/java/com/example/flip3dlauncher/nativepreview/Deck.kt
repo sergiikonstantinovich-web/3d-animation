@@ -13,7 +13,7 @@ import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.*
 
-internal data class AppInfo(val id:String,val label:String,val icon:Bitmap?,val intent:android.content.Intent,val glyph:String="✦")
+internal data class AppInfo(val id:String,val label:String,val icon:Bitmap?,val intent:android.content.Intent,val glyph:String="✦",val loadingIcon:Boolean=false)
 internal class Deck(context:Context):View(context){
     lateinit var model:Workspace
     var catalog:Map<String,AppInfo> = emptyMap()
@@ -145,9 +145,9 @@ internal class Deck(context:Context):View(context){
     private fun icon(c:Canvas,item:Item,iconRect:RectF){
         fill(c,iconRect,iconRect.width()*.27f,0x32FFFFFF)
         when(item){
-            is Item.App->{val info=catalog[item.id];val bmp=info?.icon;if(bmp!=null){paint.alpha=255;paint.shader=null;c.drawBitmap(bmp,null,iconRect,paint)}else glyph(c,info?.glyph?:label(item).take(1),iconRect.centerX(),iconRect.centerY(),iconRect.width()*.48f)}
+            is Item.App->{val info=catalog[item.id];val bmp=info?.icon;if(bmp!=null){paint.alpha=255;paint.shader=null;c.drawBitmap(bmp,null,iconRect,paint)}else if(info?.loadingIcon==true)glyph(c,"···",iconRect.centerX(),iconRect.centerY(),iconRect.width()*.32f) else glyph(c,info?.glyph?:label(item).take(1),iconRect.centerX(),iconRect.centerY(),iconRect.width()*.48f)}
             is Item.Folder->{val n=iconRect.width()*.36f;val gap=iconRect.width()*.06f;val x=iconRect.left+(iconRect.width()-2*n-gap)/2;val y=iconRect.top+(iconRect.height()-2*n-gap)/2
-                for(i in 0 until min(4,item.apps.size)){val rr=RectF(x+(i%2)*(n+gap),y+(i/2)*(n+gap),x+(i%2)*(n+gap)+n,y+(i/2)*(n+gap)+n);val info=catalog[item.apps[i]];if(info?.icon!=null){paint.alpha=255;c.drawBitmap(info.icon,null,rr,paint)}else glyph(c,info?.glyph?:"✦",rr.centerX(),rr.centerY(),n*.7f)}
+                for(i in 0 until min(4,item.apps.size)){val rr=RectF(x+(i%2)*(n+gap),y+(i/2)*(n+gap),x+(i%2)*(n+gap)+n,y+(i/2)*(n+gap)+n);val info=catalog[item.apps[i]];if(info?.icon!=null){paint.alpha=255;c.drawBitmap(info.icon,null,rr,paint)}else if(info?.loadingIcon==true)fill(c,rr,n*.22f,0x38FFFFFF) else glyph(c,info?.glyph?:"✦",rr.centerX(),rr.centerY(),n*.7f)}
             }
         }
     }

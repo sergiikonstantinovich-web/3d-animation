@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.graphics.*
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
@@ -45,7 +46,6 @@ class MainActivity:Activity(){
     private var wallMode=WallMotionMode.TILT
     private var resumed=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
-    private lateinit var loading:TenetLoadingView
     private var drawerRefresh:(()->Unit)?=null
     private var dialog:android.app.Dialog?=null
     private data class FolderEditor(val slot:Slot,val folder:Item.Folder,val overlay:FrameLayout,val field:EditText)
@@ -71,10 +71,11 @@ class MainActivity:Activity(){
     }
     private fun showBeforeUnlock(){
         waitingForUnlock=true
-        window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK
-        // Do not access credential-encrypted preferences, app list, or saved layout before first unlock.
-        // Never set showWhenLocked: Android owns the lockscreen and HOME handoff.
-        setContentView(TenetLoadingView(this,true,"Разблокируйте устройство"))
+        // Nothing private is read before unlock. Show only the system wallpaper, no splash or prompt.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT
+        setContentView(FrameLayout(this))
         val filter=IntentFilter(Intent.ACTION_USER_UNLOCKED)
         unlockReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(unlockReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(unlockReceiver,filter)}.isSuccess
         resumeAfterUnlock()
@@ -82,6 +83,7 @@ class MainActivity:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         if(!userUnlocked()){showBeforeUnlock();return}
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
         wallMode=WallMotionMode.defaultFor(wallpaper)
@@ -98,9 +100,6 @@ class MainActivity:Activity(){
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
-        loading=TenetLoadingView(this,reduced).apply{visibility=View.GONE;contentDescription="TENET Studio — загрузка приложений"}
-        root.addView(loading,FrameLayout.LayoutParams(-1,-1))
-        main.postDelayed({if(!ready&&!isDestroyed&&refreshPending)loading.visibility=View.VISIBLE},250)
         val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
         catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
         refreshApps()
@@ -181,8 +180,9 @@ class MainActivity:Activity(){
         for(i in 0 until rows.length()){
             val row=rows.getJSONObject(i);val id=row.getString("id")
             val intent=Intent.parseUri(row.getString("intent"),Intent.URI_INTENT_SCHEME)
-            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"))
-            icons[id]=row.optString("icon")
+            val name=row.optString("icon")
+            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"),loadingIcon=name.isNotBlank())
+            icons[id]=name
         }
         val layout=Workspace().apply{reconcile(apps.keys,emptyList(),saved)}
         // Never show a stale catalog that would prune or rearrange the saved workspace.
@@ -192,7 +192,7 @@ class MainActivity:Activity(){
             val name=icons[id].orEmpty()
             if(!name.matches(Regex("[a-f0-9]{64}\\.png")))continue
             val bitmap=runCatching{AtomicFile(File(File(cacheDir,"original-icons-v1"),name)).openRead().use{BitmapFactory.decodeStream(it)}}.getOrNull()
-            if(bitmap!=null)apps[id]=app.copy(icon=bitmap)
+            if(bitmap!=null)apps[id]=app.copy(icon=bitmap,loadingIcon=false)
         }
         apps
     }.getOrNull()
@@ -243,8 +243,20 @@ class MainActivity:Activity(){
         if(changed){
             finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
         }else deck.updateCatalog(apps)
-        loading.visibility=View.GONE
         drawerRefresh?.invoke()
+    }
+    // Only the startup path publishes batches. Preserve already visible cached
+    // pixels until the authoritative decode for that icon completes.
+    private fun publishStartupProgress(apps:Map<String,AppInfo>,defaults:List<String>){
+        val snapshot=LinkedHashMap(apps)
+        main.post{
+            if(isDestroyed||isFinishing)return@post
+            val merged=snapshot.mapValuesTo(linkedMapOf()){(id,app)->
+                val cached=catalog[id]?.icon
+                if(app.loadingIcon&&cached!=null)app.copy(icon=cached,loadingIcon=false) else app
+            }
+            applyCatalog(merged,defaults)
+        }
     }
     private fun refreshApps(){
         if(refreshPending||isFinishing||isDestroyed)return
@@ -261,16 +273,21 @@ class MainActivity:Activity(){
                 val (entries,defaults)=loadCatalog()
                 check(entries.isNotEmpty())
                 freshEntries=entries
-                val apps=entries.mapValuesTo(linkedMapOf()){it.value.app}
+                val apps=entries.mapValuesTo(linkedMapOf()){it.value.app.copy(loadingIcon=it.value.source!=null)}
                 val layout=Workspace().apply{reconcile(entries.keys,defaults,saved)}
                 val priority=layout.startupIds()
-                fun addIcon(id:String){val entry=entries[id]?:return;apps[id]=entry.app.copy(icon=runCatching{cachedIcon(entry.source,pending)}.getOrNull())}
+                fun addIcon(id:String){val entry=entries[id]?:return;apps[id]=entry.app.copy(icon=runCatching{cachedIcon(entry.source,pending)}.getOrNull(),loadingIcon=false)}
                 if(first){
-                    // Publish the entire catalog (including launch intents) as soon as the
-                    // dock/current page icons are ready; other pages decode off the UI thread.
-                    priority.forEach(::addIcon)
-                    val initial=LinkedHashMap(apps)
-                    main.post{if(!isDestroyed&&!isFinishing)applyCatalog(initial,defaults)}
+                    // The layout is visible before any Fresh icon decode. Fill the dock
+                    // and visible page in small groups; defer the rest until afterward.
+                    publishStartupProgress(apps,defaults)
+                    priority.chunked(6).forEach{batch->
+                        batch.forEach(::addIcon)
+                        publishStartupProgress(apps,defaults)
+                    }
+                    // Store the useful first-screen cache before the other pages finish.
+                    persistIcons(pending);pending.clear()
+                    if(!Thread.currentThread().isInterrupted)writeStartupCatalog(entries)
                 }
                 val remaining=if(first)entries.keys-priority.toSet() else entries.keys
                 remaining.forEach(::addIcon)
@@ -280,7 +297,7 @@ class MainActivity:Activity(){
                 refreshPending=false;if(isDestroyed||isFinishing)return@post
                 result.onSuccess{(apps,defaults)->
                     applyCatalog(apps,defaults);lastCatalogRefresh=SystemClock.elapsedRealtime()
-                }.onFailure{loading.visibility=View.GONE;toast("Не удалось обновить приложения")}
+                }.onFailure{toast("Не удалось обновить приложения")}
                 if(refreshAgain){refreshAgain=false;refreshApps()}
             }
             persistIcons(pending)
