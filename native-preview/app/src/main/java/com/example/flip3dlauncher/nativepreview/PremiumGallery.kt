@@ -64,8 +64,34 @@ internal class PremiumGallery(
         val options=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         Wall.entries.forEach{w->val chip=action(w.title+(if(w.paid)" ◆" else "")){selected=w;preview.select(w);update()}
             chips[w]=chip;options.addView(chip,LinearLayout.LayoutParams(-2,dp(43f)).apply{marginEnd=dp(6f)})}
-        scroller.addView(options);root.addView(scroller)
-        scroller.post{chips[selected]?.let{scroller.smoothScrollTo(it.left-dp(8f),0)}}
+        scroller.addView(options)
+        // Keep navigation affordances visible even when the last chip is fully clipped.
+        val navigation=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
+        fun scrollOptions(direction:Int) {
+            scroller.smoothScrollBy(direction*maxOf(dp(80f),scroller.width-dp(36f)),0)
+        }
+        val previous=action("‹"){scrollOptions(-1)}.apply{
+            textSize=26f;contentDescription="Предыдущие обои"
+        }
+        val next=action("›"){scrollOptions(1)}.apply{
+            textSize=26f;contentDescription="Следующие обои"
+        }
+        navigation.addView(previous,LinearLayout.LayoutParams(dp(44f),dp(48f)).apply{marginEnd=dp(5f)})
+        navigation.addView(scroller,LinearLayout.LayoutParams(0,dp(48f),1f))
+        navigation.addView(next,LinearLayout.LayoutParams(dp(44f),dp(48f)).apply{marginStart=dp(5f)})
+        root.addView(navigation,LinearLayout.LayoutParams(-1,dp(48f)))
+        fun updateArrows(){
+            previous.isEnabled=scroller.canScrollHorizontally(-1)
+            next.isEnabled=scroller.canScrollHorizontally(1)
+            previous.alpha=if(previous.isEnabled)1f else .35f
+            next.alpha=if(next.isEnabled)1f else .35f
+        }
+        scroller.setOnScrollChangeListener{_,_,_,_,_->updateArrows()}
+        scroller.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->updateArrows()}
+        scroller.post{
+            chips[selected]?.let{scroller.scrollTo(it.left-dp(8f),0)}
+            updateArrows()
+        }
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
