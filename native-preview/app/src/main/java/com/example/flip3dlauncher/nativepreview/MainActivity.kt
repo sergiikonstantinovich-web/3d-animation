@@ -4,12 +4,19 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
+import android.content.res.Resources
+import android.graphics.drawable.BitmapDrawable
+import android.util.TypedValue
 import android.content.pm.ResolveInfo
 import android.util.AtomicFile
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
 import android.graphics.*
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
@@ -32,13 +39,17 @@ class MainActivity:Activity(){
     private val workspace=Workspace()
     private val main=Handler(Looper.getMainLooper())
     private val loader=Executors.newSingleThreadExecutor()
+    private val wallpaperWriter=Executors.newSingleThreadExecutor()
+    private val wallpaperRequest=java.util.concurrent.atomic.AtomicInteger(0)
+    private var waitingForUnlock=false;private var recreatingAfterUnlock=false;private var unlockReceiverRegistered=false
+    private val unlockReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){if(intent.action==Intent.ACTION_USER_UNLOCKED)resumeAfterUnlock()}}
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
     private lateinit var wallpaperMotion:WallpaperMotion
     private var wallpaper=Wall.NONE
+    private var wallMode=WallMotionMode.TILT
     private var resumed=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
-    private lateinit var loading:ProgressBar
     private var drawerRefresh:(()->Unit)?=null
     private var dialog:android.app.Dialog?=null
     private data class FolderEditor(val slot:Slot,val folder:Item.Folder,val overlay:FrameLayout,val field:EditText)
@@ -53,12 +64,33 @@ class MainActivity:Activity(){
     private fun dp(v:Float)=(v*resources.displayMetrics.density).roundToInt()
     private fun glass(radius:Float=20f)=GradientDrawable().apply{setColor(0x35FFFFFF);cornerRadius=dp(radius).toFloat();setStroke(dp(1f),0x40FFFFFF)}
     private fun txt(s:String,size:Float=14f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.WHITE);includeFontPadding=false;gravity=Gravity.CENTER}
-    private fun button(s:String,action:()->Unit)=txt(s,12f).apply{background=glass(18f);setPadding(dp(13f),dp(11f),dp(13f),dp(11f));setOnClickListener{action()}}
+    private fun button(s:String,action:()->Unit)=txt(s,12f).apply{background=glass(18f);setPadding(dp(13f),dp(11f),dp(13f),dp(11f));onPress{action()}}
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
+    private fun userUnlocked()=getSystemService(UserManager::class.java)?.isUserUnlocked==true
+    private fun resumeAfterUnlock(){
+        if(waitingForUnlock&&userUnlocked()&&!recreatingAfterUnlock&&!isFinishing&&!isDestroyed){
+            recreatingAfterUnlock=true
+            recreate()
+        }
+    }
+    private fun showBeforeUnlock(){
+        waitingForUnlock=true
+        // Nothing private is read before unlock. Show only the system wallpaper, no splash or prompt.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT
+        setContentView(FrameLayout(this))
+        val filter=IntentFilter(Intent.ACTION_USER_UNLOCKED)
+        unlockReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(unlockReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(unlockReceiver,filter)}.isSuccess
+        resumeAfterUnlock()
+    }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        if(!userUnlocked()){showBeforeUnlock();return}
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
+        wallMode=WallMotionMode.defaultFor(wallpaper)
         val oldEffect=legacyEffect(prefs.getString("theme_id",null))
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()
@@ -66,47 +98,93 @@ class MainActivity:Activity(){
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onDrawer={showDrawer()};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
-        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper)}
+        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
         header.addView(button("▦ Приложения"){showDrawer()})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
-        loading=ProgressBar(this).apply{isIndeterminate=true;visibility=View.GONE;contentDescription="Загрузка приложений";indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)}
-        root.addView(loading,FrameLayout.LayoutParams(dp(42f),dp(42f),Gravity.CENTER))
-        main.postDelayed({if(!ready&&!isDestroyed&&refreshPending)loading.visibility=View.VISIBLE},250)
         val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
         catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
         refreshApps()
     }
     private fun icon(drawable:Drawable?):Bitmap?=runCatching{
         if(drawable==null)return null
-        val size=dp(56f).coerceIn(64,160);Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{b->val c=Canvas(b);val old=Rect(drawable.bounds);drawable.setBounds(0,0,size,size);drawable.draw(c);drawable.bounds=old}
+        val size=dp(56f).coerceIn(64,160)
+        val raw=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+        try{
+            val old=Rect(drawable.bounds)
+            try{drawable.setBounds(0,0,size,size);drawable.draw(Canvas(raw))}finally{drawable.bounds=old}
+            // Rasterize the launcher-owned shape once, not on animation frames.
+            // Preserve all source colors and transparency; no themed border or tint.
+            Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{rounded->
+                val brush=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply{
+                    shader=BitmapShader(raw,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+                }
+                val edge=size.toFloat();val radius=edge*.24f
+                Canvas(rounded).drawRoundRect(0f,0f,edge,edge,radius,radius,brush)
+            }
+        }finally{raw.recycle()}
     }.getOrNull()
     private data class CatalogEntry(val app:AppInfo,val source:ResolveInfo?)
     private data class CatalogLoad(val entries:Map<String,CatalogEntry>,val defaults:List<String>)
+    // Do not call OEM getDrawable for the primary path. Decode raster bytes or
+    // inflate drawable XML against a plain Android Resources object.
+    @Suppress("DEPRECATION")
+    private fun directIcon(res:Resources,id:Int):Bitmap?=runCatching{
+        val plain=Resources(res.assets,resources.displayMetrics,resources.configuration)
+        val value=TypedValue()
+        plain.getValue(id,value,true)
+        val path=value.string?.toString()?.lowercase(Locale.ROOT).orEmpty()
+        if(path.endsWith(".xml")){
+            plain.getXml(id).use{parser->icon(Drawable.createFromXml(plain,parser,null))}
+        }else if(path.endsWith(".png")||path.endsWith(".webp")||path.endsWith(".jpg")||path.endsWith(".jpeg")){
+            val bitmap=plain.openRawResource(id).use{input->BitmapFactory.decodeStream(input)}?:return@runCatching null
+            try{icon(BitmapDrawable(plain,bitmap))}finally{bitmap.recycle()}
+        }else null
+    }.getOrNull()
     private fun originalIcon(info:ResolveInfo):Bitmap?{
         val activity=info.activityInfo
         val id=info.iconResource
         val resId=if(id!=0) id else activity.applicationInfo.icon
-        // Load the app's own resource, not the OEM launcher/PM themed icon.
-        val res=runCatching{packageManager.getResourcesForApplication(activity.applicationInfo)}.getOrNull()?:return null
-        for(candidate in listOf(resId,activity.icon,activity.applicationInfo.icon).filter{it!=0}.distinct()){
+        // A fresh public ApplicationInfo describes only the APK's resource paths.
+        // Do not copy installed ApplicationInfo's OEM/RRO overlay metadata.
+        val installed=activity.applicationInfo
+        val original=ApplicationInfo().apply{
+            packageName=installed.packageName
+            uid=installed.uid
+            sourceDir=installed.sourceDir
+            publicSourceDir=installed.publicSourceDir?:installed.sourceDir
+            splitSourceDirs=installed.splitSourceDirs
+            splitPublicSourceDirs=installed.splitPublicSourceDirs?:installed.splitSourceDirs
+            sharedLibraryFiles=installed.sharedLibraryFiles
+            flags=installed.flags
+            targetSdkVersion=installed.targetSdkVersion
+            icon=installed.icon
+        }
+        val candidates=listOf(resId,activity.icon,installed.icon).filter{it!=0}.distinct()
+        // AOSP resolves the supplied public paths; OEM firmware may still customize
+        // some preinstalled apps. Use the normal resource path if unavailable.
+        val sources=listOf(original,installed).mapNotNull{source->runCatching{packageManager.getResourcesForApplication(source)}.getOrNull()}
+        for(res in sources)for(candidate in candidates)directIcon(res,candidate)?.let{return it}
+        // Retain a usable icon if an OEM or an unusual package disallows raw resources.
+        for(res in sources)for(candidate in candidates){
             val raw=runCatching{res.getDrawableForDensity(candidate,resources.displayMetrics.densityDpi,null)}.getOrNull()
             icon(raw)?.let{return it}
         }
         return null
     }
-    private fun cachedIcon(info:ResolveInfo?,pending:MutableList<Pair<AtomicFile,Bitmap>>):Bitmap?{
-        if(info==null)return null
+    private fun iconCacheName(info:ResolveInfo):String{
         val ai=info.activityInfo.applicationInfo
         val config=resources.configuration
         // The APK path changes on update; resource ID/config changes invalidate cached renders.
-        val identity=listOf(ai.packageName,ai.sourceDir,ai.publicSourceDir,info.iconResource,ai.icon,
+        val identity=listOf("direct-rounded-v4",ai.packageName,ai.sourceDir,ai.publicSourceDir,ai.splitPublicSourceDirs?.joinToString(","),info.iconResource,ai.icon,
             resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
-        val key=MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}
-        val dir=File(cacheDir,"original-icons-v1")
-        val file=AtomicFile(File(dir,"$key.png"))
+        return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}+".png"
+    }
+    private fun cachedIcon(info:ResolveInfo?,pending:MutableList<Pair<AtomicFile,Bitmap>>):Bitmap?{
+        if(info==null)return null
+        val file=AtomicFile(File(File(cacheDir,"original-icons-v1"),iconCacheName(info)))
         runCatching{file.openRead().use{BitmapFactory.decodeStream(it)}}.getOrNull()?.let{return it}
         // Fall back to the platform icon only if the original resource is inaccessible.
         val bitmap=originalIcon(info)?:return icon(runCatching{info.loadIcon(packageManager)}.getOrNull())
@@ -131,6 +209,58 @@ class MainActivity:Activity(){
             val files=dir.listFiles()?.filter{it.extension=="png"}.orEmpty().sortedByDescending{it.lastModified()}
             var total=0L
             files.forEach{total+=it.length();if(total>32L*1024*1024)it.delete()}
+        }
+    }
+    // The catalog cache is only a disposable, post-unlock first-frame hint.
+    // The live PackageManager scan remains authoritative and always follows.
+    private fun catalogCacheFile()=AtomicFile(File(cacheDir,"launcher-catalog-v1.json"))
+    private fun catalogCacheConfig():String{
+        val config=resources.configuration
+        return listOf("direct-rounded-v4",resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
+    }
+    private fun readStartupCatalog(saved:String?):Map<String,AppInfo>?=runCatching{
+        if(saved.isNullOrBlank())return@runCatching null
+        val document=catalogCacheFile().openRead().use{
+            if(it.available()>2*1024*1024)return@runCatching null
+            JSONObject(it.readBytes().toString(Charsets.UTF_8))
+        }
+        if(document.optInt("version")!=1||document.optString("config")!=catalogCacheConfig())return@runCatching null
+        val rows=document.getJSONArray("apps")
+        if(rows.length()==0||rows.length()>5000)return@runCatching null
+        val apps=linkedMapOf<String,AppInfo>()
+        val icons=mutableMapOf<String,String>()
+        for(i in 0 until rows.length()){
+            val row=rows.getJSONObject(i);val id=row.getString("id")
+            val intent=Intent.parseUri(row.getString("intent"),Intent.URI_INTENT_SCHEME)
+            val name=row.optString("icon")
+            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"),loadingIcon=name.isNotBlank())
+            icons[id]=name
+        }
+        val layout=Workspace().apply{reconcile(apps.keys,emptyList(),saved)}
+        // Never show a stale catalog that would prune or rearrange the saved workspace.
+        if(layout.json()!=saved)return@runCatching null
+        for(id in layout.startupIds()){
+            val app=apps[id]?:continue
+            val name=icons[id].orEmpty()
+            if(!name.matches(Regex("[a-f0-9]{64}\\.png")))continue
+            val bitmap=runCatching{AtomicFile(File(File(cacheDir,"original-icons-v1"),name)).openRead().use{BitmapFactory.decodeStream(it)}}.getOrNull()
+            if(bitmap!=null)apps[id]=app.copy(icon=bitmap,loadingIcon=false)
+        }
+        apps
+    }.getOrNull()
+    private fun writeStartupCatalog(entries:Map<String,CatalogEntry>){
+        runCatching{
+            val rows=JSONArray()
+            entries.values.forEach{entry->
+                val app=entry.app
+                rows.put(JSONObject().put("id",app.id).put("label",app.label)
+                    .put("intent",app.intent.toUri(Intent.URI_INTENT_SCHEME)).put("glyph",app.glyph)
+                    .put("icon",entry.source?.let{iconCacheName(it)}.orEmpty()))
+            }
+            val file=catalogCacheFile()
+            val out=file.startWrite()
+            try{out.write(JSONObject().put("version",1).put("config",catalogCacheConfig()).put("apps",rows).toString().toByteArray(Charsets.UTF_8));file.finishWrite(out)}
+            catch(e:Exception){file.failWrite(out)}
         }
     }
     @Suppress("DEPRECATION")
@@ -165,8 +295,20 @@ class MainActivity:Activity(){
         if(changed){
             finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
         }else deck.updateCatalog(apps)
-        loading.visibility=View.GONE
         drawerRefresh?.invoke()
+    }
+    // Only the startup path publishes batches. Preserve already visible cached
+    // pixels until the authoritative decode for that icon completes.
+    private fun publishStartupProgress(apps:Map<String,AppInfo>,defaults:List<String>){
+        val snapshot=LinkedHashMap(apps)
+        main.post{
+            if(isDestroyed||isFinishing)return@post
+            val merged=snapshot.mapValuesTo(linkedMapOf()){(id,app)->
+                val cached=catalog[id]?.icon
+                if(app.loadingIcon&&cached!=null)app.copy(icon=cached,loadingIcon=false) else app
+            }
+            applyCatalog(merged,defaults)
+        }
     }
     private fun refreshApps(){
         if(refreshPending||isFinishing||isDestroyed)return
@@ -175,19 +317,29 @@ class MainActivity:Activity(){
         val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
         loader.execute {
             val pending=mutableListOf<Pair<AtomicFile,Bitmap>>()
+            if(first){
+                readStartupCatalog(saved)?.let{cached->main.post{if(!isDestroyed&&!isFinishing&&!ready)applyCatalog(cached,emptyList())}}
+            }
+            var freshEntries:Map<String,CatalogEntry>?=null
             val result=runCatching{
                 val (entries,defaults)=loadCatalog()
                 check(entries.isNotEmpty())
-                val apps=entries.mapValuesTo(linkedMapOf()){it.value.app}
+                freshEntries=entries
+                val apps=entries.mapValuesTo(linkedMapOf()){it.value.app.copy(loadingIcon=it.value.source!=null)}
                 val layout=Workspace().apply{reconcile(entries.keys,defaults,saved)}
                 val priority=layout.startupIds()
-                fun addIcon(id:String){val entry=entries[id]?:return;apps[id]=entry.app.copy(icon=runCatching{cachedIcon(entry.source,pending)}.getOrNull())}
+                fun addIcon(id:String){val entry=entries[id]?:return;apps[id]=entry.app.copy(icon=runCatching{cachedIcon(entry.source,pending)}.getOrNull(),loadingIcon=false)}
                 if(first){
-                    // Publish the entire catalog (including launch intents) as soon as the
-                    // dock/current page icons are ready; other pages decode off the UI thread.
-                    priority.forEach(::addIcon)
-                    val initial=LinkedHashMap(apps)
-                    main.post{if(!isDestroyed&&!isFinishing)applyCatalog(initial,defaults)}
+                    // The layout is visible before any Fresh icon decode. Fill the dock
+                    // and visible page in small groups; defer the rest until afterward.
+                    publishStartupProgress(apps,defaults)
+                    priority.chunked(6).forEach{batch->
+                        batch.forEach(::addIcon)
+                        publishStartupProgress(apps,defaults)
+                    }
+                    // Store the useful first-screen cache before the other pages finish.
+                    persistIcons(pending);pending.clear()
+                    if(!Thread.currentThread().isInterrupted)writeStartupCatalog(entries)
                 }
                 val remaining=if(first)entries.keys-priority.toSet() else entries.keys
                 remaining.forEach(::addIcon)
@@ -197,10 +349,11 @@ class MainActivity:Activity(){
                 refreshPending=false;if(isDestroyed||isFinishing)return@post
                 result.onSuccess{(apps,defaults)->
                     applyCatalog(apps,defaults);lastCatalogRefresh=SystemClock.elapsedRealtime()
-                }.onFailure{loading.visibility=View.GONE;toast("Не удалось обновить приложения")}
+                }.onFailure{toast("Не удалось обновить приложения")}
                 if(refreshAgain){refreshAgain=false;refreshApps()}
             }
             persistIcons(pending)
+            if(result.isSuccess&&!Thread.currentThread().isInterrupted)freshEntries?.let(::writeStartupCatalog)
         }
     }
     private fun save(durable:Boolean=false){
@@ -234,7 +387,7 @@ class MainActivity:Activity(){
         val titleRow=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         val title=txt("Приложения",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         titleRow.addView(title,LinearLayout.LayoutParams(0,-2,1f))
-        val close=txt("×",26f).apply{background=shape(0xff1b2433.toInt(),14f);setOnClickListener{drawer.dismiss()}}
+        val close=txt("×",26f).apply{background=shape(0xff1b2433.toInt(),14f);onPress{drawer.dismiss()}}
         titleRow.addView(close,LinearLayout.LayoutParams(dp(40f),dp(40f)));box.addView(titleRow)
         val searchBox=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;background=shape(0xff202836.toInt());setPadding(dp(12f),dp(4f),dp(12f),dp(4f))}
         searchBox.addView(txt("⌕",22f),LinearLayout.LayoutParams(dp(28f),dp(40f)))
@@ -246,8 +399,8 @@ class MainActivity:Activity(){
         val list=ListView(this).apply{divider=android.graphics.drawable.ColorDrawable(0x0dFFFFFF);dividerHeight=dp(1f);setBackgroundColor(bg)}
         box.addView(list,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(5f)})
         val footer=LinearLayout(this).apply{gravity=Gravity.CENTER}
-        val theme=txt("Оформление",12f).apply{background=shape(0xff263247.toInt(),13f);setOnClickListener{drawer.dismiss();showThemes()}}
-        val home=txt(if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер",12f).apply{background=shape(0xff263247.toInt(),13f);setOnClickListener{drawer.dismiss();homeSettings()}}
+        val theme=txt("Оформление",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{drawer.dismiss();showThemes()}}
+        val home=txt(if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{drawer.dismiss();homeSettings()}}
         footer.addView(theme,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginEnd=dp(5f)})
         footer.addView(home,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginStart=dp(5f)})
         box.addView(footer,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12f)})
@@ -265,10 +418,10 @@ class MainActivity:Activity(){
                 row.addView(iconFrame,LinearLayout.LayoutParams(dp(38f),dp(38f)))
                 val name=txt(app.label,14f).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(dp(12f),0,dp(4f),0)}
                 row.addView(name,LinearLayout.LayoutParams(0,dp(42f),1f))
-                val details=txt("ⓘ",20f).apply{setTextColor(0xffaab8cf.toInt());contentDescription="О приложении ${app.label}";setOnClickListener{appInfo(app.id)}}
+                val details=txt("ⓘ",20f).apply{setTextColor(0xffaab8cf.toInt());contentDescription="О приложении ${app.label}";onPress{appInfo(app.id)}}
                 row.addView(details,LinearLayout.LayoutParams(dp(42f),dp(42f)))
                 val open={drawer.dismiss();launch(app.id)}
-                name.setOnClickListener{open()};iconFrame.setOnClickListener{open()};row.setOnClickListener{open()};return row
+                name.onPress{open()};iconFrame.onPress{open()};row.onPress{open()};return row
             }
         }
         list.adapter=adapter;count.text="Всего: ${filtered.size}"
@@ -293,7 +446,7 @@ class MainActivity:Activity(){
         if(folderEditor!=null)return
         val f=workspace.get(slot) as? Item.Folder ?: return
         if(deck.folderTitleBounds(slot)==null)return
-        val overlay=FrameLayout(this).apply{setOnClickListener{finishFolderRename(false)}}
+        val overlay=FrameLayout(this).apply{setOnClickListener{finishFolderRename(true)}}
         val pill=LinearLayout(this).apply{
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;isClickable=true
             background=GradientDrawable().apply{setColor(0xFF363636.toInt());cornerRadius=dp(22f).toFloat()}
@@ -313,7 +466,7 @@ class MainActivity:Activity(){
                 }else false
             }
         }
-        val cancel=txt("×",30f).apply{contentDescription="Отменить переименование";setOnClickListener{finishFolderRename(false)}}
+        val cancel=txt("×",30f).apply{contentDescription="Отменить переименование";onPress{finishFolderRename(false)}}
         pill.addView(edit,LinearLayout.LayoutParams(0,-1,1f))
         pill.addView(cancel,LinearLayout.LayoutParams(dp(42f),-1))
         overlay.addView(pill,FrameLayout.LayoutParams(dp(160f),dp(44f)))
@@ -369,17 +522,40 @@ class MainActivity:Activity(){
                 effect=e;palette=p;reduced=r
                 prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).apply()
                 deck.setAppearance(e,p,r);updateWallpaperMotion();toast("Оформление применено")
+                if(wallpaper==Wall.NONE&&prefs.getBoolean("native_system_wallpaper_sync",false))syncSystemWallpaper(Wall.NONE)
             },
             onHome={homeSettings()})
         dialog?.show()
     }
     private fun updateWallpaperMotion(){
         if(!::wallpaperMotion.isInitialized)return
-        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
+        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
     private fun applyWallpaper(wall:Wall){
-        wallpaper=wall;prefs.edit().putString("native_wallpaper",wall.name).apply()
-        deck.setWallpaper(wall);updateWallpaperMotion()
+        val mode=WallMotionMode.defaultFor(wall)
+        wallpaper=wall;wallMode=mode
+        prefs.edit().putString("native_wallpaper",wall.name).putBoolean("native_system_wallpaper_sync",true).apply()
+        deck.setWallpaper(wall,mode);updateWallpaperMotion()
+        syncSystemWallpaper(wall,includeLock=true)
+    }
+    private fun syncSystemWallpaper(wall:Wall,includeLock:Boolean=false){
+        if(!userUnlocked()||!::deck.isInitialized)return
+        val colors=(palettes[palette]?:effects[effect].colors).clone()
+        val phase=if(reduced)0f else swipeParallax(deck.progress,deck.count)
+        val mode=if(reduced)WallMotionMode.TILT else WallMotionMode.defaultFor(wall)
+        val dims=if(Build.VERSION.SDK_INT>=30)windowManager.currentWindowMetrics.bounds else Rect(0,0,resources.displayMetrics.widthPixels,resources.displayMetrics.heightPixels)
+        val app=applicationContext
+        val token=wallpaperRequest.incrementAndGet()
+        wallpaperWriter.execute{
+            if(token!=wallpaperRequest.get())return@execute
+            val result=runCatching{SystemWallpaperSync.set(app,wall,colors,dims.width(),dims.height(),phase,mode,includeLock){token==wallpaperRequest.get()}}
+            main.post{
+                if(!isDestroyed&&!isFinishing&&token==wallpaperRequest.get()){
+                    if(result.getOrDefault(false))toast(if(includeLock)"Обои рабочего стола и блокировки обновлены" else "Системный фон обновлён")
+                    else toast("Лаунчер обновлён; системный фон изменить не удалось")
+                }
+            }
+        }
     }
     private fun showWallpapers(){
         finishFolderRename(false);dialog?.dismiss()
@@ -389,14 +565,15 @@ class MainActivity:Activity(){
     override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}
     override fun onNewIntent(intent:Intent){
         super.onNewIntent(intent);setIntent(intent)
+        if(waitingForUnlock){resumeAfterUnlock();return}
         finishFolderRename(false);dialog?.dismiss();if(::deck.isInitialized)deck.home()
     }
     override fun onResume(){
-        super.onResume();resumed=true;updateWallpaperMotion()
+        super.onResume();if(waitingForUnlock){resumeAfterUnlock();return};resumed=true;updateWallpaperMotion()
         if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()
     }
-    override fun onPause(){resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
+    override fun onPause(){if(waitingForUnlock){super.onPause();return};resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")
-    override fun onBackPressed(){if(finishFolderRename(false)||deck.closeFolder())return;deck.home()}
-    override fun onDestroy(){if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
+    override fun onBackPressed(){if(waitingForUnlock||!::deck.isInitialized)return;if(finishFolderRename(false)||deck.closeFolder())return;deck.home()}
+    override fun onDestroy(){if(unlockReceiverRegistered)unregisterReceiver(unlockReceiver);wallpaperWriter.shutdown();if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
 }

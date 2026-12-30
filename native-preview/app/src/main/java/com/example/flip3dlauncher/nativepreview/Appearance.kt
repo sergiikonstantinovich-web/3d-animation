@@ -24,7 +24,7 @@ private fun Context.d(v:Float)=(v*resources.displayMetrics.density).roundToInt()
 private fun Context.rounded(color:Int,r:Float=20f,stroke:Int=LINE)=GradientDrawable().apply{setColor(color);cornerRadius=d(r).toFloat();setStroke(d(1f),stroke)}
 private fun Context.gradient(c:IntArray,r:Float=14f)=GradientDrawable(GradientDrawable.Orientation.TL_BR,c).apply{cornerRadius=d(r).toFloat()}
 private fun Context.caption(s:String,size:Float,color:Int=INK,bold:Boolean=false)=TextView(this).apply{text=s;textSize=size;setTextColor(color);includeFontPadding=false;if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
-private fun Context.action(s:String,fill:Int=Color.parseColor("#202733"),color:Int=CHOICE,click:()->Unit)=caption(s,13f,color,true).apply{gravity=Gravity.CENTER;minHeight=d(42f);setPadding(d(12f),d(8f),d(12f),d(8f));background=rounded(fill,15f);isClickable=true;setOnClickListener{click()}}
+private fun Context.action(s:String,fill:Int=Color.parseColor("#202733"),color:Int=CHOICE,click:()->Unit)=caption(s,13f,color,true).apply{gravity=Gravity.CENTER;minHeight=d(42f);setPadding(d(12f),d(8f),d(12f),d(8f));background=rounded(fill,15f);isClickable=true;onPress{click()}}
 private fun LinearLayout.space(n:Int){addView(View(context),LinearLayout.LayoutParams(1,context.d(n.toFloat())))}
 
 /** Native appearance screen mirroring the original dark WebView design.
@@ -97,7 +97,7 @@ internal class Appearance(
         content.addView(paletteHead);content.space(10)
         val paletteRow=LinearLayout(ctx).apply{gravity=Gravity.CENTER;background=ctx.rounded(SURFACE,20f);setPadding(ctx.d(6f),ctx.d(10f),ctx.d(6f),ctx.d(10f))}
         for(i in palettes.indices){
-            val swatch=FrameLayout(ctx).apply{isClickable=true;contentDescription=paletteNames[i];setOnClickListener{palette=i;update()}}
+            val swatch=FrameLayout(ctx).apply{isClickable=true;contentDescription=paletteNames[i];onPress{palette=i;update()}}
             val inside=View(ctx).apply{background=ctx.gradient(palettes[i]?:effects[effect].colors,100f)}
             swatch.addView(inside,FrameLayout.LayoutParams(ctx.d(34f),ctx.d(34f),Gravity.CENTER))
             swatches.add(swatch)
@@ -110,7 +110,7 @@ internal class Appearance(
         for(i in effects.indices step 2){
             val row=LinearLayout(ctx)
             for(j in i..i+1){
-                val card=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL;setPadding(ctx.d(6f),ctx.d(6f),ctx.d(6f),ctx.d(8f));isClickable=true;contentDescription=effects[j].title+", "+descriptions[j];setOnClickListener{effect=j;update()}}
+                val card=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL;setPadding(ctx.d(6f),ctx.d(6f),ctx.d(6f),ctx.d(8f));isClickable=true;contentDescription=effects[j].title+", "+descriptions[j];onPress{effect=j;update()}}
                 val graphic=EffectGraphic(ctx,j)
                 card.addView(graphic,LinearLayout.LayoutParams(-1,ctx.d(89f)))
                 card.space(8)

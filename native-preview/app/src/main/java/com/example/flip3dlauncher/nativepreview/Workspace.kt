@@ -30,9 +30,10 @@ internal class Workspace {
     private fun take(s: Slot): Item? {
         val item=get(s) ?: return null
         if(s.child >= 0) {
-            val f=pages[s.page][s.index] as Item.Folder
+            val parent=s.copy(child=-1)
+            val f=get(parent) as? Item.Folder ?: return null
             f.apps.removeAt(s.child)
-            if(f.apps.size < 2) set(s, f.apps.firstOrNull()?.let{Item.App(it)})
+            if(f.apps.size < 2) set(parent, f.apps.firstOrNull()?.let{Item.App(it)})
         } else set(s,null)
         return item
     }
@@ -43,7 +44,11 @@ internal class Workspace {
         pages.add(blank()); return Slot(pages.lastIndex,0)
     }
     fun locate(id:String): Slot? {
-        for(i in dock.indices) if((dock[i] as? Item.App)?.id==id) return Slot(-1,i)
+        for(i in dock.indices) when(val v=dock[i]){
+            is Item.App -> if(v.id==id)return Slot(-1,i)
+            is Item.Folder -> {val k=v.apps.indexOf(id);if(k>=0)return Slot(-1,i,k)}
+            else -> {}
+        }
         for(p in pages.indices) for(i in pages[p].indices) when(val v=pages[p][i]){
             is Item.App -> if(v.id==id)return Slot(p,i)
             is Item.Folder -> {val k=v.apps.indexOf(id);if(k>=0)return Slot(p,i,k)}
@@ -51,15 +56,25 @@ internal class Workspace {
         }
         return null
     }
+    fun reorderFolder(src:Slot,dst:Slot):Boolean{
+        if(src.child<0||dst.child<0||src.page!=dst.page||src.index!=dst.index||src.child==dst.child)return false
+        val f=get(src.copy(child=-1)) as? Item.Folder?:return false
+        if(src.child !in f.apps.indices||dst.child !in f.apps.indices)return false
+        java.util.Collections.swap(f.apps,src.child,dst.child)
+        return true
+    }
     fun move(src:Slot,dst:Slot):Boolean {
+        if(dst.child>=0)return reorderFolder(src,dst)
         val item=get(src) ?: return false
-        if(src==dst || dst.child>=0 || (src.page==dst.page && src.index==dst.index))return false
+        if(src==dst || (src.page==dst.page && src.index==dst.index))return false
         if(dst.page==-1 && dst.index !in dock.indices || dst.page>=0 && (dst.page !in pages.indices || dst.index !in 0 until PAGE_SIZE) || dst.page < -1)return false
         val other=get(dst)
-        if(item is Item.Folder && (dst.page<0 || other!=null))return false
-        if(dst.page==-1 && other!=null && src.child>=0 && pages.size>=MAX_PAGES && pages.none{it.contains(null)})return false
+        if(item is Item.Folder && dst.page>=0 && other!=null)return false
+        if(dst.page==-1 && other!=null && other !is Item.Folder && src.child>=0 && pages.size>=MAX_PAGES && pages.none{it.contains(null)})return false
         take(src)
-        if(dst.page==-1){
+        if(item is Item.App && other is Item.Folder){
+            if(item.id !in other.apps)other.apps.add(item.id)
+        }else if(dst.page==-1){
             set(dst,item)
             if(other!=null) {
                 val back=if(src.child<0)src else firstFree(active)
@@ -67,8 +82,7 @@ internal class Workspace {
             }
         } else when {
             other==null -> set(dst,item)
-            item is Item.App && other is Item.Folder -> if(item.id !in other.apps)other.apps.add(item.id)
-            item is Item.App && other is Item.App -> set(dst,Item.Folder("folder_"+java.util.UUID.randomUUID(),"Папка "+nextFolder++, mutableListOf(other.id,item.id)))
+            item is Item.App && other is Item.App -> set(dst,Item.Folder("folder_"+java.util.UUID.randomUUID(),"Папка "+firstFreeFolderNumber(), mutableListOf(other.id,item.id)))
             else -> return false
         }
         prune();return true
@@ -80,12 +94,19 @@ internal class Workspace {
     fun rename(slot:Slot,title:String):Boolean {
         val f=get(slot) as? Item.Folder ?: return false
         val t=title.trim().take(24).ifEmpty{f.title}
-        val proposed=if(t.equals("Папка",true))"Папка "+nextFolder++ else t
+        val proposed=if(t.equals("Папка",true))"Папка "+firstFreeFolderNumber(f) else t
         val n=folderNum(proposed)
-        if(n>0 && pages.flatten().filterIsInstance<Item.Folder>().any{it!==f && folderNum(it.title)==n})return false
+        if(n>0 && (dock+pages.flatten()).filterIsInstance<Item.Folder>().any{it!==f && folderNum(it.title)==n})return false
         f.title=if(n>0)"Папка $n" else proposed
         nextFolder=max(nextFolder,n+1)
         return true
+    }
+    private fun firstFreeFolderNumber(except:Item.Folder?=null):Int{
+        val used=(dock+pages.flatten()).filterIsInstance<Item.Folder>().filter{it!==except}.map{folderNum(it.title)}.toHashSet()
+        var n=1
+        while(n in used)n++
+        nextFolder=max(nextFolder,n+1)
+        return n
     }
     private fun folderNum(t:String) = Regex("^папка\\s+(\\d+)$",RegexOption.IGNORE_CASE).matchEntire(t.trim())?.groupValues?.get(1)?.toIntOrNull()?.takeIf{it in 1..1000000000} ?: 0
     fun prune(){
@@ -104,27 +125,27 @@ internal class Workspace {
         nextFolder=o?.optInt("nextFolderNumber",1)?.coerceIn(1,1000000001) ?: 1
         if(o!=null){
             val d=o.optJSONArray("dock")
-            for(i in dock.indices)dock[i]=app(d?.optJSONObject(i)?.optString("packageName"))
             val p=o.optJSONArray("pages")!!
-            for(pi in 0 until p.length().coerceAtMost(MAX_PAGES)){val a=p.optJSONObject(pi)?.optJSONArray("apps")?:continue;for(si in 0 until minOf(a.length(),PAGE_SIZE)){val n=folderNum(a.optJSONObject(si)?.optString("title").orEmpty());nextFolder=max(nextFolder,n+1)}}
+            fun reserveName(v:JSONObject?){val n=folderNum(v?.optString("title").orEmpty());nextFolder=max(nextFolder,n+1)}
+            for(i in dock.indices)reserveName(d?.optJSONObject(i))
+            for(pi in 0 until p.length().coerceAtMost(MAX_PAGES)){val a=p.optJSONObject(pi)?.optJSONArray("apps")?:continue;for(si in 0 until minOf(a.length(),PAGE_SIZE))reserveName(a.optJSONObject(si))}
             val folderIds=mutableSetOf<String>();val names=mutableSetOf<Int>()
+            fun unpack(v:JSONObject?):Item?{
+                if(v==null)return null
+                if(v.optString("type")!="folder")return app(v.optString("packageName"))
+                val subs=v.optJSONArray("apps")?:JSONArray()
+                val members=(0 until subs.length()).mapNotNull{app(subs.optJSONObject(it)?.optString("packageName"))?.id}.toMutableList()
+                if(members.size<2)return members.firstOrNull()?.let{Item.App(it)}
+                var id=v.optString("id");if(id.isBlank()||!folderIds.add(id)){id="folder_"+java.util.UUID.randomUUID();folderIds.add(id)}
+                var title=v.optString("title","Папка").take(24);val n=folderNum(title)
+                if(title.equals("Папка",true)||n>0&&!names.add(n))title="Папка "+nextFolder++
+                else if(n>0)nextFolder=max(nextFolder,n+1)
+                return Item.Folder(id,title,members)
+            }
+            for(i in dock.indices)dock[i]=unpack(d?.optJSONObject(i))
             for(pi in 0 until p.length().coerceAtMost(MAX_PAGES)){
                 val a=p.optJSONObject(pi)?.optJSONArray("apps");val row=blank()
-                for(si in row.indices){
-                    val v=a?.optJSONObject(si)?:continue
-                    if(v.optString("type")=="folder"){
-                        val subs=v.optJSONArray("apps")?:JSONArray()
-                        val members=(0 until subs.length()).mapNotNull{app(subs.optJSONObject(it)?.optString("packageName"))?.id}.toMutableList()
-                        if(members.size<2)row[si]=members.firstOrNull()?.let{Item.App(it)}
-                        else {
-                            var id=v.optString("id");if(id.isBlank()||!folderIds.add(id)){id="folder_"+java.util.UUID.randomUUID();folderIds.add(id)}
-                            var title=v.optString("title","Папка").take(24);val n=folderNum(title)
-                            if(title.equals("Папка",true)||n>0&&!names.add(n))title="Папка "+nextFolder++
-                            else if(n>0)nextFolder=max(nextFolder,n+1)
-                            row[si]=Item.Folder(id,title,members)
-                        }
-                    }else row[si]=app(v.optString("packageName"))
-                }
+                for(si in row.indices)row[si]=unpack(a?.optJSONObject(si))
                 pages.add(row)
             }
             active=o.optInt("active",0)
