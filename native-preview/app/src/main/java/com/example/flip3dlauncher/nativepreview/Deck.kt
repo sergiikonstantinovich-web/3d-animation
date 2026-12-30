@@ -13,7 +13,7 @@ import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.*
 
-internal data class AppInfo(val id:String,val label:String,val icon:Bitmap?,val intent:android.content.Intent,val glyph:String="✦",val loadingIcon:Boolean=false)
+internal data class AppInfo(val id:String,val label:String,val icon:Bitmap?,val intent:android.content.Intent,val glyph:String="✦",val loadingIcon:Boolean=false,val smartCategory:Int=-1)
 internal class Deck(context:Context):View(context){
     lateinit var model:Workspace
     var catalog:Map<String,AppInfo> = emptyMap()
