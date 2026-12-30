@@ -51,8 +51,8 @@ private class ExtraWallPainter(private val layer:((Canvas)->Unit)->Unit){
         solid(s);p.style=Paint.Style.STROKE;p.strokeWidth=w
         c.drawPath(Path().apply(block),p);p.style=Paint.Style.FILL
     }
-    private fun glow(c:Canvas,x:Float,y:Float,r:Float,inner:String,outer:String){
-        radial(x,y,r,inner,outer);c.drawCircle(x,y,r,p)
+    private fun glow(c:Canvas,x:Float,y:Float,r:Float,vararg colors:String){
+        radial(x,y,r,*colors);c.drawCircle(x,y,r,p)
     }
 
     fun abyss(){
