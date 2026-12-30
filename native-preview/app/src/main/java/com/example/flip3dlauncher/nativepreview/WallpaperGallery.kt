@@ -59,12 +59,27 @@ internal class WallpaperGallery(
         fun scrollOptions(direction:Int) {
             scroller.smoothScrollBy(direction*maxOf(dp(80f),scroller.width-dp(36f)),0)
         }
-        val previous=action("‹"){scrollOptions(-1)}.apply{
-            textSize=26f;contentDescription="Предыдущие обои"
+        fun chevron(direction:Int,description:String):View=object:View(host){
+            private val ink=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+                color=0xffd7e4f4.toInt();strokeWidth=dp(2.4f).toFloat();strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;style=Paint.Style.STROKE
+            }
+            private val line=Path()
+            init{
+                contentDescription=description;isClickable=true;isFocusable=true
+                if(android.os.Build.VERSION.SDK_INT>=26)defaultFocusHighlightEnabled=false
+                setOnClickListener{scrollOptions(direction)}
+            }
+            override fun onDraw(canvas:Canvas){
+                super.onDraw(canvas)
+                val x=width/2f;val y=height/2f;val size=dp(7f).toFloat()
+                line.reset();line.moveTo(x-direction*size*.48f,y-size);line.lineTo(x+direction*size*.48f,y);line.lineTo(x-direction*size*.48f,y+size)
+                ink.alpha=if(isPressed)190 else 255
+                canvas.drawPath(line,ink)
+            }
+            override fun drawableStateChanged(){super.drawableStateChanged();invalidate()}
         }
-        val next=action("›"){scrollOptions(1)}.apply{
-            textSize=26f;contentDescription="Следующие обои"
-        }
+        val previous=chevron(-1,"Предыдущие обои")
+        val next=chevron(1,"Следующие обои")
         navigation.addView(previous,LinearLayout.LayoutParams(dp(44f),dp(48f)).apply{marginEnd=dp(5f)})
         navigation.addView(scroller,LinearLayout.LayoutParams(0,dp(48f),1f))
         navigation.addView(next,LinearLayout.LayoutParams(dp(44f),dp(48f)).apply{marginStart=dp(5f)})
