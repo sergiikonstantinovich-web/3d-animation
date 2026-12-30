@@ -39,7 +39,7 @@ class MainActivity:Activity(){
     private var wallMode=WallMotionMode.TILT
     private var resumed=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
-    private lateinit var loading:ProgressBar
+    private lateinit var loading:TenetLoadingView
     private var drawerRefresh:(()->Unit)?=null
     private var dialog:android.app.Dialog?=null
     private data class FolderEditor(val slot:Slot,val folder:Item.Folder,val overlay:FrameLayout,val field:EditText)
@@ -60,7 +60,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
-        wallMode=readWallMode(wallpaper)
+        wallMode=WallMotionMode.defaultFor(wallpaper)
         val oldEffect=legacyEffect(prefs.getString("theme_id",null))
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()
@@ -74,8 +74,8 @@ class MainActivity:Activity(){
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
-        loading=ProgressBar(this).apply{isIndeterminate=true;visibility=View.GONE;contentDescription="Загрузка приложений";indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)}
-        root.addView(loading,FrameLayout.LayoutParams(dp(42f),dp(42f),Gravity.CENTER))
+        loading=TenetLoadingView(this,reduced).apply{visibility=View.GONE;contentDescription="TENET Studio — загрузка приложений"}
+        root.addView(loading,FrameLayout.LayoutParams(-1,-1))
         main.postDelayed({if(!ready&&!isDestroyed&&refreshPending)loading.visibility=View.VISIBLE},250)
         val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
         catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
@@ -379,15 +379,15 @@ class MainActivity:Activity(){
         if(!::wallpaperMotion.isInitialized)return
         if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
-    private fun readWallMode(wall:Wall)=WallMotionMode.from(prefs.getString("native_wall_motion_"+wall.name,null),wall)
-    private fun applyWallpaper(wall:Wall,mode:WallMotionMode){
+    private fun applyWallpaper(wall:Wall){
+        val mode=WallMotionMode.defaultFor(wall)
         wallpaper=wall;wallMode=mode
-        prefs.edit().putString("native_wallpaper",wall.name).putString("native_wall_motion_"+wall.name,mode.name).apply()
+        prefs.edit().putString("native_wallpaper",wall.name).apply()
         deck.setWallpaper(wall,mode);updateWallpaperMotion()
     }
     private fun showWallpapers(){
         finishFolderRename(false);dialog?.dismiss()
-        dialog=WallpaperGallery(this,wallpaper,reduced,modeFor={readWallMode(it)},applyWall={w,m->applyWallpaper(w,m)})
+        dialog=WallpaperGallery(this,wallpaper,reduced,applyWall={applyWallpaper(it)})
         dialog?.show()
     }
     override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}
