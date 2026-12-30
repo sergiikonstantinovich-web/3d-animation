@@ -36,7 +36,7 @@ internal class Deck(context:Context):View(context){
     private var gradient:LinearGradient?=null
     private var wallArt:WallArt?=null
     private var wallTiltX=0f;private var wallTiltY=0f
-    fun setWallpaper(wall:Wall){wallArt=if(wall==Wall.NONE)null else WallArt(wall);wallTiltX=0f;wallTiltY=0f;invalidate()}
+    fun setWallpaper(wall:Wall){wallArt=if(wall==Wall.NONE)null else WallArt(resources,wall);wallTiltX=0f;wallTiltY=0f;invalidate()}
     fun setWallpaperTilt(x:Float,y:Float){if(wallArt==null||reduced)return;wallTiltX=x;wallTiltY=y;postInvalidateOnAnimation()}
     private var dockWidth=0f;private var dockFrom=0f;private var dockTarget=0f;private var dockStarted=0L
     private data class PageImage(val sharp:Bitmap,var soft:Bitmap?=null)

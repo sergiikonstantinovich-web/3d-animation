@@ -1,6 +1,7 @@
 package com.example.flip3dlauncher.nativepreview
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.*
 import android.hardware.*
 import android.view.*
@@ -12,7 +13,11 @@ internal enum class Wall(val title:String,val description:String,val paid:Boolea
     AURORA("Аврора","Северное сияние над горами",false),
     NEON("Неоновый город","Глубина ночного мегаполиса",true),
     ORBIT("Орбита","Кольца планеты и звёзды",true),
-    SAKURA("Сакура","Авторская аниме-героиня и цветущая ночь",true);
+    SAKURA("Сакура","Авторская аниме-героиня и цветущая ночь",true),
+    MOON_MAIDEN("Лунная героиня","Авторская аниме-иллюстрация · три слоя",true),
+    ABYSS("Глубина","Светящиеся медузы и морские глубины",true),
+    DUNES("Дюны","Закат над пустыней",true),
+    FOREST("Зачарованный лес","Лунный лес, река и светлячки",true);
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
 }
 internal fun allowedWallpaper(wall:Wall,premium:Boolean)=!wall.paid||premium
@@ -53,7 +58,7 @@ internal class WallpaperMotion(private val context:Context,private val changed:(
 }
 
 /** Rasterize the original artwork into three layers once; per frame only bitmap transforms. */
-internal class WallArt(private val wall:Wall,private val quality:Int=600){
+internal class WallArt(private val resources:Resources,private val wall:Wall,private val quality:Int=600){
     private val layers=ArrayList<Bitmap>(3)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val target=RectF()
@@ -74,9 +79,51 @@ internal class WallArt(private val wall:Wall,private val quality:Int=600){
         Canvas(b).apply{scale(b.width/this@WallArt.width,b.height/this@WallArt.height);draw(this)}
         b.prepareToDraw();layers.add(b)
     }
+    // Raster art is decoded only during layer construction, never on motion frames.
+    private fun illustration(c:Canvas,id:Int,r:RectF){
+        val b=BitmapFactory.decodeResource(resources,id)
+        if(b!=null){
+            paint.shader=null;paint.alpha=255;paint.style=Paint.Style.FILL
+            c.drawBitmap(b,null,r,paint)
+            b.recycle()
+        }
+    }
+    private fun moonMaiden(){
+        layer{c->
+            // Background: sunset mountain town, no character in this layer.
+            solid("#172143");c.drawRect(0f,0f,width,height,paint)
+            illustration(c,R.drawable.anime_moon_bg,RectF(-60f,0f,540f,900f))
+        }
+        layer{c->
+            // Transparent illustrated adult heroine moves on her own depth plane.
+            illustration(c,R.drawable.anime_moon_hero,RectF(-4f,162f,484f,894f))
+        }
+        layer{c->
+            // Petals and glints nearest the viewer move faster than the character.
+            val r=Random(290)
+            repeat(24){i->
+                val x=r.nextFloat()*width
+                val y=r.nextFloat()*height
+                if(x in 108f..370f&&y in 190f..640f)return@repeat
+                val size=2f+r.nextFloat()*5f
+                c.save();c.rotate(r.nextFloat()*180f,x,y)
+                oval(c,x-size*.72f,y-size*1.2f,x+size*.72f,y+size*.75f,if(i%3==0)"#b9ffd4e3" else "#8cda89b9")
+                c.restore()
+            }
+            for(i in 0..5){
+                val x=if(i%2==0)35f+i*7 else 440f-i*6
+                val y=280f+i*100
+                circle(c,x,y,2.6f,"#c5c5e4ff")
+                line(c,"#88bdd9fe",.8f,x-5,y,x+5,y);line(c,"#88bdd9fe",.8f,x,y-5,x,y+5)
+            }
+        }
+    }
     private fun build(){
         if(layers.isNotEmpty())return
+        if(buildExtraWall(wall.name,::layer))return
         when(wall){
+            Wall.MOON_MAIDEN->moonMaiden()
+            Wall.ABYSS,Wall.DUNES,Wall.FOREST->Unit // rendered by buildExtraWall above
             Wall.NONE->return
             Wall.AURORA->{
                 layer{c->grad(0f,0f,440f,900f,"#06142d","#12365a","#28625e");c.drawRect(0f,0f,480f,900f,paint);stars(c,22,125,630f)

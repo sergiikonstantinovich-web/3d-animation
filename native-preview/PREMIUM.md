@@ -1,8 +1,8 @@
-# Premium 3.1.0 preview
+# Premium 3.1.1 preview
 
 This branch is separate from main. Debug has package suffix .premiumpreview, a clear demo label and a simulated purchase. No real payment SDK is included in debug. Existing released APK and signing workflow remain unchanged.
 
-All previously free features, all 12 transitions and the existing theme backgrounds remain free. Live wallpapers: Aurora is free; Neon City, Orbit and Sakura are locked until Premium. A user can preview all wallpapers and choose to return to the original theme gradient. Gyroscope-independent tilt uses gravity/accelerometer, recalibrates on focus, respects reduced motion, and stops when the activity isn't visible. The scenes are original native vector compositions rendered into three cached layers. Wallpaper preference persists independently of the existing workspace JSON.
+All previously free features, all 12 transitions and the existing theme backgrounds remain free. Live wallpapers: Aurora is free; Neon City, Orbit, Sakura, Moon Maiden, Abyss, Dunes and Enchanted Forest are locked until Premium. Moon Maiden uses original generated illustration assets composited from a separate background, transparent character and near particles. Other scenes use original layered native art. A user can preview all wallpapers and choose to return to the original theme gradient. Gyroscope-independent tilt uses gravity/accelerometer, recalibrates on focus, respects reduced motion, and stops when the activity isn't visible. The scenes are original native vector compositions rendered into three cached layers. Wallpaper preference persists independently of the existing workspace JSON.
 
 ## RuStore release (not yet enabled)
 1. In RuStore Console select existing app and obtain numeric application ID.

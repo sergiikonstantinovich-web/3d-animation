@@ -39,8 +39,16 @@ internal class PremiumGallery(
         var art:WallArt?=null
         var xTilt=0f;var yTilt=0f
         init{contentDescription="Живой предпросмотр обоев";background=shape(0xff15263a.toInt(),22f);clipToOutline=true}
-        override fun onDraw(canvas:Canvas){super.onDraw(canvas);art?.draw(canvas,width.toFloat(),height.toFloat(),xTilt,yTilt,false)}
-        fun select(w:Wall){art=if(w==Wall.NONE)null else WallArt(w,480);invalidate()}
+        override fun onDraw(canvas:Canvas){
+            super.onDraw(canvas)
+            if(selected==Wall.MOON_MAIDEN){
+                // Preserve phone-shaped framing in the shorter gallery preview.
+                val w=minOf(width.toFloat(),height*.56f)
+                canvas.save();canvas.translate((width-w)/2f,0f);canvas.clipRect(0f,0f,w,height.toFloat())
+                art?.draw(canvas,w,height.toFloat(),xTilt,yTilt,false);canvas.restore()
+            }else art?.draw(canvas,width.toFloat(),height.toFloat(),xTilt,yTilt,false)
+        }
+        fun select(w:Wall){art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){
         super.onCreate(state)
@@ -49,7 +57,7 @@ internal class PremiumGallery(
         val row=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         row.addView(text("Живые обои",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)},LinearLayout.LayoutParams(0,dp(44f),1f))
         row.addView(action("×"){dismiss()},LinearLayout.LayoutParams(dp(42f),dp(42f)));root.addView(row)
-        val sub=text("ПАРАЛЛАКС  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
+        val sub=text("8 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
         root.addView(sub,LinearLayout.LayoutParams(-1,dp(28f)))
         preview=Preview();root.addView(preview,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10f)})
         val scroller=HorizontalScrollView(host).apply{isHorizontalScrollBarEnabled=false}
@@ -57,6 +65,7 @@ internal class PremiumGallery(
         Wall.entries.forEach{w->val chip=action(w.title+(if(w.paid)" ◆" else "")){selected=w;preview.select(w);update()}
             chips[w]=chip;options.addView(chip,LinearLayout.LayoutParams(-2,dp(43f)).apply{marginEnd=dp(6f)})}
         scroller.addView(options);root.addView(scroller)
+        scroller.post{chips[selected]?.let{scroller.smoothScrollTo(it.left-dp(8f),0)}}
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
