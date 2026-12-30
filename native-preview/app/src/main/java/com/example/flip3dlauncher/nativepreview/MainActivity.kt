@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.util.AtomicFile
 import java.io.File
@@ -114,11 +115,30 @@ class MainActivity:Activity(){
         val activity=info.activityInfo
         val id=info.iconResource
         val resId=if(id!=0) id else activity.applicationInfo.icon
-        // Load the app's own resource, not the OEM launcher/PM themed icon.
-        val res=runCatching{packageManager.getResourcesForApplication(activity.applicationInfo)}.getOrNull()?:return null
-        for(candidate in listOf(resId,activity.icon,activity.applicationInfo.icon).filter{it!=0}.distinct()){
-            val raw=runCatching{res.getDrawableForDensity(candidate,resources.displayMetrics.densityDpi,null)}.getOrNull()
-            icon(raw)?.let{return it}
+        // A fresh public ApplicationInfo describes only the APK's resource paths.
+        // Do not copy installed ApplicationInfo's OEM/RRO overlay metadata.
+        val installed=activity.applicationInfo
+        val original=ApplicationInfo().apply{
+            packageName=installed.packageName
+            uid=installed.uid
+            sourceDir=installed.sourceDir
+            publicSourceDir=installed.publicSourceDir?:installed.sourceDir
+            splitSourceDirs=installed.splitSourceDirs
+            splitPublicSourceDirs=installed.splitPublicSourceDirs?:installed.splitSourceDirs
+            sharedLibraryFiles=installed.sharedLibraryFiles
+            flags=installed.flags
+            targetSdkVersion=installed.targetSdkVersion
+            icon=installed.icon
+        }
+        val candidates=listOf(resId,activity.icon,installed.icon).filter{it!=0}.distinct()
+        // AOSP resolves the supplied public paths; OEM firmware may still customize
+        // some preinstalled apps. Use the normal resource path if unavailable.
+        for(source in listOf(original,installed)){
+            val res=runCatching{packageManager.getResourcesForApplication(source)}.getOrNull()?:continue
+            for(candidate in candidates){
+                val raw=runCatching{res.getDrawableForDensity(candidate,resources.displayMetrics.densityDpi,null)}.getOrNull()
+                icon(raw)?.let{return it}
+            }
         }
         return null
     }
@@ -126,7 +146,7 @@ class MainActivity:Activity(){
         val ai=info.activityInfo.applicationInfo
         val config=resources.configuration
         // The APK path changes on update; resource ID/config changes invalidate cached renders.
-        val identity=listOf(ai.packageName,ai.sourceDir,ai.publicSourceDir,info.iconResource,ai.icon,
+        val identity=listOf("unoverlaid-v2",ai.packageName,ai.sourceDir,ai.publicSourceDir,ai.splitPublicSourceDirs?.joinToString(","),info.iconResource,ai.icon,
             resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
         return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}+".png"
     }
@@ -164,7 +184,7 @@ class MainActivity:Activity(){
     private fun catalogCacheFile()=AtomicFile(File(cacheDir,"launcher-catalog-v1.json"))
     private fun catalogCacheConfig():String{
         val config=resources.configuration
-        return listOf(resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
+        return listOf("unoverlaid-v2",resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
     }
     private fun readStartupCatalog(saved:String?):Map<String,AppInfo>?=runCatching{
         if(saved.isNullOrBlank())return@runCatching null
