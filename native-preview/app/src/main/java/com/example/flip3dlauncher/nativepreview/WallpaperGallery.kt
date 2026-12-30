@@ -10,11 +10,39 @@ import kotlin.math.roundToInt
 
 internal class WallpaperGallery(
     private val host:Activity,
-    initial:Wall,
+    private val initial:Wall,
     private val reduced:Boolean,
     private val applyWall:(Wall)->Unit
 ):Dialog(host,android.R.style.Theme_Material_NoActionBar){
-    private var selected=initial
+    private val purchasePrefs=host.getSharedPreferences("robokassa_demo",Activity.MODE_PRIVATE)
+    private val demo=RobokassaDemo({purchasePrefs.getBoolean("unlocked",false)},{purchasePrefs.edit().putBoolean("unlocked",true).commit()})
+    private var selected=if(initial==Wall.CRYSTAL&&!demo.entitled)Wall.NONE else initial
+    private lateinit var apply:TextView
+    private fun locked()=selected==Wall.CRYSTAL&&!demo.entitled
+    private fun message(text:String)=Toast.makeText(host,text,Toast.LENGTH_SHORT).show()
+    private fun checkout(){
+        val orderId=java.util.UUID.randomUUID().toString()
+        if(!demo.begin(orderId))return
+        val pay=Dialog(host)
+        pay.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel=LinearLayout(host).apply{orientation=LinearLayout.VERTICAL;background=shape(0xff171e2b.toInt(),24f,0xff52647d.toInt());setPadding(dp(18f),dp(20f),dp(18f),dp(16f))}
+        panel.addView(text("Robokassa · ТЕСТ",20f),LinearLayout.LayoutParams(-1,dp(38f)))
+        panel.addView(text("149 ₽",34f).apply{typeface=Typeface.DEFAULT_BOLD},LinearLayout.LayoutParams(-1,dp(55f)))
+        panel.addView(text("Premium навсегда\nЛокальная имитация. Деньги не списываются.",14f,0xffb7c8df.toInt()),LinearLayout.LayoutParams(-1,dp(66f)))
+        fun finish(outcome:RobokassaDemo.Outcome){
+            val success=demo.complete(orderId,RobokassaDemo.PRICE_KOPECKS,outcome)
+            if(success)message("Тестовое Premium открыто") else if(outcome==RobokassaDemo.Outcome.REJECTED)message("Платёж отклонён")
+            pay.dismiss();update()
+        }
+        panel.addView(action("Успешная оплата (тест)"){finish(RobokassaDemo.Outcome.SUCCESS)}.apply{background=shape(0xff3d637e.toInt())},LinearLayout.LayoutParams(-1,dp(48f)).apply{topMargin=dp(8f)})
+        panel.addView(action("Отклонить платёж"){finish(RobokassaDemo.Outcome.REJECTED)},LinearLayout.LayoutParams(-1,dp(44f)).apply{topMargin=dp(8f)})
+        panel.addView(action("Отмена"){finish(RobokassaDemo.Outcome.CANCELLED)},LinearLayout.LayoutParams(-1,dp(44f)).apply{topMargin=dp(8f)})
+        pay.setContentView(panel)
+        pay.setOnCancelListener{demo.complete(orderId,RobokassaDemo.PRICE_KOPECKS,RobokassaDemo.Outcome.CANCELLED);update()}
+        pay.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        pay.show()
+        pay.window?.setLayout(minOf(host.resources.displayMetrics.widthPixels-dp(40f),dp(360f)),-2)
+    }
     private lateinit var preview:Preview
     private lateinit var description:TextView
     private lateinit var title:TextView
@@ -46,7 +74,7 @@ internal class WallpaperGallery(
         val row=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         row.addView(text("Живые обои",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)},LinearLayout.LayoutParams(0,dp(44f),1f))
         row.addView(action("×"){dismiss()},LinearLayout.LayoutParams(dp(42f),dp(42f)));root.addView(row)
-        val sub=text("8 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
+        val sub=text("8 БЕСПЛАТНЫХ ОБОЕВ  ·  1 ДЕМО PREMIUM",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
         root.addView(sub,LinearLayout.LayoutParams(-1,dp(28f)))
         preview=Preview();root.addView(preview,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10f)})
         val scroller=HorizontalScrollView(host).apply{isHorizontalScrollBarEnabled=false}
@@ -84,17 +112,29 @@ internal class WallpaperGallery(
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
-        val apply=action("Применить"){applyWall(selected);dismiss()}.apply{
+        apply=action("Применить"){if(locked())checkout() else {applyWall(selected);dismiss()}}.apply{
             background=shape(0xff3d637e.toInt())
         }
         root.addView(apply,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})
+        val restoreRow=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
+        restoreRow.addView(action("Восстановить тестовую покупку"){
+            message(if(demo.restore())"Тестовое Premium восстановлено" else "Тестовых покупок нет");update()
+        },LinearLayout.LayoutParams(0,dp(43f),1f).apply{marginEnd=dp(6f)})
+        restoreRow.addView(action("Сброс теста"){
+            if(purchasePrefs.edit().clear().commit()){
+                if(initial==Wall.CRYSTAL)applyWall(Wall.NONE)
+                message("Тестовый доступ сброшен");update()
+            }
+        },LinearLayout.LayoutParams(-2,dp(43f)))
+        root.addView(restoreRow,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(6f)})
         setContentView(root)
         window?.setLayout(-1,-1);window?.statusBarColor=0xff10141c.toInt();window?.navigationBarColor=0xff10141c.toInt()
         preview.select(selected);update()
     }
     private fun update(){
         title.text=selected.title
-        description.text=selected.description
+        description.text=if(locked())"ТЕСТ · разовая покупка · без списания" else selected.description
+        apply.text=if(locked())"Купить за 149 ₽ (ТЕСТ)" else "Применить"
         chips.forEach{(w,t)->t.background=shape(if(w==selected)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(w==selected)0xff91b7d9.toInt() else 0)}
     }
     override fun onStart(){super.onStart();if(!reduced)motion.start()}

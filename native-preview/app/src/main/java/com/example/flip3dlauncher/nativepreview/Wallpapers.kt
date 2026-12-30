@@ -17,7 +17,8 @@ internal enum class Wall(val title:String,val description:String){
     MOON_MAIDEN("Лунная героиня","Авторская аниме-иллюстрация · три слоя"),
     ABYSS("Глубина","Светящиеся медузы и морские глубины"),
     DUNES("Дюны","Закат над пустыней"),
-    FOREST("Зачарованный лес","Лунный лес, река и светлячки");
+    FOREST("Зачарованный лес","Лунный лес, река и светлячки"),
+    CRYSTAL("Кристалл Premium","Золотой кристалл · демо-покупка");
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
 }
 
@@ -122,6 +123,21 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
         when(wall){
             Wall.MOON_MAIDEN->moonMaiden()
             Wall.ABYSS,Wall.DUNES,Wall.FOREST->Unit // rendered by buildExtraWall above
+            Wall.CRYSTAL->{
+                layer{c->grad(0f,0f,480f,900f,"#070b1f","#28234e","#321f35");c.drawRect(0f,0f,480f,900f,paint);stars(c,82,125,900f)
+                    paint.shader=RadialGradient(240f,430f,300f,intArrayOf(color("#a55d5279"),color("#006c6eac")),null,Shader.TileMode.CLAMP);c.drawCircle(240f,430f,300f,paint)}
+                layer{c->
+                    poly(c,"#b58ce1",240f,160f,380f,415f,240f,670f,100f,415f)
+                    poly(c,"#efcc8d",240f,160f,100f,415f,240f,405f)
+                    poly(c,"#754d94",240f,160f,380f,415f,240f,405f)
+                    poly(c,"#b176aa",100f,415f,240f,405f,240f,670f)
+                    poly(c,"#412d65",240f,405f,380f,415f,240f,670f)
+                    line(c,"#f6dfb4",2f,240f,160f,100f,415f,240f,670f,380f,415f,240f,160f)
+                    line(c,"#ffedcb",1.4f,100f,415f,240f,405f,380f,415f);line(c,"#ddbae1",1.4f,240f,160f,240f,670f)
+                }
+                layer{c->val r=Random(43);repeat(30){val x=r.nextFloat()*480;val y=r.nextFloat()*900;circle(c,x,y,1f+r.nextFloat()*2.5f,"#bbedcfaa")}
+                    for(i in 0..5){val x=35f+i*82f;val y=720f+(i%2)*62f;line(c,"#beefca91",1f,x-8,y,x+8,y);line(c,"#beefca91",1f,x,y-8,x,y+8)}}
+            }
             Wall.NONE->return
             Wall.AURORA->{
                 layer{c->grad(0f,0f,440f,900f,"#06142d","#12365a","#28625e");c.drawRect(0f,0f,480f,900f,paint);stars(c,22,125,630f)

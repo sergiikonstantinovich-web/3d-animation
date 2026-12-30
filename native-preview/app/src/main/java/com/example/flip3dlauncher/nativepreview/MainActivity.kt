@@ -59,6 +59,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
+        if(wallpaper==Wall.CRYSTAL&&!getSharedPreferences("robokassa_demo",MODE_PRIVATE).getBoolean("unlocked",false))wallpaper=Wall.NONE
         val oldEffect=legacyEffect(prefs.getString("theme_id",null))
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()

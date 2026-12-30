@@ -9,13 +9,13 @@ android {
         applicationId 'com.example.flip3dlauncher'
         minSdk 24
         targetSdk 34
-        versionCode 314
-        versionName '3.1.4'
+        versionCode 315
+        versionName '3.1.5'
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.premiumpreview'
-            versionNameSuffix '-preview'
+            applicationIdSuffix '.robokassapreview'
+            versionNameSuffix '-robokassa-demo'
         }
         release {
             minifyEnabled false
@@ -31,4 +31,11 @@ android {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+}
+
+// Test branch only: do not produce a release APK with a simulated payment.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variantBuilder ->
+        variantBuilder.enable = false
+    }
 }
