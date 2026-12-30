@@ -11,7 +11,7 @@ class WallpaperCollectionTest {
         assertEquals(listOf(Wall.MOON_MAIDEN),WallpaperCollection.ART.walls())
         assertEquals(7,WallpaperCollection.GRAPHICS.walls().count{it!=Wall.NONE})
         assertTrue(WallpaperCollection.GRAPHICS.walls().contains(Wall.NONE))
-        assertEquals(listOf(Wall.SKY_ISLANDS,Wall.CRYSTAL_CAVERN),WallpaperCollection.SWIPE.walls())
+        assertEquals(listOf(Wall.SKY_ISLANDS,Wall.CRYSTAL_CAVERN,Wall.NEON_RODS),WallpaperCollection.SWIPE.walls())
     }
     @Test fun appliedWallpaperOpensItsCollection(){
         for(w in Wall.entries)assertTrue(WallpaperCollection.of(Wall.from(w.name)).walls().contains(w))

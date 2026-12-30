@@ -19,8 +19,10 @@ internal enum class Wall(val title:String,val description:String){
     DUNES("Дюны","Закат над пустыней"),
     FOREST("Зачарованный лес","Лунный лес, река и светлячки"),
     SKY_ISLANDS("Парящие острова","Пиксельная панорама · свайп для движения"),
-    CRYSTAL_CAVERN("Хрустальная пещера","Пиксельная панорама · свайп для движения");
-    val swipeOnly:Boolean get()=this==SKY_ISLANDS||this==CRYSTAL_CAVERN
+    CRYSTAL_CAVERN("Хрустальная пещера","Пиксельная панорама · свайп для движения"),
+    NEON_RODS("Неоновые стержни","Многоцветные световые полосы на чёрном фоне");
+    val pixelPanorama:Boolean get()=this==SKY_ISLANDS||this==CRYSTAL_CAVERN
+    val swipeOnly:Boolean get()=pixelPanorama||this==NEON_RODS
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
 }
 
@@ -82,7 +84,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private fun shape(c:Canvas,s:String,draw:Path.()->Unit){val p=Path().apply(draw);solid(s);c.drawPath(p,paint)}
     private fun stars(c:Canvas,seed:Int,count:Int,bottom:Float){val r=Random(seed);repeat(count){val x=r.nextFloat()*480;val y=r.nextFloat()*bottom;circle(c,x,y,.35f+r.nextFloat()*1.75f,if(it%9==0)"#e7eaff" else "#8a9db7d2")}}
     private fun layer(draw:(Canvas)->Unit){
-        val bitmapWidth=if(wall.swipeOnly)320 else quality
+        val bitmapWidth=if(wall.pixelPanorama)320 else if(wall==Wall.NEON_RODS)quality*3/2 else quality
         val b=Bitmap.createBitmap(bitmapWidth,(bitmapWidth*height/width).roundToInt(),Bitmap.Config.ARGB_8888)
         Canvas(b).apply{scale(b.width/this@WallArt.width,b.height/this@WallArt.height);draw(this)}
         b.prepareToDraw();layers.add(b)
@@ -186,6 +188,28 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
                 }
                 paint.isAntiAlias=true
             }
+            Wall.NEON_RODS->{
+                // Render glow once into three independent transparent planes. No blur per frame.
+                val palette=intArrayOf(0xff00f5ff.toInt(),0xfff800ff.toInt(),0xff78f900.toInt(),0xff4488ff.toInt(),0xffff7b22.toInt(),0xffffe04a.toInt())
+                val rod=Paint(Paint.ANTI_ALIAS_FLAG).apply{strokeCap=Paint.Cap.ROUND;style=Paint.Style.STROKE}
+                fun rods(c:Canvas,seed:Int,count:Int,size:Float,opacity:Int){
+                    val r=Random(seed)
+                    repeat(count){i->
+                        val x=r.nextFloat()*width;val y=r.nextFloat()*height
+                        val length=(32f+r.nextFloat()*88f)*size
+                        val angle=(-.95f+r.nextFloat()*1.9f)
+                        val ex=x+sin(angle)*length;val ey=y+cos(angle)*length
+                        val tint=palette[(i+seed)%palette.size];val thick=2.2f*size
+                        rod.color=tint;rod.alpha=opacity/9;rod.strokeWidth=thick*5f;c.drawLine(x,y,ex,ey,rod)
+                        rod.alpha=opacity/4;rod.strokeWidth=thick*2.7f;c.drawLine(x,y,ex,ey,rod)
+                        rod.alpha=opacity;rod.strokeWidth=thick;c.drawLine(x,y,ex,ey,rod)
+                        rod.color=0xfff2fbff.toInt();rod.alpha=opacity*3/5;rod.strokeWidth=thick*.3f;c.drawLine(x,y,ex,ey,rod)
+                    }
+                }
+                layer{c->c.drawColor(Color.BLACK);rods(c,71,55,.48f,145)}
+                layer{c->rods(c,92,28,.88f,210)}
+                layer{c->rods(c,117,15,1.5f,255)}
+            }
             Wall.NONE->return
             Wall.AURORA->{
                 layer{c->grad(0f,0f,440f,900f,"#06142d","#12365a","#28625e");c.drawRect(0f,0f,480f,900f,paint);stars(c,22,125,630f)
@@ -244,17 +268,25 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
         }
         paint.shader=null
     }
-    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f){
+    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f,mode:WallMotionMode=WallMotionMode.defaultFor(wall)){
         if(w<=0||h<=0||wall==Wall.NONE)return
         build()
         layers.forEachIndexed{i,b->
-            val scale=max(w/b.width,h/b.height)*1.20f
+            val scale=max(w/b.width,h/b.height)*1.20f*layerZoom(mode,swipe,i)
             val bw=b.width*scale;val bh=b.height*scale
             val depth=depths[i]
-            val dx=if(wall.swipeOnly)swipe.coerceIn(-1f,1f)*(bw-w).coerceAtLeast(0f)*.5f*when(i){0->.22f;1->.52f;else->.92f} else x.coerceIn(-1f,1f)*w*depth
-            val dy=if(wall.swipeOnly)0f else y.coerceIn(-1f,1f)*h*depth
+            val dx=when(mode){
+                WallMotionMode.TILT->x.coerceIn(-1f,1f)*w*depth
+                WallMotionMode.HORIZONTAL->layerPan(swipe,bw-w,i)
+                else->0f
+            }
+            val dy=when(mode){
+                WallMotionMode.TILT->y.coerceIn(-1f,1f)*h*depth
+                WallMotionMode.VERTICAL->layerPan(swipe,bh-h,i)
+                else->0f
+            }
             target.set((w-bw)/2+dx,(h-bh)/2+dy,(w+bw)/2+dx,(h+bh)/2+dy)
-            paint.shader=null;paint.alpha=255;paint.isFilterBitmap=!wall.swipeOnly;c.drawBitmap(b,null,target,paint);paint.isFilterBitmap=true
+            paint.shader=null;paint.alpha=255;paint.isFilterBitmap=!wall.pixelPanorama;c.drawBitmap(b,null,target,paint);paint.isFilterBitmap=true
         }
         if(shade){solid("#58000000");c.drawRect(0f,0f,w,h,paint)}
     }

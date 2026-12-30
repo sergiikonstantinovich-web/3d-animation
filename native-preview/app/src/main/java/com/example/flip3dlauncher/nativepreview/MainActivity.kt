@@ -36,6 +36,7 @@ class MainActivity:Activity(){
     private var effect=8;private var palette=0;private var reduced=false
     private lateinit var wallpaperMotion:WallpaperMotion
     private var wallpaper=Wall.NONE
+    private var wallMode=WallMotionMode.TILT
     private var resumed=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
     private lateinit var loading:ProgressBar
@@ -59,6 +60,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
+        wallMode=readWallMode(wallpaper)
         val oldEffect=legacyEffect(prefs.getString("theme_id",null))
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()
@@ -66,7 +68,7 @@ class MainActivity:Activity(){
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onDrawer={showDrawer()};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
-        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper)}
+        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
         header.addView(button("▦ Приложения"){showDrawer()})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
@@ -375,15 +377,17 @@ class MainActivity:Activity(){
     }
     private fun updateWallpaperMotion(){
         if(!::wallpaperMotion.isInitialized)return
-        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!wallpaper.swipeOnly&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
+        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
-    private fun applyWallpaper(wall:Wall){
-        wallpaper=wall;prefs.edit().putString("native_wallpaper",wall.name).apply()
-        deck.setWallpaper(wall);updateWallpaperMotion()
+    private fun readWallMode(wall:Wall)=WallMotionMode.from(prefs.getString("native_wall_motion_"+wall.name,null),wall)
+    private fun applyWallpaper(wall:Wall,mode:WallMotionMode){
+        wallpaper=wall;wallMode=mode
+        prefs.edit().putString("native_wallpaper",wall.name).putString("native_wall_motion_"+wall.name,mode.name).apply()
+        deck.setWallpaper(wall,mode);updateWallpaperMotion()
     }
     private fun showWallpapers(){
         finishFolderRename(false);dialog?.dismiss()
-        dialog=WallpaperGallery(this,wallpaper,reduced,applyWall={applyWallpaper(it)})
+        dialog=WallpaperGallery(this,wallpaper,reduced,modeFor={readWallMode(it)},applyWall={w,m->applyWallpaper(w,m)})
         dialog?.show()
     }
     override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}

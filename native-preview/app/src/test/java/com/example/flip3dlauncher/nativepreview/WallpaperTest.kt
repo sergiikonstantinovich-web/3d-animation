@@ -6,8 +6,8 @@ import org.junit.Test
 class WallpaperTest{
     @Test fun allEightLiveWallsAndThemeRoundTrip(){
         assertEquals(8,Wall.entries.count{it!=Wall.NONE&&!it.swipeOnly})
-        assertEquals(10,Wall.entries.count{it!=Wall.NONE})
-        assertEquals(2,Wall.entries.count{it.swipeOnly})
+        assertEquals(11,Wall.entries.count{it!=Wall.NONE})
+        assertEquals(3,Wall.entries.count{it.swipeOnly})
         for(w in Wall.entries)assertEquals(w,Wall.from(w.name))
         assertEquals(Wall.NONE,Wall.from("unknown"))
         assertEquals(Wall.ORBIT,Wall.from("ORBIT"))

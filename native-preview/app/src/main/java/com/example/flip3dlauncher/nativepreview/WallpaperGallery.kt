@@ -12,9 +12,14 @@ internal class WallpaperGallery(
     private val host:Activity,
     initial:Wall,
     private val reduced:Boolean,
-    private val applyWall:(Wall)->Unit
+    private val modeFor:(Wall)->WallMotionMode,
+    private val applyWall:(Wall,WallMotionMode)->Unit
 ):Dialog(host,android.R.style.Theme_Material_NoActionBar){
     private var selected=initial
+    private val modes=mutableMapOf<Wall,WallMotionMode>()
+    private var mode=modeFor(initial)
+    private lateinit var motionButton:TextView
+    private var modePopup:Dialog?=null
     private var collection=WallpaperCollection.of(initial)
     private val lastSelection=mutableMapOf(collection to initial)
     private val tabs=linkedMapOf<WallpaperCollection,TextView>()
@@ -23,7 +28,7 @@ internal class WallpaperGallery(
     private lateinit var title:TextView
     private lateinit var subtitle:TextView
     private val chips=linkedMapOf<Wall,TextView>()
-    private val motion=WallpaperMotion(host){x,y->if(::preview.isInitialized&&!selected.swipeOnly){preview.xTilt=x;preview.yTilt=y;preview.postInvalidateOnAnimation()}}
+    private val motion=WallpaperMotion(host){x,y->if(::preview.isInitialized&&mode==WallMotionMode.TILT){preview.xTilt=x;preview.yTilt=y;preview.postInvalidateOnAnimation()}}
     private fun dp(v:Float)=(v*host.resources.displayMetrics.density).roundToInt()
     private fun shape(color:Int,rad:Float=18f,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=dp(rad).toFloat();if(stroke!=0)setStroke(dp(1f),stroke)}
     private fun text(s:String,size:Float=14f,color:Int=Color.WHITE)=TextView(host).apply{text=s;textSize=size;setTextColor(color);gravity=Gravity.CENTER;includeFontPadding=false}
@@ -39,11 +44,11 @@ internal class WallpaperGallery(
                 // Preserve phone-shaped framing in the shorter gallery preview.
                 val w=minOf(width.toFloat(),height*.56f)
                 canvas.save();canvas.translate((width-w)/2f,0f);canvas.clipRect(0f,0f,w,height.toFloat())
-                art?.draw(canvas,w,height.toFloat(),xTilt,yTilt,false);canvas.restore()
-            }else art?.draw(canvas,width.toFloat(),height.toFloat(),xTilt,yTilt,false,swipe=if(reduced)0f else pan)
+                art?.draw(canvas,w,height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode);canvas.restore()
+            }else art?.draw(canvas,width.toFloat(),height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode)
         }
         override fun onTouchEvent(event:MotionEvent):Boolean{
-            if(!selected.swipeOnly||reduced)return super.onTouchEvent(event)
+            if(selected==Wall.NONE||mode==WallMotionMode.TILT||reduced)return super.onTouchEvent(event)
             when(event.actionMasked){
                 MotionEvent.ACTION_DOWN->{touchX=event.x;return true}
                 MotionEvent.ACTION_MOVE->{pan=(pan+(event.x-touchX)/width.coerceAtLeast(1)*1.8f).coerceIn(-1f,1f);touchX=event.x;invalidate();return true}
@@ -52,7 +57,8 @@ internal class WallpaperGallery(
             return true
         }
         override fun performClick():Boolean{super.performClick();return true}
-        fun select(w:Wall){pan=0f;art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        fun resetMotion(){pan=0f;xTilt=0f;yTilt=0f;invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){
         super.onCreate(state)
@@ -116,7 +122,7 @@ internal class WallpaperGallery(
         fun rebuildOptions(){
             options.removeAllViews();chips.clear()
             collection.walls().forEach{w->
-                val chip=action(w.title){selected=w;lastSelection[collection]=w;preview.select(w);update()}
+                val chip=action(w.title){selected=w;mode=modes[w]?:modeFor(w);lastSelection[collection]=w;preview.select(w);update()}
                 chips[w]=chip;options.addView(chip,LinearLayout.LayoutParams(-2,dp(43f)).apply{marginEnd=dp(6f)})
             }
             scroller.scrollTo(0,0)
@@ -130,13 +136,16 @@ internal class WallpaperGallery(
                 lastSelection[collection]=selected
                 collection=group
                 selected=lastSelection[group]?:group.walls().first{it!=Wall.NONE}
+                mode=modes[selected]?:modeFor(selected)
                 rebuildOptions();preview.select(selected);update()
             }
         }
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
-        val apply=action("Применить"){applyWall(selected);dismiss()}.apply{
+        motionButton=action("Движение"){showMotionModes()}
+        root.addView(motionButton,LinearLayout.LayoutParams(-1,dp(38f)).apply{topMargin=dp(4f)})
+        val apply=action("Применить"){applyWall(selected,mode);dismiss()}.apply{
             background=shape(0xff3d637e.toInt())
         }
         root.addView(apply,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})
@@ -144,8 +153,29 @@ internal class WallpaperGallery(
         window?.setLayout(-1,-1);window?.statusBarColor=0xff10141c.toInt();window?.navigationBarColor=0xff10141c.toInt()
         rebuildOptions();preview.select(selected);update()
     }
+    private fun showMotionModes(){
+        if(selected==Wall.NONE)return
+        val popup=Dialog(host);modePopup=popup
+        popup.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel=LinearLayout(host).apply{orientation=LinearLayout.VERTICAL;background=shape(0xff171e2b.toInt(),24f,0xff52647d.toInt());setPadding(dp(15f),dp(15f),dp(15f),dp(15f))}
+        panel.addView(text("Направление движения",19f),LinearLayout.LayoutParams(-1,dp(36f)))
+        panel.addView(text("Не меняет жест перелистывания",12f,0xffb7c8df.toInt()),LinearLayout.LayoutParams(-1,dp(32f)))
+        WallMotionMode.entries.forEach{item->
+            val entry=action(item.title+(if(item==mode)"   ✓" else "")){
+                mode=item;modes[selected]=item;preview.resetMotion();popup.dismiss();update()
+            }
+            if(item==mode)entry.background=shape(0xff45617e.toInt(),18f,0xff91b7d9.toInt())
+            panel.addView(entry,LinearLayout.LayoutParams(-1,dp(44f)).apply{topMargin=dp(6f)})
+        }
+        popup.setContentView(panel)
+        popup.setOnDismissListener{if(modePopup===popup)modePopup=null}
+        popup.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.show();popup.window?.setLayout(minOf(host.resources.displayMetrics.widthPixels-dp(40f),dp(360f)),-2)
+    }
     private fun update(){
-        subtitle.text=if(collection==WallpaperCollection.SWIPE)"СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ" else "10 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН"
+        subtitle.text=if(mode!=WallMotionMode.TILT)"11 ЖИВЫХ ОБОЕВ  ·  СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ" else "11 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН"
+        motionButton.text="Движение: "+mode.title+"  ›"
+        motionButton.isEnabled=selected!=Wall.NONE;motionButton.alpha=if(motionButton.isEnabled)1f else .4f
         tabs.forEach{(group,tab)->
             tab.background=shape(if(group==collection)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(group==collection)0xff91b7d9.toInt() else 0)
             tab.isSelected=group==collection
@@ -156,5 +186,5 @@ internal class WallpaperGallery(
     }
     override fun onStart(){super.onStart();if(!reduced)motion.start()}
     override fun onStop(){motion.stop();super.onStop()}
-    override fun dismiss(){motion.stop();super.dismiss()}
+    override fun dismiss(){modePopup?.dismiss();motion.stop();super.dismiss()}
 }

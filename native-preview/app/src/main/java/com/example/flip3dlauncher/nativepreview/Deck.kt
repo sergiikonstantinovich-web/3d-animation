@@ -35,9 +35,10 @@ internal class Deck(context:Context):View(context){
     private val grid=RectF();private val dockRect=RectF();private val folderRect=RectF()
     private var gradient:LinearGradient?=null
     private var wallArt:WallArt?=null
+    private var wallMode=WallMotionMode.TILT
     private var wallTiltX=0f;private var wallTiltY=0f
-    fun setWallpaper(wall:Wall){wallArt=if(wall==Wall.NONE)null else WallArt(resources,wall);wallTiltX=0f;wallTiltY=0f;invalidate()}
-    fun setWallpaperTilt(x:Float,y:Float){if(wallArt==null||reduced)return;wallTiltX=x;wallTiltY=y;postInvalidateOnAnimation()}
+    fun setWallpaper(wall:Wall,mode:WallMotionMode=WallMotionMode.defaultFor(wall)){wallMode=mode;wallArt=if(wall==Wall.NONE)null else WallArt(resources,wall);wallTiltX=0f;wallTiltY=0f;invalidate()}
+    fun setWallpaperTilt(x:Float,y:Float){if(wallArt==null||reduced||wallMode!=WallMotionMode.TILT)return;wallTiltX=x;wallTiltY=y;postInvalidateOnAnimation()}
     private var dockWidth=0f;private var dockFrom=0f;private var dockTarget=0f;private var dockStarted=0L
     private data class PageImage(val sharp:Bitmap,var soft:Bitmap?=null)
     private val cache=object:LinkedHashMap<Int,PageImage>(8,.75f,true){
@@ -227,7 +228,7 @@ internal class Deck(context:Context):View(context){
         if(!::model.isInitialized || width<=0 || height<=0)return
         geometry()
         paint.shader=gradient;paint.alpha=255;c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);paint.shader=null
-        wallArt?.draw(c,width.toFloat(),height.toFloat(),if(reduced)0f else wallTiltX,if(reduced)0f else wallTiltY,true,swipe=if(reduced)0f else swipeParallax(progress,model.pages.size))
+        wallArt?.draw(c,width.toFloat(),height.toFloat(),if(reduced)0f else wallTiltX,if(reduced)0f else wallTiltY,true,swipe=if(reduced)0f else swipeParallax(progress,model.pages.size),mode=if(reduced)WallMotionMode.TILT else wallMode)
         val a=current
         // Only nearest 5 surfaces are sampled; no layout or icon decoding on animation frames.
         val id=effects[effect].id
