@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.*
 import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
+import android.content.res.Resources
+import android.graphics.drawable.BitmapDrawable
+import android.util.TypedValue
 import android.content.pm.ResolveInfo
 import android.util.AtomicFile
 import java.io.File
@@ -111,6 +114,21 @@ class MainActivity:Activity(){
     }.getOrNull()
     private data class CatalogEntry(val app:AppInfo,val source:ResolveInfo?)
     private data class CatalogLoad(val entries:Map<String,CatalogEntry>,val defaults:List<String>)
+    // Do not call OEM getDrawable for the primary path. Decode raster bytes or
+    // inflate drawable XML against a plain Android Resources object.
+    @Suppress("DEPRECATION")
+    private fun directIcon(res:Resources,id:Int):Bitmap?=runCatching{
+        val plain=Resources(res.assets,resources.displayMetrics,resources.configuration)
+        val value=TypedValue()
+        plain.getValue(id,value,true)
+        val path=value.string?.toString()?.lowercase(Locale.ROOT).orEmpty()
+        if(path.endsWith(".xml")){
+            plain.getXml(id).use{parser->icon(Drawable.createFromXml(plain,parser,null))}
+        }else if(path.endsWith(".png")||path.endsWith(".webp")||path.endsWith(".jpg")||path.endsWith(".jpeg")){
+            val bitmap=plain.openRawResource(id).use{input->BitmapFactory.decodeStream(input)}?:return@runCatching null
+            try{icon(BitmapDrawable(plain,bitmap))}finally{bitmap.recycle()}
+        }else null
+    }.getOrNull()
     private fun originalIcon(info:ResolveInfo):Bitmap?{
         val activity=info.activityInfo
         val id=info.iconResource
@@ -133,12 +151,12 @@ class MainActivity:Activity(){
         val candidates=listOf(resId,activity.icon,installed.icon).filter{it!=0}.distinct()
         // AOSP resolves the supplied public paths; OEM firmware may still customize
         // some preinstalled apps. Use the normal resource path if unavailable.
-        for(source in listOf(original,installed)){
-            val res=runCatching{packageManager.getResourcesForApplication(source)}.getOrNull()?:continue
-            for(candidate in candidates){
-                val raw=runCatching{res.getDrawableForDensity(candidate,resources.displayMetrics.densityDpi,null)}.getOrNull()
-                icon(raw)?.let{return it}
-            }
+        val sources=listOf(original,installed).mapNotNull{source->runCatching{packageManager.getResourcesForApplication(source)}.getOrNull()}
+        for(res in sources)for(candidate in candidates)directIcon(res,candidate)?.let{return it}
+        // Retain a usable icon if an OEM or an unusual package disallows raw resources.
+        for(res in sources)for(candidate in candidates){
+            val raw=runCatching{res.getDrawableForDensity(candidate,resources.displayMetrics.densityDpi,null)}.getOrNull()
+            icon(raw)?.let{return it}
         }
         return null
     }
@@ -146,7 +164,7 @@ class MainActivity:Activity(){
         val ai=info.activityInfo.applicationInfo
         val config=resources.configuration
         // The APK path changes on update; resource ID/config changes invalidate cached renders.
-        val identity=listOf("unoverlaid-v2",ai.packageName,ai.sourceDir,ai.publicSourceDir,ai.splitPublicSourceDirs?.joinToString(","),info.iconResource,ai.icon,
+        val identity=listOf("direct-raw-v3",ai.packageName,ai.sourceDir,ai.publicSourceDir,ai.splitPublicSourceDirs?.joinToString(","),info.iconResource,ai.icon,
             resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
         return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}+".png"
     }
@@ -184,7 +202,7 @@ class MainActivity:Activity(){
     private fun catalogCacheFile()=AtomicFile(File(cacheDir,"launcher-catalog-v1.json"))
     private fun catalogCacheConfig():String{
         val config=resources.configuration
-        return listOf("unoverlaid-v2",resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
+        return listOf("direct-raw-v3",resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
     }
     private fun readStartupCatalog(saved:String?):Map<String,AppInfo>?=runCatching{
         if(saved.isNullOrBlank())return@runCatching null
