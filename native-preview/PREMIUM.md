@@ -1,15 +1,15 @@
-# Premium 3.1.3 preview
+# Premium 3.1.3 release candidate
 
-This branch is separate from main. Debug has package suffix .premiumpreview, a clear demo label and a simulated purchase. No real payment SDK is included in debug. Existing released APK and signing workflow remain unchanged.
+The tested Premium implementation is integrated into main. Debug has package suffix .premiumpreview, a clear demo label and a simulated purchase. No real payment SDK is included in debug. Existing released APK and signing workflow remain unchanged.
 
 All previously free features, all 12 transitions and the existing theme backgrounds remain free. Live wallpapers: Aurora is free; Neon City, Orbit, Sakura, Moon Maiden, Abyss, Dunes and Enchanted Forest are locked until Premium. Moon Maiden uses original generated illustration assets composited from a separate background, transparent character and near particles. Other scenes use original layered native art. A user can preview all wallpapers and choose to return to the original theme gradient. Gyroscope-independent tilt uses gravity/accelerometer, recalibrates on focus, respects reduced motion, and stops when the activity isn't visible. The scenes are original native vector compositions rendered into three cached layers. Wallpaper preference persists independently of the existing workspace JSON.
 
-## RuStore release (not yet enabled)
-1. In RuStore Console select existing app and obtain numeric application ID.
+## RuStore release (checkout not yet verified)
+1. RuStore Console application ID: `2063814635` (3D launcher).
 2. Create an unpublished **non-consumable** product with ID `premium_lifetime`, price **149 RUB**, one-time purchase. No subscription.
-3. Build release with `-PRUSTORE_CONSOLE_APP_ID=<actual ID>`. Use `-PRUSTORE_SANDBOX=true` only for a separately controlled RuStore sandbox test. Never publish a sandbox build.
+3. The release defaults to the configured application ID `2063814635`; the signing workflow explicitly disables sandbox. Use `-PRUSTORE_SANDBOX=true` only for a separately controlled RuStore sandbox test. Never publish a sandbox build.
 4. Sign with the existing store signing key for package `com.example.flip3dlauncher`. Enable tester mode in RuStore Console → Monetization → Testing → Testers for the tester's VK ID. Use the matching package/signature and the same VK ID on the device. Verify the RuStore checkout shows «Тестовая покупка»; cancel if it does not. Debug is deliberately not a real payment test. Unpublished products are available to testers. See https://www.rustore.ru/help/developers/monetization/sandbox/enable-test-mode.
 5. For production, use the actual price from SDK; grant only a confirmed non-consumable purchase of the exact SKU. If offline, retain previously verified ownership in non-backed-up storage isolated by Console app ID and sandbox/production mode. Legacy ambiguous cache entries are ignored; restore through the SDK. Restore refreshes ownership, including after reinstall. Consider server-side verification of invoice IDs and refunds before exposing higher-value server-backed content. Never ship a demo grant or persist real purchase tokens in logs.
 6. Verify purchase, cancel/failure, restore following reinstall, loss of eligibility and offline startup on a real device before publishing the product and app. Include an offline sandbox-to-production upgrade: a sandbox purchase must not unlock production. See https://www.rustore.ru/help/sdk/pay/kotlin-java/11-3-0 and https://www.rustore.ru/help/developers/monetization/sandbox/testing-sdk-pay.
 
-CI on native-premium independently builds a demo APK and compiles the unsigned production variant. It does not publish/sign any APK or charge money.
+CI on main builds the isolated debug APK and signs the production APK using the established release signing key. It verifies the existing public certificate, package and version. The separate native-premium workflow remains unsigned. Neither workflow publishes to RuStore or charges money.

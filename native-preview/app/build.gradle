@@ -19,7 +19,7 @@ android {
         }
         release {
             minifyEnabled false
-            resValue 'string', 'CONSOLE_APPLICATION_ID', (providers.gradleProperty('RUSTORE_CONSOLE_APP_ID').orElse('0').get())
+            resValue 'string', 'CONSOLE_APPLICATION_ID', (providers.gradleProperty('RUSTORE_CONSOLE_APP_ID').orElse('2063814635').get())
             resValue 'string', 'APP_SCHEME', 'com.example.flip3dlauncher.rustore.pay'
             resValue 'string', 'RUSTORE_SANDBOX', (providers.gradleProperty('RUSTORE_SANDBOX').orElse('false').get())
         }
