@@ -5,10 +5,20 @@ import org.junit.Test
 
 class WallpaperTest{
     @Test fun allEightLiveWallsAndThemeRoundTrip(){
-        assertEquals(8,Wall.entries.count{it!=Wall.NONE})
+        assertEquals(8,Wall.entries.count{it!=Wall.NONE&&!it.swipeOnly})
+        assertEquals(10,Wall.entries.count{it!=Wall.NONE})
+        assertEquals(2,Wall.entries.count{it.swipeOnly})
         for(w in Wall.entries)assertEquals(w,Wall.from(w.name))
         assertEquals(Wall.NONE,Wall.from("unknown"))
         assertEquals(Wall.ORBIT,Wall.from("ORBIT"))
+    }
+    @Test fun swipePanIsBoundedContinuousAndNeutralForOnePage(){
+        assertEquals(0f,swipeParallax(0f,1),0f)
+        assertEquals(1f,swipeParallax(0f,3),0f)
+        assertEquals(.5f,swipeParallax(.5f,3),.001f)
+        assertEquals(0f,swipeParallax(1f,3),0f)
+        assertEquals(-1f,swipeParallax(2f,3),0f)
+        assertEquals(-1f,swipeParallax(100f,3),0f)
     }
     @Test fun tiltCalibratesSmoothlyAndClamps(){
         val f=TiltFilter()

@@ -21,8 +21,9 @@ internal class WallpaperGallery(
     private lateinit var preview:Preview
     private lateinit var description:TextView
     private lateinit var title:TextView
+    private lateinit var subtitle:TextView
     private val chips=linkedMapOf<Wall,TextView>()
-    private val motion=WallpaperMotion(host){x,y->if(::preview.isInitialized){preview.xTilt=x;preview.yTilt=y;preview.postInvalidateOnAnimation()}}
+    private val motion=WallpaperMotion(host){x,y->if(::preview.isInitialized&&!selected.swipeOnly){preview.xTilt=x;preview.yTilt=y;preview.postInvalidateOnAnimation()}}
     private fun dp(v:Float)=(v*host.resources.displayMetrics.density).roundToInt()
     private fun shape(color:Int,rad:Float=18f,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=dp(rad).toFloat();if(stroke!=0)setStroke(dp(1f),stroke)}
     private fun text(s:String,size:Float=14f,color:Int=Color.WHITE)=TextView(host).apply{text=s;textSize=size;setTextColor(color);gravity=Gravity.CENTER;includeFontPadding=false}
@@ -30,6 +31,7 @@ internal class WallpaperGallery(
     private inner class Preview:View(host){
         var art:WallArt?=null
         var xTilt=0f;var yTilt=0f
+        private var pan=0f;private var touchX=0f
         init{contentDescription="Живой предпросмотр обоев";background=shape(0xff15263a.toInt(),22f);clipToOutline=true}
         override fun onDraw(canvas:Canvas){
             super.onDraw(canvas)
@@ -38,9 +40,19 @@ internal class WallpaperGallery(
                 val w=minOf(width.toFloat(),height*.56f)
                 canvas.save();canvas.translate((width-w)/2f,0f);canvas.clipRect(0f,0f,w,height.toFloat())
                 art?.draw(canvas,w,height.toFloat(),xTilt,yTilt,false);canvas.restore()
-            }else art?.draw(canvas,width.toFloat(),height.toFloat(),xTilt,yTilt,false)
+            }else art?.draw(canvas,width.toFloat(),height.toFloat(),xTilt,yTilt,false,swipe=if(reduced)0f else pan)
         }
-        fun select(w:Wall){art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        override fun onTouchEvent(event:MotionEvent):Boolean{
+            if(!selected.swipeOnly||reduced)return super.onTouchEvent(event)
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN->{touchX=event.x;return true}
+                MotionEvent.ACTION_MOVE->{pan=(pan+(event.x-touchX)/width.coerceAtLeast(1)*1.8f).coerceIn(-1f,1f);touchX=event.x;invalidate();return true}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{performClick();return true}
+            }
+            return true
+        }
+        override fun performClick():Boolean{super.performClick();return true}
+        fun select(w:Wall){pan=0f;art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){
         super.onCreate(state)
@@ -49,14 +61,14 @@ internal class WallpaperGallery(
         val row=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         row.addView(text("Живые обои",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)},LinearLayout.LayoutParams(0,dp(44f),1f))
         row.addView(action("×"){dismiss()},LinearLayout.LayoutParams(dp(42f),dp(42f)));root.addView(row)
-        val sub=text("8 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
-        root.addView(sub,LinearLayout.LayoutParams(-1,dp(28f)))
+        subtitle=text("10 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
+        root.addView(subtitle,LinearLayout.LayoutParams(-1,dp(28f)))
         val collections=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         lateinit var switchCollection:(WallpaperCollection)->Unit
         WallpaperCollection.entries.forEach{group->
-            val tab=action(group.title){switchCollection(group)}
+            val tab=action(group.title){switchCollection(group)}.apply{textSize=12f;setPadding(dp(4f),dp(10f),dp(4f),dp(10f))}
             tabs[group]=tab
-            collections.addView(tab,LinearLayout.LayoutParams(0,dp(40f),1f).apply{marginEnd=if(group==WallpaperCollection.GRAPHICS)dp(6f) else 0})
+            collections.addView(tab,LinearLayout.LayoutParams(0,dp(40f),1f).apply{marginEnd=if(group!=WallpaperCollection.SWIPE)dp(6f) else 0})
         }
         root.addView(collections,LinearLayout.LayoutParams(-1,dp(47f)))
         preview=Preview();root.addView(preview,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10f)})
@@ -133,6 +145,7 @@ internal class WallpaperGallery(
         rebuildOptions();preview.select(selected);update()
     }
     private fun update(){
+        subtitle.text=if(collection==WallpaperCollection.SWIPE)"СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ" else "10 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН"
         tabs.forEach{(group,tab)->
             tab.background=shape(if(group==collection)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(group==collection)0xff91b7d9.toInt() else 0)
             tab.isSelected=group==collection

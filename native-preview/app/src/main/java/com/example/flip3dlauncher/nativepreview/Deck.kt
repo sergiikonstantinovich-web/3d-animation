@@ -227,7 +227,7 @@ internal class Deck(context:Context):View(context){
         if(!::model.isInitialized || width<=0 || height<=0)return
         geometry()
         paint.shader=gradient;paint.alpha=255;c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);paint.shader=null
-        wallArt?.draw(c,width.toFloat(),height.toFloat(),if(reduced)0f else wallTiltX,if(reduced)0f else wallTiltY,true)
+        wallArt?.draw(c,width.toFloat(),height.toFloat(),if(reduced)0f else wallTiltX,if(reduced)0f else wallTiltY,true,swipe=if(reduced)0f else swipeParallax(progress,model.pages.size))
         val a=current
         // Only nearest 5 surfaces are sampled; no layout or icon decoding on animation frames.
         val id=effects[effect].id

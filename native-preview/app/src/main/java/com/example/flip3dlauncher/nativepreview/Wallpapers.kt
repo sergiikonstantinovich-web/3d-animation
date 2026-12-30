@@ -17,8 +17,17 @@ internal enum class Wall(val title:String,val description:String){
     MOON_MAIDEN("Лунная героиня","Авторская аниме-иллюстрация · три слоя"),
     ABYSS("Глубина","Светящиеся медузы и морские глубины"),
     DUNES("Дюны","Закат над пустыней"),
-    FOREST("Зачарованный лес","Лунный лес, река и светлячки");
+    FOREST("Зачарованный лес","Лунный лес, река и светлячки"),
+    SKY_ISLANDS("Парящие острова","Пиксельная панорама · свайп для движения"),
+    CRYSTAL_CAVERN("Хрустальная пещера","Пиксельная панорама · свайп для движения");
+    val swipeOnly:Boolean get()=this==SKY_ISLANDS||this==CRYSTAL_CAVERN
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
+}
+
+/** Continuous bounded horizontal pan; zero on a single desktop. */
+internal fun swipeParallax(progress:Float,pageCount:Int):Float {
+    if(pageCount<=1||!progress.isFinite())return 0f
+    return (1f-2f*progress.coerceIn(0f,(pageCount-1).toFloat())/(pageCount-1)).coerceIn(-1f,1f)
 }
 
 /** Calibrate at the first event; clamp and smooth motion before requesting frames. */
@@ -61,7 +70,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val target=RectF()
     private val depths=floatArrayOf(.012f,.033f,.061f)
-    private val width=480f;private val height=900f
+    private val width=if(wall.swipeOnly)960f else 480f;private val height=900f
     private fun color(s:String)=Color.parseColor(s)
     private fun solid(s:String){paint.shader=null;paint.color=color(s);paint.style=Paint.Style.FILL}
     private fun grad(x:Float,y:Float,x2:Float,y2:Float,vararg s:String){paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.shader=LinearGradient(x,y,x2,y2,s.map(::color).toIntArray(),null,Shader.TileMode.CLAMP)}
@@ -73,7 +82,8 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private fun shape(c:Canvas,s:String,draw:Path.()->Unit){val p=Path().apply(draw);solid(s);c.drawPath(p,paint)}
     private fun stars(c:Canvas,seed:Int,count:Int,bottom:Float){val r=Random(seed);repeat(count){val x=r.nextFloat()*480;val y=r.nextFloat()*bottom;circle(c,x,y,.35f+r.nextFloat()*1.75f,if(it%9==0)"#e7eaff" else "#8a9db7d2")}}
     private fun layer(draw:(Canvas)->Unit){
-        val b=Bitmap.createBitmap(quality,(quality*height/width).roundToInt(),Bitmap.Config.ARGB_8888)
+        val bitmapWidth=if(wall.swipeOnly)320 else quality
+        val b=Bitmap.createBitmap(bitmapWidth,(bitmapWidth*height/width).roundToInt(),Bitmap.Config.ARGB_8888)
         Canvas(b).apply{scale(b.width/this@WallArt.width,b.height/this@WallArt.height);draw(this)}
         b.prepareToDraw();layers.add(b)
     }
@@ -122,6 +132,60 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
         when(wall){
             Wall.MOON_MAIDEN->moonMaiden()
             Wall.ABYSS,Wall.DUNES,Wall.FOREST->Unit // rendered by buildExtraWall above
+            Wall.SKY_ISLANDS->{
+                paint.isAntiAlias=false
+                layer{c->grad(0f,0f,0f,height,"#102840","#427f91","#f1b58b");c.drawRect(0f,0f,width,height,paint)
+                    rect(c,702f,138f,108f,105f,"#fff0c8")
+                    val r=Random(620);repeat(42){val x=(r.nextInt(320)*3).toFloat();val y=(r.nextInt(90)*3+135).toFloat();val w=24+r.nextInt(24)*3f;rect(c,x,y,w,12f,"#b5d4ce");rect(c,x+9,y-9,w*.65f,9f,"#d4e5cf")}
+                    for(i in 0..8){val x=i*120f-30f;val y=410f+((i*73)%126);poly(c,"#426879",x-55,y+110,x+33,y-95,x+110,y+108);poly(c,"#648b95",x+33,y-95,x+10,y-40,x+60,y-45)}
+                }
+                layer{c->val r=Random(201)
+                    for(i in 0..5){val x=20f+i*190f;val y=280f+(i%3)*108f;val w=105f+r.nextInt(45)*3f
+                        poly(c,"#293e51",x,y,x+w,y,x+w*.75f,y+65,x+w*.55f,y+150,x+w*.32f,y+105)
+                        poly(c,"#536477",x,y,x+w*.5f,y+4,x+w*.55f,y+150,x+w*.2f,y+72)
+                        rect(c,x-3,y-9,w+6,15f,"#729c73");rect(c,x+15,y-15,w-30,6f,"#d4c77c")
+                        for(k in 0..4){val sx=x+12+k*w*.17f;val h=18+r.nextInt(11)*3f;rect(c,sx,y-9-h,6f,h,"#40584b");rect(c,sx-9,y-12-h,24f,9f,"#477b6b");rect(c,sx-3,y-21-h,12f,12f,"#77a17a")}
+                        if(i%2==0){rect(c,x+w*.64f,y+6,9f,210f,"#9fdee0");rect(c,x+w*.64f+9,y+15,3f,180f,"#d6f5e1")}
+                        val bx=x+w*.40f;rect(c,bx,y-51,24f,42f,"#e8c19c");poly(c,"#744c59",bx-9,y-51,bx+12,y-72,bx+33,y-51);rect(c,bx+9,y-27,6f,18f,"#233b50")
+                    }
+                }
+                layer{c->val r=Random(322)
+                    for(i in 0..4){val x=i*270f-60;val y=780f+(i%2)*30
+                        poly(c,"#172b39",x-30,y,x+30,y-66,x+180,y-66,x+252,y+20,x+210,y+180,x-22,y+180)
+                        rect(c,x+18,y-72,174f,12f,"#57836d");rect(c,x+37,y-78,118f,6f,"#d8bc75")
+                        for(k in 0..6){val tx=x+24+k*25f;val h=60+r.nextInt(22)*3f;rect(c,tx,y-70-h,6f,h,"#253d40");rect(c,tx-18,y-82-h,42f,18f,"#305d55");rect(c,tx-9,y-100-h,24f,18f,"#54866b")}
+                    }
+                    repeat(34){val x=(r.nextInt(320)*3).toFloat();val y=(r.nextInt(210)*3+100).toFloat();rect(c,x,y,3f,3f,"#e7e1b8")}
+                }
+                paint.isAntiAlias=true
+            }
+            Wall.CRYSTAL_CAVERN->{
+                paint.isAntiAlias=false
+                layer{c->grad(0f,0f,0f,height,"#070b24","#1f344b","#256263");c.drawRect(0f,0f,width,height,paint)
+                    val r=Random(82);repeat(38){val x=r.nextInt(320)*3f;val y=190f+r.nextInt(160)*3f;val h=30+r.nextInt(35)*3f
+                        poly(c,"#2e4d68",x-12,y+h,x,y-24,x+18,y,x+21,y+h);poly(c,"#547e8a",x,y-24,x+18,y,x+6,y+h,x-3,y+h)}
+                    for(i in 0..7){val x=i*138f-35;val h=90f+(i%3)*45;poly(c,"#142c3c",x-80,0f,x+70,0f,x+22,h,x+3,h+36);poly(c,"#183747",x-70,900f,x+88,900f,x+18,650f,x-3,720f)}
+                }
+                layer{c->val r=Random(735)
+                    for(i in 0..7){val x=i*141f-25;val y=580f+(i%3)*42f;val h=105+r.nextInt(45)*3f
+                        val shade=if(i%2==0)"#317f8c" else "#7259a6";val light=if(i%2==0)"#a0f4e3" else "#d2b7ff"
+                        poly(c,shade,x-37,y,x-30,y-h*.72f,x,y-h,x+33,y-h*.77f,x+48,y+8)
+                        poly(c,light,x,y-h,x+33,y-h*.77f,x+14,y-h*.44f,x-2,y-h*.65f)
+                        poly(c,"#2b425f",x-30,y-h*.72f,x-2,y-h*.65f,x+14,y-h*.44f,x+48,y+8,x-37,y)
+                        rect(c,x-12,y-h*.65f,3f,h*.48f,light)
+                        val low=y+36;poly(c,"#24394d",x-90,low+20,x-36,low-15,x+36,low-12,x+85,low+30,x+85,900f,x-90,900f)
+                    }
+                    rect(c,0f,765f,960f,135f,"#17434a");repeat(76){val x=r.nextInt(320)*3f;val y=770+r.nextInt(40)*3f;rect(c,x,y,9f+r.nextInt(12)*3f,3f,"#34777a")}
+                }
+                layer{c->val r=Random(91)
+                    for(i in 0..5){val x=i*205f-75;val top=if(i%2==0)0f else 900f;val sign=if(top==0f)1f else -1f
+                        poly(c,"#091828",x-90,top,x+150,top,x+70,top+sign*210,x+38,top+sign*275,x+3,top+sign*156)
+                        poly(c,"#16303f",x+38,top+sign*275,x+70,top+sign*210,x+80,top,x+42,top)
+                    }
+                    repeat(58){val x=r.nextInt(320)*3f;val y=(r.nextInt(260)*3+60).toFloat();rect(c,x,y,3f,3f,if(it%4==0)"#d6faf0" else "#7799c2")}
+                }
+                paint.isAntiAlias=true
+            }
             Wall.NONE->return
             Wall.AURORA->{
                 layer{c->grad(0f,0f,440f,900f,"#06142d","#12365a","#28625e");c.drawRect(0f,0f,480f,900f,paint);stars(c,22,125,630f)
@@ -180,16 +244,17 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
         }
         paint.shader=null
     }
-    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean){
+    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f){
         if(w<=0||h<=0||wall==Wall.NONE)return
         build()
         layers.forEachIndexed{i,b->
             val scale=max(w/b.width,h/b.height)*1.20f
             val bw=b.width*scale;val bh=b.height*scale
             val depth=depths[i]
-            val dx=x.coerceIn(-1f,1f)*w*depth;val dy=y.coerceIn(-1f,1f)*h*depth
+            val dx=if(wall.swipeOnly)swipe.coerceIn(-1f,1f)*(bw-w).coerceAtLeast(0f)*.5f*when(i){0->.22f;1->.52f;else->.92f} else x.coerceIn(-1f,1f)*w*depth
+            val dy=if(wall.swipeOnly)0f else y.coerceIn(-1f,1f)*h*depth
             target.set((w-bw)/2+dx,(h-bh)/2+dy,(w+bw)/2+dx,(h+bh)/2+dy)
-            paint.shader=null;paint.alpha=255;c.drawBitmap(b,null,target,paint)
+            paint.shader=null;paint.alpha=255;paint.isFilterBitmap=!wall.swipeOnly;c.drawBitmap(b,null,target,paint);paint.isFilterBitmap=true
         }
         if(shade){solid("#58000000");c.drawRect(0f,0f,w,h,paint)}
     }

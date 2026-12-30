@@ -375,7 +375,7 @@ class MainActivity:Activity(){
     }
     private fun updateWallpaperMotion(){
         if(!::wallpaperMotion.isInitialized)return
-        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
+        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!wallpaper.swipeOnly&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
     private fun applyWallpaper(wall:Wall){
         wallpaper=wall;prefs.edit().putString("native_wallpaper",wall.name).apply()
