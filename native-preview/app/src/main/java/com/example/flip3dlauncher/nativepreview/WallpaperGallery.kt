@@ -139,7 +139,7 @@ internal class WallpaperGallery(
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
-        val apply=action("Применить"){applyWall(selected);dismiss()}.apply{
+        val apply=action("Применить в лаунчере и системе"){applyWall(selected);dismiss()}.apply{
             background=shape(0xff3d637e.toInt())
         }
         root.addView(apply,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})

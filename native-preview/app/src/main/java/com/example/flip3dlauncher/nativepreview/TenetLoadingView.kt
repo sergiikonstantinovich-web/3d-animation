@@ -7,7 +7,7 @@ import android.view.View
 import kotlin.math.*
 
 /** Initial catalog loading only; never delays startup, no animation work while hidden. */
-internal class TenetLoadingView(context:Context,private val reduced:Boolean):View(context){
+internal class TenetLoadingView(context:Context,private val reduced:Boolean,private val message:String="Загрузка приложений"):View(context){
     private val logo=BitmapFactory.decodeResource(resources,R.drawable.tenet_loading)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val wavePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{xfermode=PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)}
@@ -51,7 +51,7 @@ internal class TenetLoadingView(context:Context,private val reduced:Boolean):Vie
             canvas.drawRect(bounds,wavePaint)
         }
         canvas.restoreToCount(save)
-        canvas.drawText("Загрузка приложений",bounds.centerX(),bounds.bottom+46f*dp,label)
+        canvas.drawText(message,bounds.centerX(),bounds.bottom+46f*dp,label)
         for(i in 0..2){
             val a=if(reduced)180 else (70+185*(.5f+.5f*sin(phase*2f*PI-i*.95f))).roundToInt()
             paint.color=if(i==2)0xffa752ff.toInt() else 0xff27e6ff.toInt();paint.alpha=a.coerceIn(0,255)

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
     <queries>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
@@ -12,7 +13,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true"
         android:allowBackup="true" android:supportsRtl="true">
         <activity android:name="com.example.flip3dlauncher.nativepreview.MainActivity"
-            android:exported="false" android:launchMode="singleTask"/>
+            android:exported="false" android:directBootAware="true" android:launchMode="singleTask"/>
         <!-- Preserve the published launcher's component on an in-place update. -->
         <activity-alias android:name="com.example.flip3dlauncher.MainActivity"
             android:targetActivity="com.example.flip3dlauncher.nativepreview.MainActivity"

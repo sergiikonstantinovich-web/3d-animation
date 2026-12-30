@@ -32,6 +32,10 @@ class MainActivity:Activity(){
     private val workspace=Workspace()
     private val main=Handler(Looper.getMainLooper())
     private val loader=Executors.newSingleThreadExecutor()
+    private val wallpaperWriter=Executors.newSingleThreadExecutor()
+    private val wallpaperRequest=java.util.concurrent.atomic.AtomicInteger(0)
+    private var waitingForUnlock=false;private var recreatingAfterUnlock=false;private var unlockReceiverRegistered=false
+    private val unlockReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){if(intent.action==Intent.ACTION_USER_UNLOCKED)resumeAfterUnlock()}}
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
     private lateinit var wallpaperMotion:WallpaperMotion
@@ -56,8 +60,26 @@ class MainActivity:Activity(){
     private fun txt(s:String,size:Float=14f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.WHITE);includeFontPadding=false;gravity=Gravity.CENTER}
     private fun button(s:String,action:()->Unit)=txt(s,12f).apply{background=glass(18f);setPadding(dp(13f),dp(11f),dp(13f),dp(11f));onPress{action()}}
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
+    private fun userUnlocked()=getSystemService(UserManager::class.java)?.isUserUnlocked==true
+    private fun resumeAfterUnlock(){
+        if(waitingForUnlock&&userUnlocked()&&!recreatingAfterUnlock&&!isFinishing&&!isDestroyed){
+            recreatingAfterUnlock=true
+            recreate()
+        }
+    }
+    private fun showBeforeUnlock(){
+        waitingForUnlock=true
+        window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK
+        // Do not access credential-encrypted preferences, app list, or saved layout before first unlock.
+        // Never set showWhenLocked: Android owns the lockscreen and HOME handoff.
+        setContentView(TenetLoadingView(this,true,"Разблокируйте устройство"))
+        val filter=IntentFilter(Intent.ACTION_USER_UNLOCKED)
+        unlockReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(unlockReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(unlockReceiver,filter)}.isSuccess
+        resumeAfterUnlock()
+    }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        if(!userUnlocked()){showBeforeUnlock();return}
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
         wallMode=WallMotionMode.defaultFor(wallpaper)
@@ -371,6 +393,7 @@ class MainActivity:Activity(){
                 effect=e;palette=p;reduced=r
                 prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).apply()
                 deck.setAppearance(e,p,r);updateWallpaperMotion();toast("Оформление применено")
+                if(wallpaper==Wall.NONE&&prefs.getBoolean("native_system_wallpaper_sync",false))syncSystemWallpaper(Wall.NONE)
             },
             onHome={homeSettings()})
         dialog?.show()
@@ -382,8 +405,28 @@ class MainActivity:Activity(){
     private fun applyWallpaper(wall:Wall){
         val mode=WallMotionMode.defaultFor(wall)
         wallpaper=wall;wallMode=mode
-        prefs.edit().putString("native_wallpaper",wall.name).apply()
+        prefs.edit().putString("native_wallpaper",wall.name).putBoolean("native_system_wallpaper_sync",true).apply()
         deck.setWallpaper(wall,mode);updateWallpaperMotion()
+        syncSystemWallpaper(wall)
+    }
+    private fun syncSystemWallpaper(wall:Wall){
+        if(!userUnlocked()||!::deck.isInitialized)return
+        val colors=(palettes[palette]?:effects[effect].colors).clone()
+        val phase=if(reduced)0f else swipeParallax(deck.progress,deck.count)
+        val mode=if(reduced)WallMotionMode.TILT else WallMotionMode.defaultFor(wall)
+        val dims=if(Build.VERSION.SDK_INT>=30)windowManager.currentWindowMetrics.bounds else Rect(0,0,resources.displayMetrics.widthPixels,resources.displayMetrics.heightPixels)
+        val app=applicationContext
+        val token=wallpaperRequest.incrementAndGet()
+        wallpaperWriter.execute{
+            if(token!=wallpaperRequest.get())return@execute
+            val result=runCatching{SystemWallpaperSync.set(app,wall,colors,dims.width(),dims.height(),phase,mode){token==wallpaperRequest.get()}}
+            main.post{
+                if(!isDestroyed&&!isFinishing&&token==wallpaperRequest.get()){
+                    if(result.getOrDefault(false))toast("Системный фон обновлён")
+                    else toast("Лаунчер обновлён; системный фон изменить не удалось")
+                }
+            }
+        }
     }
     private fun showWallpapers(){
         finishFolderRename(false);dialog?.dismiss()
@@ -393,14 +436,15 @@ class MainActivity:Activity(){
     override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}
     override fun onNewIntent(intent:Intent){
         super.onNewIntent(intent);setIntent(intent)
+        if(waitingForUnlock){resumeAfterUnlock();return}
         finishFolderRename(false);dialog?.dismiss();if(::deck.isInitialized)deck.home()
     }
     override fun onResume(){
-        super.onResume();resumed=true;updateWallpaperMotion()
+        super.onResume();if(waitingForUnlock){resumeAfterUnlock();return};resumed=true;updateWallpaperMotion()
         if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()
     }
-    override fun onPause(){resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
+    override fun onPause(){if(waitingForUnlock){super.onPause();return};resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")
-    override fun onBackPressed(){if(finishFolderRename(false)||deck.closeFolder())return;deck.home()}
-    override fun onDestroy(){if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
+    override fun onBackPressed(){if(waitingForUnlock||!::deck.isInitialized)return;if(finishFolderRename(false)||deck.closeFolder())return;deck.home()}
+    override fun onDestroy(){if(unlockReceiverRegistered)unregisterReceiver(unlockReceiver);wallpaperWriter.shutdown();if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
 }
