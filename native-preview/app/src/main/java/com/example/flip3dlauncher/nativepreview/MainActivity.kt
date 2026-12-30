@@ -110,7 +110,21 @@ class MainActivity:Activity(){
     }
     private fun icon(drawable:Drawable?):Bitmap?=runCatching{
         if(drawable==null)return null
-        val size=dp(56f).coerceIn(64,160);Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{b->val c=Canvas(b);val old=Rect(drawable.bounds);drawable.setBounds(0,0,size,size);drawable.draw(c);drawable.bounds=old}
+        val size=dp(56f).coerceIn(64,160)
+        val raw=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+        try{
+            val old=Rect(drawable.bounds)
+            try{drawable.setBounds(0,0,size,size);drawable.draw(Canvas(raw))}finally{drawable.bounds=old}
+            // Rasterize the launcher-owned shape once, not on animation frames.
+            // Preserve all source colors and transparency; no themed border or tint.
+            Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888).also{rounded->
+                val brush=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply{
+                    shader=BitmapShader(raw,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+                }
+                val edge=size.toFloat();val radius=edge*.24f
+                Canvas(rounded).drawRoundRect(0f,0f,edge,edge,radius,radius,brush)
+            }
+        }finally{raw.recycle()}
     }.getOrNull()
     private data class CatalogEntry(val app:AppInfo,val source:ResolveInfo?)
     private data class CatalogLoad(val entries:Map<String,CatalogEntry>,val defaults:List<String>)
@@ -164,7 +178,7 @@ class MainActivity:Activity(){
         val ai=info.activityInfo.applicationInfo
         val config=resources.configuration
         // The APK path changes on update; resource ID/config changes invalidate cached renders.
-        val identity=listOf("direct-raw-v3",ai.packageName,ai.sourceDir,ai.publicSourceDir,ai.splitPublicSourceDirs?.joinToString(","),info.iconResource,ai.icon,
+        val identity=listOf("direct-rounded-v4",ai.packageName,ai.sourceDir,ai.publicSourceDir,ai.splitPublicSourceDirs?.joinToString(","),info.iconResource,ai.icon,
             resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
         return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}+".png"
     }
@@ -202,7 +216,7 @@ class MainActivity:Activity(){
     private fun catalogCacheFile()=AtomicFile(File(cacheDir,"launcher-catalog-v1.json"))
     private fun catalogCacheConfig():String{
         val config=resources.configuration
-        return listOf("direct-raw-v3",resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
+        return listOf("direct-rounded-v4",resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
     }
     private fun readStartupCatalog(saved:String?):Map<String,AppInfo>?=runCatching{
         if(saved.isNullOrBlank())return@runCatching null
