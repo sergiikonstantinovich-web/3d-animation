@@ -8,6 +8,8 @@ import android.content.pm.ResolveInfo
 import android.util.AtomicFile
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
 import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -121,16 +123,17 @@ class MainActivity:Activity(){
         }
         return null
     }
-    private fun cachedIcon(info:ResolveInfo?,pending:MutableList<Pair<AtomicFile,Bitmap>>):Bitmap?{
-        if(info==null)return null
+    private fun iconCacheName(info:ResolveInfo):String{
         val ai=info.activityInfo.applicationInfo
         val config=resources.configuration
         // The APK path changes on update; resource ID/config changes invalidate cached renders.
         val identity=listOf(ai.packageName,ai.sourceDir,ai.publicSourceDir,info.iconResource,ai.icon,
             resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
-        val key=MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}
-        val dir=File(cacheDir,"original-icons-v1")
-        val file=AtomicFile(File(dir,"$key.png"))
+        return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString(""){"%02x".format(it)}+".png"
+    }
+    private fun cachedIcon(info:ResolveInfo?,pending:MutableList<Pair<AtomicFile,Bitmap>>):Bitmap?{
+        if(info==null)return null
+        val file=AtomicFile(File(File(cacheDir,"original-icons-v1"),iconCacheName(info)))
         runCatching{file.openRead().use{BitmapFactory.decodeStream(it)}}.getOrNull()?.let{return it}
         // Fall back to the platform icon only if the original resource is inaccessible.
         val bitmap=originalIcon(info)?:return icon(runCatching{info.loadIcon(packageManager)}.getOrNull())
@@ -155,6 +158,57 @@ class MainActivity:Activity(){
             val files=dir.listFiles()?.filter{it.extension=="png"}.orEmpty().sortedByDescending{it.lastModified()}
             var total=0L
             files.forEach{total+=it.length();if(total>32L*1024*1024)it.delete()}
+        }
+    }
+    // The catalog cache is only a disposable, post-unlock first-frame hint.
+    // The live PackageManager scan remains authoritative and always follows.
+    private fun catalogCacheFile()=AtomicFile(File(cacheDir,"launcher-catalog-v1.json"))
+    private fun catalogCacheConfig():String{
+        val config=resources.configuration
+        return listOf(resources.displayMetrics.densityDpi,config.uiMode,config.locales.toLanguageTags(),Build.VERSION.SDK_INT).joinToString("|")
+    }
+    private fun readStartupCatalog(saved:String?):Map<String,AppInfo>?=runCatching{
+        if(saved.isNullOrBlank())return@runCatching null
+        val document=catalogCacheFile().openRead().use{
+            if(it.available()>2*1024*1024)return@runCatching null
+            JSONObject(it.readBytes().toString(Charsets.UTF_8))
+        }
+        if(document.optInt("version")!=1||document.optString("config")!=catalogCacheConfig())return@runCatching null
+        val rows=document.getJSONArray("apps")
+        if(rows.length()==0||rows.length()>5000)return@runCatching null
+        val apps=linkedMapOf<String,AppInfo>()
+        val icons=mutableMapOf<String,String>()
+        for(i in 0 until rows.length()){
+            val row=rows.getJSONObject(i);val id=row.getString("id")
+            val intent=Intent.parseUri(row.getString("intent"),Intent.URI_INTENT_SCHEME)
+            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"))
+            icons[id]=row.optString("icon")
+        }
+        val layout=Workspace().apply{reconcile(apps.keys,emptyList(),saved)}
+        // Never show a stale catalog that would prune or rearrange the saved workspace.
+        if(layout.json()!=saved)return@runCatching null
+        for(id in layout.startupIds()){
+            val app=apps[id]?:continue
+            val name=icons[id].orEmpty()
+            if(!name.matches(Regex("[a-f0-9]{64}\\.png")))continue
+            val bitmap=runCatching{AtomicFile(File(File(cacheDir,"original-icons-v1"),name)).openRead().use{BitmapFactory.decodeStream(it)}}.getOrNull()
+            if(bitmap!=null)apps[id]=app.copy(icon=bitmap)
+        }
+        apps
+    }.getOrNull()
+    private fun writeStartupCatalog(entries:Map<String,CatalogEntry>){
+        runCatching{
+            val rows=JSONArray()
+            entries.values.forEach{entry->
+                val app=entry.app
+                rows.put(JSONObject().put("id",app.id).put("label",app.label)
+                    .put("intent",app.intent.toUri(Intent.URI_INTENT_SCHEME)).put("glyph",app.glyph)
+                    .put("icon",entry.source?.let{iconCacheName(it)}.orEmpty()))
+            }
+            val file=catalogCacheFile()
+            val out=file.startWrite()
+            try{out.write(JSONObject().put("version",1).put("config",catalogCacheConfig()).put("apps",rows).toString().toByteArray(Charsets.UTF_8));file.finishWrite(out)}
+            catch(e:Exception){file.failWrite(out)}
         }
     }
     @Suppress("DEPRECATION")
@@ -199,9 +253,14 @@ class MainActivity:Activity(){
         val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
         loader.execute {
             val pending=mutableListOf<Pair<AtomicFile,Bitmap>>()
+            if(first){
+                readStartupCatalog(saved)?.let{cached->main.post{if(!isDestroyed&&!isFinishing&&!ready)applyCatalog(cached,emptyList())}}
+            }
+            var freshEntries:Map<String,CatalogEntry>?=null
             val result=runCatching{
                 val (entries,defaults)=loadCatalog()
                 check(entries.isNotEmpty())
+                freshEntries=entries
                 val apps=entries.mapValuesTo(linkedMapOf()){it.value.app}
                 val layout=Workspace().apply{reconcile(entries.keys,defaults,saved)}
                 val priority=layout.startupIds()
@@ -225,6 +284,7 @@ class MainActivity:Activity(){
                 if(refreshAgain){refreshAgain=false;refreshApps()}
             }
             persistIcons(pending)
+            if(result.isSuccess&&!Thread.currentThread().isInterrupted)freshEntries?.let(::writeStartupCatalog)
         }
     }
     private fun save(durable:Boolean=false){
@@ -407,9 +467,9 @@ class MainActivity:Activity(){
         wallpaper=wall;wallMode=mode
         prefs.edit().putString("native_wallpaper",wall.name).putBoolean("native_system_wallpaper_sync",true).apply()
         deck.setWallpaper(wall,mode);updateWallpaperMotion()
-        syncSystemWallpaper(wall)
+        syncSystemWallpaper(wall,includeLock=true)
     }
-    private fun syncSystemWallpaper(wall:Wall){
+    private fun syncSystemWallpaper(wall:Wall,includeLock:Boolean=false){
         if(!userUnlocked()||!::deck.isInitialized)return
         val colors=(palettes[palette]?:effects[effect].colors).clone()
         val phase=if(reduced)0f else swipeParallax(deck.progress,deck.count)
@@ -419,10 +479,10 @@ class MainActivity:Activity(){
         val token=wallpaperRequest.incrementAndGet()
         wallpaperWriter.execute{
             if(token!=wallpaperRequest.get())return@execute
-            val result=runCatching{SystemWallpaperSync.set(app,wall,colors,dims.width(),dims.height(),phase,mode){token==wallpaperRequest.get()}}
+            val result=runCatching{SystemWallpaperSync.set(app,wall,colors,dims.width(),dims.height(),phase,mode,includeLock){token==wallpaperRequest.get()}}
             main.post{
                 if(!isDestroyed&&!isFinishing&&token==wallpaperRequest.get()){
-                    if(result.getOrDefault(false))toast("Системный фон обновлён")
+                    if(result.getOrDefault(false))toast(if(includeLock)"Обои рабочего стола и блокировки обновлены" else "Системный фон обновлён")
                     else toast("Лаунчер обновлён; системный фон изменить не удалось")
                 }
             }
