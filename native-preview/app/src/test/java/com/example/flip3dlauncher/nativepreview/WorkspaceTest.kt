@@ -64,6 +64,20 @@ class WorkspaceTest {
         assertEquals(Item.App("a"),afterInstall.pages[0][7]);assertEquals(w.pages[1][19],afterInstall.pages[1][19])
         assertEquals(Item.App(PHONE),afterInstall.dock[3]);assertNotNull(afterInstall.locate("new"))
     }
+    @Test fun folderNumbersReuseHolesIncludingDockAndResetWhenAllGone(){
+        val w=Workspace();w.nextFolder=99
+        w.dock[0]=Item.Folder("f1","Папка 1",mutableListOf("a","b"))
+        w.pages[0][0]=Item.Folder("f3","Папка 3",mutableListOf("c","d"))
+        w.pages[0][1]=Item.App("e");w.pages[0][2]=Item.App("f")
+        assertTrue(w.move(Slot(0,1),Slot(0,2)))
+        assertEquals("Папка 2",(w.pages[0][2] as Item.Folder).title)
+        assertTrue(w.move(Slot(-1,0,0),Slot(0,3)))
+        assertTrue(w.move(Slot(0,0,0),Slot(0,4)))
+        assertTrue(w.move(Slot(0,2,0),Slot(0,5)))
+        w.pages[0][6]=Item.App("g");w.pages[0][7]=Item.App("h")
+        assertTrue(w.move(Slot(0,6),Slot(0,7)))
+        assertEquals("Папка 1",(w.pages[0][7] as Item.Folder).title)
+    }
     @Test fun startupPrioritizesOnlySavedActivePageAndDock(){
         val w=Workspace()
         w.pages[0][0]=Item.App("later")

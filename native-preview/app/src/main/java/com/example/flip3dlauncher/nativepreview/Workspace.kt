@@ -82,7 +82,7 @@ internal class Workspace {
             }
         } else when {
             other==null -> set(dst,item)
-            item is Item.App && other is Item.App -> set(dst,Item.Folder("folder_"+java.util.UUID.randomUUID(),"Папка "+nextFolder++, mutableListOf(other.id,item.id)))
+            item is Item.App && other is Item.App -> set(dst,Item.Folder("folder_"+java.util.UUID.randomUUID(),"Папка "+firstFreeFolderNumber(), mutableListOf(other.id,item.id)))
             else -> return false
         }
         prune();return true
@@ -94,12 +94,19 @@ internal class Workspace {
     fun rename(slot:Slot,title:String):Boolean {
         val f=get(slot) as? Item.Folder ?: return false
         val t=title.trim().take(24).ifEmpty{f.title}
-        val proposed=if(t.equals("Папка",true))"Папка "+nextFolder++ else t
+        val proposed=if(t.equals("Папка",true))"Папка "+firstFreeFolderNumber(f) else t
         val n=folderNum(proposed)
         if(n>0 && (dock+pages.flatten()).filterIsInstance<Item.Folder>().any{it!==f && folderNum(it.title)==n})return false
         f.title=if(n>0)"Папка $n" else proposed
         nextFolder=max(nextFolder,n+1)
         return true
+    }
+    private fun firstFreeFolderNumber(except:Item.Folder?=null):Int{
+        val used=(dock+pages.flatten()).filterIsInstance<Item.Folder>().filter{it!==except}.map{folderNum(it.title)}.toHashSet()
+        var n=1
+        while(n in used)n++
+        nextFolder=max(nextFolder,n+1)
+        return n
     }
     private fun folderNum(t:String) = Regex("^папка\\s+(\\d+)$",RegexOption.IGNORE_CASE).matchEntire(t.trim())?.groupValues?.get(1)?.toIntOrNull()?.takeIf{it in 1..1000000000} ?: 0
     fun prune(){
