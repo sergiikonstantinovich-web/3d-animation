@@ -4,14 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WallpaperTest{
-    @Test fun freeAndPurchasedWallsAreGated(){
-        assertTrue(allowedWallpaper(Wall.AURORA,false))
-        assertTrue(allowedWallpaper(Wall.NONE,false))
-        for(w in Wall.entries.filter{it.paid}){
-            assertFalse(allowedWallpaper(w,false))
-            assertEquals(Wall.NONE,safeWallpaper(w,false))
-            assertEquals(w,safeWallpaper(w,true))
-        }
+    @Test fun allEightLiveWallsAndThemeRoundTrip(){
+        assertEquals(8,Wall.entries.count{it!=Wall.NONE})
+        for(w in Wall.entries)assertEquals(w,Wall.from(w.name))
         assertEquals(Wall.NONE,Wall.from("unknown"))
         assertEquals(Wall.ORBIT,Wall.from("ORBIT"))
     }

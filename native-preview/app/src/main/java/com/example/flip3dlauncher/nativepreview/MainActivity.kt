@@ -34,10 +34,8 @@ class MainActivity:Activity(){
     private val loader=Executors.newSingleThreadExecutor()
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
-    private lateinit var payments:PremiumPayment
     private lateinit var wallpaperMotion:WallpaperMotion
     private var wallpaper=Wall.NONE
-    private var checkedPremium=false
     private var resumed=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
     private lateinit var loading:ProgressBar
@@ -60,8 +58,7 @@ class MainActivity:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
-        payments=createPayments(this)
-        wallpaper=safeWallpaper(Wall.from(prefs.getString("native_wallpaper",null)),payments.entitled)
+        wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
         val oldEffect=legacyEffect(prefs.getString("theme_id",null))
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()
@@ -70,7 +67,6 @@ class MainActivity:Activity(){
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper)}
-        payments.handleIntent(intent)
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
         header.addView(button("▦ Приложения"){showDrawer()})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
@@ -382,31 +378,22 @@ class MainActivity:Activity(){
         if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
     private fun applyWallpaper(wall:Wall){
-        if(!allowedWallpaper(wall,payments.entitled))return
         wallpaper=wall;prefs.edit().putString("native_wallpaper",wall.name).apply()
         deck.setWallpaper(wall);updateWallpaperMotion()
     }
-    private fun checkWallpaperEntitlement(){
-        if(!allowedWallpaper(wallpaper,payments.entitled))applyWallpaper(Wall.NONE)
-    }
     private fun showWallpapers(){
         finishFolderRename(false);dialog?.dismiss()
-        dialog=PremiumGallery(this,wallpaper,payments,reduced,
-            applyWall={applyWallpaper(it)},entitlementChanged={if(!isDestroyed)checkWallpaperEntitlement()})
+        dialog=WallpaperGallery(this,wallpaper,reduced,applyWall={applyWallpaper(it)})
         dialog?.show()
     }
     override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}
     override fun onNewIntent(intent:Intent){
         super.onNewIntent(intent);setIntent(intent)
-        if(::payments.isInitialized&&payments.handleIntent(intent))return
         finishFolderRename(false);dialog?.dismiss();if(::deck.isInitialized)deck.home()
     }
     override fun onResume(){
         super.onResume();resumed=true;updateWallpaperMotion()
         if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()
-        if(!checkedPremium&&payments.entitled&&payments.configured&&!payments.testMode){
-            checkedPremium=true;payments.restore{if(!isDestroyed&&it.isSuccess)checkWallpaperEntitlement()}
-        }
     }
     override fun onPause(){resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")

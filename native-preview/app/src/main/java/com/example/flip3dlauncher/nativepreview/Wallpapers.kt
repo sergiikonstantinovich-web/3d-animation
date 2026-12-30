@@ -8,20 +8,18 @@ import android.view.*
 import kotlin.math.*
 import kotlin.random.Random
 
-internal enum class Wall(val title:String,val description:String,val paid:Boolean){
-    NONE("Цвет темы","Обычный фон лаунчера",false),
-    AURORA("Аврора","Северное сияние над горами",false),
-    NEON("Неоновый город","Глубина ночного мегаполиса",true),
-    ORBIT("Орбита","Кольца планеты и звёзды",true),
-    SAKURA("Сакура","Авторская аниме-героиня и цветущая ночь",true),
-    MOON_MAIDEN("Лунная героиня","Авторская аниме-иллюстрация · три слоя",true),
-    ABYSS("Глубина","Светящиеся медузы и морские глубины",true),
-    DUNES("Дюны","Закат над пустыней",true),
-    FOREST("Зачарованный лес","Лунный лес, река и светлячки",true);
+internal enum class Wall(val title:String,val description:String){
+    NONE("Цвет темы","Обычный фон лаунчера"),
+    AURORA("Аврора","Северное сияние над горами"),
+    NEON("Неоновый город","Глубина ночного мегаполиса"),
+    ORBIT("Орбита","Кольца планеты и звёзды"),
+    SAKURA("Сакура","Авторская аниме-героиня и цветущая ночь"),
+    MOON_MAIDEN("Лунная героиня","Авторская аниме-иллюстрация · три слоя"),
+    ABYSS("Глубина","Светящиеся медузы и морские глубины"),
+    DUNES("Дюны","Закат над пустыней"),
+    FOREST("Зачарованный лес","Лунный лес, река и светлячки");
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
 }
-internal fun allowedWallpaper(wall:Wall,premium:Boolean)=!wall.paid||premium
-internal fun safeWallpaper(wall:Wall,premium:Boolean)=if(allowedWallpaper(wall,premium))wall else Wall.NONE
 
 /** Calibrate at the first event; clamp and smooth motion before requesting frames. */
 internal class TiltFilter {
