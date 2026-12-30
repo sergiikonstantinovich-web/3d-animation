@@ -32,7 +32,7 @@ internal class WallpaperGallery(
     private fun dp(v:Float)=(v*host.resources.displayMetrics.density).roundToInt()
     private fun shape(color:Int,rad:Float=18f,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=dp(rad).toFloat();if(stroke!=0)setStroke(dp(1f),stroke)}
     private fun text(s:String,size:Float=14f,color:Int=Color.WHITE)=TextView(host).apply{text=s;textSize=size;setTextColor(color);gravity=Gravity.CENTER;includeFontPadding=false}
-    private fun action(s:String,run:()->Unit)=text(s,14f).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);background=shape(0xff26344d.toInt());setPadding(dp(10f),dp(10f),dp(10f),dp(10f));setOnClickListener{run()}}
+    private fun action(s:String,run:()->Unit)=text(s,14f).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);background=shape(0xff26344d.toInt());setPadding(dp(10f),dp(10f),dp(10f),dp(10f));onPress{run()}}
     private inner class Preview:View(host){
         var art:WallArt?=null
         var xTilt=0f;var yTilt=0f
@@ -94,7 +94,7 @@ internal class WallpaperGallery(
             init{
                 contentDescription=description;isClickable=true;isFocusable=true
                 if(android.os.Build.VERSION.SDK_INT>=26)defaultFocusHighlightEnabled=false
-                setOnClickListener{scrollOptions(direction)}
+                onPress{scrollOptions(direction)}
             }
             override fun onDraw(canvas:Canvas){
                 super.onDraw(canvas)

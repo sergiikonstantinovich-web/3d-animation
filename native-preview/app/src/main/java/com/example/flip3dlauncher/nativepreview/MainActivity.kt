@@ -54,7 +54,7 @@ class MainActivity:Activity(){
     private fun dp(v:Float)=(v*resources.displayMetrics.density).roundToInt()
     private fun glass(radius:Float=20f)=GradientDrawable().apply{setColor(0x35FFFFFF);cornerRadius=dp(radius).toFloat();setStroke(dp(1f),0x40FFFFFF)}
     private fun txt(s:String,size:Float=14f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.WHITE);includeFontPadding=false;gravity=Gravity.CENTER}
-    private fun button(s:String,action:()->Unit)=txt(s,12f).apply{background=glass(18f);setPadding(dp(13f),dp(11f),dp(13f),dp(11f));setOnClickListener{action()}}
+    private fun button(s:String,action:()->Unit)=txt(s,12f).apply{background=glass(18f);setPadding(dp(13f),dp(11f),dp(13f),dp(11f));onPress{action()}}
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
@@ -236,7 +236,7 @@ class MainActivity:Activity(){
         val titleRow=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         val title=txt("Приложения",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         titleRow.addView(title,LinearLayout.LayoutParams(0,-2,1f))
-        val close=txt("×",26f).apply{background=shape(0xff1b2433.toInt(),14f);setOnClickListener{drawer.dismiss()}}
+        val close=txt("×",26f).apply{background=shape(0xff1b2433.toInt(),14f);onPress{drawer.dismiss()}}
         titleRow.addView(close,LinearLayout.LayoutParams(dp(40f),dp(40f)));box.addView(titleRow)
         val searchBox=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;background=shape(0xff202836.toInt());setPadding(dp(12f),dp(4f),dp(12f),dp(4f))}
         searchBox.addView(txt("⌕",22f),LinearLayout.LayoutParams(dp(28f),dp(40f)))
@@ -248,8 +248,8 @@ class MainActivity:Activity(){
         val list=ListView(this).apply{divider=android.graphics.drawable.ColorDrawable(0x0dFFFFFF);dividerHeight=dp(1f);setBackgroundColor(bg)}
         box.addView(list,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(5f)})
         val footer=LinearLayout(this).apply{gravity=Gravity.CENTER}
-        val theme=txt("Оформление",12f).apply{background=shape(0xff263247.toInt(),13f);setOnClickListener{drawer.dismiss();showThemes()}}
-        val home=txt(if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер",12f).apply{background=shape(0xff263247.toInt(),13f);setOnClickListener{drawer.dismiss();homeSettings()}}
+        val theme=txt("Оформление",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{drawer.dismiss();showThemes()}}
+        val home=txt(if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{drawer.dismiss();homeSettings()}}
         footer.addView(theme,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginEnd=dp(5f)})
         footer.addView(home,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginStart=dp(5f)})
         box.addView(footer,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12f)})
@@ -267,10 +267,10 @@ class MainActivity:Activity(){
                 row.addView(iconFrame,LinearLayout.LayoutParams(dp(38f),dp(38f)))
                 val name=txt(app.label,14f).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(dp(12f),0,dp(4f),0)}
                 row.addView(name,LinearLayout.LayoutParams(0,dp(42f),1f))
-                val details=txt("ⓘ",20f).apply{setTextColor(0xffaab8cf.toInt());contentDescription="О приложении ${app.label}";setOnClickListener{appInfo(app.id)}}
+                val details=txt("ⓘ",20f).apply{setTextColor(0xffaab8cf.toInt());contentDescription="О приложении ${app.label}";onPress{appInfo(app.id)}}
                 row.addView(details,LinearLayout.LayoutParams(dp(42f),dp(42f)))
                 val open={drawer.dismiss();launch(app.id)}
-                name.setOnClickListener{open()};iconFrame.setOnClickListener{open()};row.setOnClickListener{open()};return row
+                name.onPress{open()};iconFrame.onPress{open()};row.onPress{open()};return row
             }
         }
         list.adapter=adapter;count.text="Всего: ${filtered.size}"
@@ -315,7 +315,7 @@ class MainActivity:Activity(){
                 }else false
             }
         }
-        val cancel=txt("×",30f).apply{contentDescription="Отменить переименование";setOnClickListener{finishFolderRename(false)}}
+        val cancel=txt("×",30f).apply{contentDescription="Отменить переименование";onPress{finishFolderRename(false)}}
         pill.addView(edit,LinearLayout.LayoutParams(0,-1,1f))
         pill.addView(cancel,LinearLayout.LayoutParams(dp(42f),-1))
         overlay.addView(pill,FrameLayout.LayoutParams(dp(160f),dp(44f)))
