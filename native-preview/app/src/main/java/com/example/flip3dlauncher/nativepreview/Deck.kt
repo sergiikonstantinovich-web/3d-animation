@@ -148,8 +148,8 @@ internal class Deck(context:Context):View(context){
             is Item.App->{val info=catalog[item.id];val bmp=info?.icon;if(bmp!=null){paint.alpha=255;paint.shader=null;c.drawBitmap(bmp,null,iconRect,paint)}else if(info?.loadingIcon==true)glyph(c,"···",iconRect.centerX(),iconRect.centerY(),iconRect.width()*.32f) else glyph(c,info?.glyph?:label(item).take(1),iconRect.centerX(),iconRect.centerY(),iconRect.width()*.48f)}
             is Item.Folder->{
                 val columns=if(item.apps.size<=4)2 else 3
-                val gap=iconRect.width()*(if(columns==2).06f else .045f)
-                val n=(iconRect.width()*.78f-gap*(columns-1))/columns
+                val gap=iconRect.width()*(if(columns==2).065f else .055f)
+                val n=iconRect.width()*(if(columns==2).324f else .207f)
                 val span=columns*n+(columns-1)*gap
                 val x=iconRect.left+(iconRect.width()-span)/2;val y=iconRect.top+(iconRect.height()-span)/2
                 for(i in 0 until min(columns*columns,item.apps.size)){
