@@ -102,6 +102,7 @@ class MainActivity:Activity(){
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
         header.addView(button("▦ Приложения"){showDrawer()})
+        header.addView(button("⇅"){showSmartActions()}.apply{contentDescription="Умная сортировка";minWidth=dp(44f)},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
@@ -240,7 +241,9 @@ class MainActivity:Activity(){
         val layout=Workspace().apply{reconcile(apps.keys,emptyList(),saved)}
         // Never show a stale catalog that would prune or rearrange the saved workspace.
         if(layout.json()!=saved)return@runCatching null
-        for(id in layout.startupIds()){
+        // Show the cached layout immediately; at most a small initial set of pixels
+        // is decoded here. The authoritative background load fills the rest in batches.
+        for(id in layout.startupIds().take(24)){
             val app=apps[id]?:continue
             val name=icons[id].orEmpty()
             if(!name.matches(Regex("[a-f0-9]{64}\\.png")))continue
@@ -296,12 +299,12 @@ class MainActivity:Activity(){
         return CatalogLoad(apps,defaults)
     }
     private fun applyCatalog(apps:Map<String,AppInfo>,defaults:List<String>){
-        val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
         val changed=!ready||catalog.keys!=apps.keys
-        catalog=apps
         if(changed){
-            finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
-        }else deck.updateCatalog(apps)
+            val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
+            catalog=apps
+            finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.replaceCatalog(apps);deck.resetData();ready=true;save()
+        }else{catalog=apps;deck.updateCatalog(apps)}
         drawerRefresh?.invoke()
     }
     // Only the startup path publishes batches. Preserve already visible cached
@@ -405,14 +408,6 @@ class MainActivity:Activity(){
         box.addView(count)
         val list=ListView(this).apply{divider=android.graphics.drawable.ColorDrawable(0x0dFFFFFF);dividerHeight=dp(1f);setBackgroundColor(bg)}
         box.addView(list,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(5f)})
-        val sortRow=LinearLayout(this).apply{gravity=Gravity.CENTER}
-        val sort=txt("✦ Умная сортировка",13f).apply{background=shape(0xff30425a.toInt(),13f);onPress{openSmartSort(drawer)}}
-        sortRow.addView(sort,LinearLayout.LayoutParams(0,dp(46f),1f))
-        if(prefs.contains(sortUndoKey)){
-            val undo=txt("↶ Отменить сортировку",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{openSmartUndo(drawer)}}
-            sortRow.addView(undo,LinearLayout.LayoutParams(0,dp(46f),1f).apply{marginStart=dp(8f)})
-        }
-        box.addView(sortRow,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10f)})
         val footer=LinearLayout(this).apply{gravity=Gravity.CENTER}
         val theme=txt("Оформление",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{drawer.dismiss();showThemes()}}
         val home=txt(if(isHome())"Лаунчер по умолчанию ✓" else "Выбрать лаунчер",12f).apply{background=shape(0xff263247.toInt(),13f);onPress{drawer.dismiss();homeSettings()}}
@@ -464,12 +459,21 @@ class MainActivity:Activity(){
         }
         return true
     }
-    private fun openSmartSort(drawer:android.app.Dialog){
+    private fun showSmartActions(){
+        if(!smartSortReady())return
+        dialog?.dismiss()
+        if(!prefs.contains(sortUndoKey)){openSmartSort();return}
+        val menu=AlertDialog.Builder(this).setTitle("Умная сортировка")
+            .setItems(arrayOf("Сортировать приложения","Отменить последнюю сортировку")){_,index->
+                if(index==0)openSmartSort() else openSmartUndo()
+            }.setNegativeButton("Закрыть",null).create()
+        dialog=menu;menu.show()
+    }
+    private fun openSmartSort(){
         if(!smartSortReady())return
         // Capture detached state before background classification; the planner cannot alter the live layout.
         val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
         val apps=catalog.values.map{SmartApp(it.id,it.label,it.smartCategory)}
-        drawer.dismiss()
         val progress=AlertDialog.Builder(this).setTitle("Умная сортировка")
             .setMessage("Подбираем категории приложений…").setNegativeButton("Отмена",null).create()
         dialog=progress;progress.show()
@@ -493,7 +497,7 @@ class MainActivity:Activity(){
             setPadding(0,dp(4f),0,dp(4f))
         }
         body.addView(line("Приложений: ${plan.desktopAppCount}   •   Папок: ${plan.folderCount}   •   Экранов: ${plan.pageCount}",14f))
-        body.addView(line("Сортировка локальная: названия и категории определяются на телефоне. Док (${plan.dockAppCount} прил.) не изменится. Папки на столах будут перераспределены. Одинокие приложения останутся отдельными значками. Прежнюю раскладку можно вернуть.",12f,0xffaebcd1.toInt()))
+        body.addView(line("Сортировка локальная: названия и категории определяются на телефоне. Док (${plan.dockAppCount} прил.) не изменится. Папки на столах будут перераспределены. До девяти приложений в каждой новой папке; одинокие приложения останутся отдельными значками. Прежнюю раскладку можно вернуть.",12f,0xffaebcd1.toInt()))
         var page=-1
         for(group in plan.groups){
             if(page!=group.page){
@@ -510,14 +514,13 @@ class MainActivity:Activity(){
                 if(!smartSortReady())return@setPositiveButton
                 val target=SmartSorter.apply(plan,workspace,catalog.keys)
                 if(target==null){toast("Раскладка изменилась. Откройте сортировку снова");return@setPositiveButton}
-                if(installSmartLayout(target,plan.before))toast("Готово. Вернуть раскладку можно в списке приложений")
+                if(installSmartLayout(target,plan.before))toast("Готово. Отменить можно кнопкой сортировки")
             }.create()
         dialog=preview;preview.show()
     }
-    private fun openSmartUndo(drawer:android.app.Dialog){
+    private fun openSmartUndo(){
         if(!smartSortReady())return
         val backup=prefs.getString(sortUndoKey,null)?:return
-        drawer.dismiss()
         val confirm=AlertDialog.Builder(this).setTitle("Отменить сортировку?")
             .setMessage("Вернётся раскладка до последней умной сортировки. Более поздние ручные перемещения будут заменены; новые приложения не исчезнут.")
             .setNegativeButton("Отмена",null).setPositiveButton("Вернуть"){_,_->

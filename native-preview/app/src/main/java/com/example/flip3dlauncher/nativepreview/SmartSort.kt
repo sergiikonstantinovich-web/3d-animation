@@ -90,7 +90,7 @@ internal data class SmartPlan(val before:String,val after:String,val catalogIds:
 
 /** Pure planning and validation. Only MainActivity performs the explicit durable commit. */
 internal object SmartSorter{
-    private const val MAX_PER_FOLDER=30
+    private const val MAX_PER_FOLDER=9
     private fun ids(item:Item?):List<String> = when(item){
         is Item.App->listOf(item.id)
         is Item.Folder->item.apps.toList()

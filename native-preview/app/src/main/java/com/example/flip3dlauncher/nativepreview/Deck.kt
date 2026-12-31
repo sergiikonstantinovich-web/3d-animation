@@ -59,14 +59,14 @@ internal class Deck(context:Context):View(context){
             if(!isAttachedToWindow || !::model.isInitialized || width<=0 || height<=0 ||
                 gestureActive || drag!=null || anim?.isRunning==true) return
             geometry()
-            val nearest=model.pages.indices.sortedBy{abs(it-current)}.take(cacheLimit())
+            val nearest=model.pages.indices.sortedBy{abs(it-current)}.take(min(3,cacheLimit()))
             val next=nearest.firstOrNull{!cache.containsKey(it)||(effects[effect].id=="stack"&&cache[it]?.soft==null)}?:return
             // Render one missing grid at rest, not in the animation path.
             val entry=bitmap(next);if(effects[effect].id=="stack")soft(entry)
-            handler.postDelayed(this,55)
+            handler.postDelayed(this,120)
         }
     }
-    private fun schedulePrewarm(){handler.removeCallbacks(prewarm);handler.postDelayed(prewarm,65)}
+    private fun schedulePrewarm(){handler.removeCallbacks(prewarm);handler.postDelayed(prewarm,180)}
 
     private var anim:ValueAnimator?=null
     private var downX=0f;private var downY=0f;private var lastX=0f;private var lastY=0f
@@ -112,9 +112,37 @@ internal class Deck(context:Context):View(context){
     val current:Int get()= if(::model.isInitialized)progress.roundToInt().coerceIn(0,model.pages.lastIndex) else 0
     val count:Int get()=if(::model.isInitialized)model.pages.size else 0
     init{isClickable=true;isFocusable=true;contentDescription="Рабочий стол: листайте страницы, удерживайте приложение для переноса"}
-    // Refresh icon pixels without changing animation progress, drag, folder or page.
-    fun updateCatalog(apps:Map<String,AppInfo>){catalog=apps;cache.clear();dockLayer=null;invalidate();schedulePrewarm()}
-    fun resetData(){if(drag!=null||dragTurn.inFlight)cancelDrag();anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
+    // Coalesce startup batches and avoid rebuilding bitmap layers while a finger is down
+    // or a transition runs. Layout changes still use resetData, not this pixel-only path.
+    private var pendingCatalog:Map<String,AppInfo>?=null
+    private var catalogUpdateScheduled=false
+    private val catalogUpdate=object:Runnable{
+        override fun run(){
+            catalogUpdateScheduled=false
+            if(pendingCatalog==null||!isAttachedToWindow)return
+            if(gestureActive||drag!=null||dragTurn.inFlight||anim?.isRunning==true){catalogUpdateScheduled=true;handler.postDelayed(this,100);return}
+            val apps=pendingCatalog?:return;pendingCatalog=null
+            val changed=apps.keys.filterTo(hashSetOf()){id->
+                val old=catalog[id];val fresh=apps[id]
+                old==null||fresh==null||old.icon!==fresh.icon||old.loadingIcon!=fresh.loadingIcon||old.label!=fresh.label||old.glyph!=fresh.glyph
+            }
+            catalog=apps
+            if(changed.isEmpty())return
+            // Hidden folder members don't affect the cached closed-folder preview.
+            if(::model.isInitialized){
+                cache.keys.filter{page->page !in model.pages.indices||model.previewIds(model.pages[page]).any{it in changed}}.forEach{cache.remove(it)}
+                if(model.previewIds(model.dock).any{it in changed})dockLayer=null
+            }
+            invalidate();schedulePrewarm()
+        }
+    }
+    fun updateCatalog(apps:Map<String,AppInfo>){
+        pendingCatalog=apps
+        // Keep the first scheduled flush instead of indefinitely postponing it with every batch.
+        if(!catalogUpdateScheduled){catalogUpdateScheduled=true;handler.postDelayed(catalogUpdate,70)}
+    }
+    fun replaceCatalog(apps:Map<String,AppInfo>){handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog=null;catalog=apps}
+    fun resetData(){handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog?.let{catalog=it};pendingCatalog=null;if(drag!=null||dragTurn.inFlight)cancelDrag();anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
     fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate();schedulePrewarm()}
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockLayer=null;dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
@@ -300,7 +328,6 @@ internal class Deck(context:Context):View(context){
         }
         c.restore();paint.alpha=255
         if(!previewMode){
-            if(drag!=null&&!dragTurn.inFlight) for(i in 0 until PAGE_SIZE)if(model.pages[a][i]==null){val r=cell(i).apply{inset(dp(7f),dp(7f))};paint.color=0x59FFFFFF;paint.strokeWidth=dp(1f);paint.style=Paint.Style.STROKE;c.drawRoundRect(r,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
             drawDockLayer(c)
         }
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=height-dp(if(previewMode)6f else 14f)

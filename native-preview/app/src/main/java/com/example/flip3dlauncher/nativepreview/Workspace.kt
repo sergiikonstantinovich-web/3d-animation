@@ -158,10 +158,12 @@ internal class Workspace {
         for(id in ids){if(id in used)continue;val s=firstFree(0)?:break;set(s,app(id))}
         prune()
     }
-    /** First-frame icons: dock and active screen, including members of visible folders. */
-    fun startupIds():List<String> = (dock+pages[active.coerceIn(0,pages.lastIndex)]).flatMap{
-        when(it){is Item.App->listOf(it.id);is Item.Folder->it.apps;null->emptyList()}
+    /** Only icons that are actually visible in a closed folder preview. */
+    fun previewIds(items:List<Item?>):List<String> = items.flatMap{
+        when(it){is Item.App->listOf(it.id);is Item.Folder->it.apps.take(if(it.apps.size<=4)4 else 9);null->emptyList()}
     }.distinct()
+    /** First-frame/dock icons, excluding hidden members of large folders. */
+    fun startupIds():List<String> = previewIds(dock+pages[active.coerceIn(0,pages.lastIndex)])
     fun json():String {
         fun pack(item:Item?):Any = when(item){
             is Item.App->JSONObject().put("packageName",item.id)

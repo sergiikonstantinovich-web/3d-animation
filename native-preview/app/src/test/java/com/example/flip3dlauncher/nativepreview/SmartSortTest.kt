@@ -112,14 +112,25 @@ class SmartSortTest {
         val apps=(1..800).map{app("unknown.package.id$it","Название $it")}
         val w=Workspace().apply{reconcile(apps.map{it.id},emptyList(),null)}
         val plan=requireNotNull(SmartSorter.plan(w,apps))
-        assertEquals(2,plan.pageCount)
-        assertEquals(27,plan.groups.size)
-        assertTrue(plan.groups.all{it.category==SmartCategory.OTHER&&it.apps.size in 2..30})
+        assertEquals(4,plan.pageCount)
+        assertEquals(89,plan.groups.size)
+        assertTrue(plan.groups.all{it.category==SmartCategory.OTHER&&it.apps.size in 2..9})
         assertTrue(plan.groups.maxOf{it.apps.size}-plan.groups.minOf{it.apps.size}<=1)
         val target=requireNotNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()))
-        assertEquals(listOf(14,13),target.pages.map{row->row.count{it!=null}})
+        assertEquals(listOf(23,22,22,22),target.pages.map{row->row.count{it!=null}})
         assertEquals(apps.size,SmartSorter.allIds(target).size)
         assertEquals(apps.map{it.id}.toSet(),SmartSorter.allIds(target).toSet())
+    }
+    @Test fun firstFramePrioritizesVisibleFolderPreviewsOnly(){
+        val w=Workspace()
+        w.dock[0]=Item.Folder("dock","Док",(1..30).map{"dock$it"}.toMutableList())
+        w.pages[0][0]=Item.Folder("home","Дом",(1..45).map{"home$it"}.toMutableList())
+        w.pages[0][1]=Item.App("single")
+        w.pages.add(w.blank().apply{set(0,Item.App("later"))})
+        assertEquals((1..9).map{"dock$it"}+(1..9).map{"home$it"}+listOf("single"),w.startupIds())
+        w.active=1
+        assertEquals((1..9).map{"dock$it"}+listOf("later"),w.startupIds())
+        assertEquals(4,w.previewIds(listOf(Item.Folder("small","Мало",mutableListOf("a","b","c","d")))).size)
     }
     @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
         val apps=sample();val w=setup(apps);val before=w.json()
