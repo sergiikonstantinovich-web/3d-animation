@@ -100,16 +100,44 @@ class MainActivity:Activity(){
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
-        val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
-        header.addView(ImageView(this).apply{
+        val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
+        val sortButton=ImageView(this).apply{
             background=glass(18f);setImageDrawable(SortGlyph());scaleType=ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(11f),dp(8f),dp(11f),dp(8f));contentDescription="Умная сортировка"
             isClickable=true;isFocusable=true;setOnClickListener{showSmartActions()}
-        },LinearLayout.LayoutParams(dp(44f),dp(38f)))
-        header.addView(button("▦ Приложения"){showDrawer()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
-        header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
-        header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
-        root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
+        }
+        val labels=listOf(button("▦ Приложения"){showDrawer()},button("◐ Темы"){showThemes()},button("◇ Обои"){showWallpapers()})
+        val nominalSizes=labels.map{it.textSize}
+        val naturalText=labels.map{it.paint.measureText(it.text.toString())}
+        val gap=dp(5f)
+        val buttonHeight=max(dp(38f),labels.maxOf{(it.paint.fontMetrics.bottom-it.paint.fontMetrics.top).roundToInt()+dp(22f)})
+        header.addView(sortButton,LinearLayout.LayoutParams(dp(44f),buttonHeight))
+        labels.forEach{view->
+            view.isSingleLine=true;view.setHorizontallyScrolling(false)
+            header.addView(view,LinearLayout.LayoutParams(0,buttonHeight).apply{marginStart=gap})
+        }
+        root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply{topMargin=dp(12f)})
+        fun alignHeader(){
+            val width=root.width;val height=root.height
+            if(width<=0||height<=0)return
+            val inset=HomeGridMetrics.headerInset(width,height,resources.displayMetrics.density)
+            val lp=header.layoutParams as FrameLayout.LayoutParams
+            if(lp.leftMargin!=inset||lp.rightMargin!=inset){lp.leftMargin=inset;lp.rightMargin=inset;header.layoutParams=lp}
+            val widths=HomeGridMetrics.buttonWidths(width-2*inset,gap,dp(44f),naturalText.map{ceil(it+dp(26f)).toInt()})
+            (listOf<View>(sortButton)+labels).forEachIndexed{i,view->
+                val child=view.layoutParams as LinearLayout.LayoutParams
+                if(child.width!=widths[i]){child.width=widths[i];view.layoutParams=child}
+            }
+            labels.forEachIndexed{i,view->
+                val available=widths[i+1]
+                val pad=min(dp(13f),max(dp(4f),((available-naturalText[i])/2f).toInt()))
+                val px=nominalSizes[i]*((available-2f*pad-2f)/naturalText[i].coerceAtLeast(1f)).coerceIn(.5f,1f)
+                if(abs(view.textSize-px)>.05f)view.setTextSize(TypedValue.COMPLEX_UNIT_PX,px)
+                if(view.paddingLeft!=pad||view.paddingRight!=pad)view.setPadding(pad,dp(11f),pad,dp(11f))
+            }
+        }
+        root.addOnLayoutChangeListener{_,l,t,r,b,ol,ot,or,ob->if(r-l!=or-ol||b-t!=ob-ot)alignHeader()}
+        root.post{alignHeader()}
         val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
         catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
         refreshApps()

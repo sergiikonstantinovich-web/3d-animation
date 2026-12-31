@@ -149,9 +149,9 @@ internal class Deck(context:Context):View(context){
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockLayer=null;dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
     private fun geometry(){
-        val top=if(previewMode)dp(14f) else dp(65f)
-        val bottom=if(previewMode)dp(24f) else dp(if(height/density<580)108f else 130f)
-        val side=dp(if(previewMode)26f else 15f)
+        val top=if(previewMode)dp(14f) else HomeGridMetrics.top(density)
+        val bottom=if(previewMode)dp(24f) else HomeGridMetrics.bottomPadding(height.toFloat(),density)
+        val side=if(previewMode)dp(26f) else HomeGridMetrics.side(density)
         grid.set(side,top,width-side,max(top+6f,height-bottom))
         val n=max(1,model.dock.count{it!=null})
         val target=min(width-dp(24f),dp(22f+n*66f+(n-1)*4f)).coerceAtLeast(1f)
@@ -195,7 +195,7 @@ internal class Deck(context:Context):View(context){
     }
     private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false){
         val caption=dp(if(small)13f else if(previewMode)20f else 23f)
-        val size=min(dp(if(small)51f else if(previewMode)41f else 58f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
+        val size=if(!small&&!previewMode)HomeGridMetrics.iconSize(cell.width(),cell.height(),density) else min(dp(if(small)51f else 41f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
         val x=cell.centerX();val y=cell.top+max(0f,(cell.height()-size-caption-dp(3f))/2)
         icon(c,item,RectF(x-size/2,y,x+size/2,y+size))
         textPaint.textSize=dp(if(small||previewMode)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
