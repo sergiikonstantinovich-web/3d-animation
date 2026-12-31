@@ -101,8 +101,12 @@ class MainActivity:Activity(){
         wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
-        header.addView(button("▦ Приложения"){showDrawer()})
-        header.addView(button("⇅"){showSmartActions()}.apply{contentDescription="Умная сортировка";minWidth=dp(44f)},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
+        header.addView(ImageView(this).apply{
+            background=glass(18f);setImageDrawable(SortGlyph());scaleType=ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(11f),dp(8f),dp(11f),dp(8f));contentDescription="Умная сортировка"
+            isClickable=true;isFocusable=true;setOnClickListener{showSmartActions()}
+        },LinearLayout.LayoutParams(dp(44f),dp(38f)))
+        header.addView(button("▦ Приложения"){showDrawer()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
         root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
@@ -459,78 +463,122 @@ class MainActivity:Activity(){
         }
         return true
     }
+    /** Theme-independent vector: three decreasing bars and a downward arrow. */
+    private inner class SortGlyph:Drawable(){
+        private val brush=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=Color.WHITE;strokeWidth=1.8f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;style=Paint.Style.STROKE
+        }
+        override fun getIntrinsicWidth()=dp(24f)
+        override fun getIntrinsicHeight()=dp(24f)
+        override fun draw(canvas:Canvas){
+            val d=bounds;val size=min(d.width(),d.height()).toFloat()
+            if(size<=0f)return
+            canvas.save();canvas.translate(d.exactCenterX()-size/2,d.exactCenterY()-size/2);canvas.scale(size/24f,size/24f)
+            canvas.drawLine(3f,6f,15f,6f,brush)
+            canvas.drawLine(3f,12f,12f,12f,brush)
+            canvas.drawLine(3f,18f,9f,18f,brush)
+            canvas.drawLine(19f,6f,19f,18f,brush)
+            canvas.drawLine(15.5f,14.5f,19f,18f,brush);canvas.drawLine(19f,18f,22.5f,14.5f,brush)
+            canvas.restore()
+        }
+        override fun setAlpha(alpha:Int){brush.alpha=alpha;invalidateSelf()}
+        override fun setColorFilter(colorFilter:ColorFilter?){brush.colorFilter=colorFilter;invalidateSelf()}
+        @Suppress("DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
+    }
+    private fun cardSurface(color:Int,radius:Float,stroke:Int=0x26FFFFFF)=GradientDrawable().apply{
+        setColor(color);cornerRadius=dp(radius).toFloat();setStroke(dp(1f),stroke)
+    }
+    private fun cardText(value:String,size:Float,color:Int=Color.WHITE)=TextView(this).apply{
+        text=value;textSize=size;setTextColor(color);gravity=Gravity.START;includeFontPadding=false
+    }
+    /** Launcher dialogs use the same dark rounded card, independent of OEM theme. */
+    private fun showLauncherCard(title:String,message:String,build:(android.app.Dialog,LinearLayout)->Unit):android.app.Dialog{
+        dialog?.dismiss()
+        val card=android.app.Dialog(this);card.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        card.setCancelable(true);card.setCanceledOnTouchOutside(true)
+        val box=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL;background=cardSurface(0xff222d3e.toInt(),24f)
+            setPadding(dp(18f),dp(16f),dp(18f),dp(16f))
+        }
+        val heading=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        heading.addView(cardText(title,19f).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)},LinearLayout.LayoutParams(0,-2,1f))
+        heading.addView(txt("×",24f).apply{
+            contentDescription="Закрыть";background=cardSurface(0xff344054.toInt(),12f);setOnClickListener{card.dismiss()}
+        },LinearLayout.LayoutParams(dp(36f),dp(36f)))
+        box.addView(heading,LinearLayout.LayoutParams(-1,-2))
+        box.addView(cardText(message,13f,0xffbdc9da.toInt()).apply{setLineSpacing(dp(3f).toFloat(),1f)},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12f);bottomMargin=dp(16f)})
+        build(card,box)
+        card.setContentView(box)
+        card.window?.apply{
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(.55f)
+        }
+        card.setOnDismissListener{if(dialog===card)dialog=null}
+        dialog=card;card.show()
+        card.window?.setLayout(min(dp(340f),resources.displayMetrics.widthPixels-dp(32f)).coerceAtLeast(dp(200f)),-2)
+        return card
+    }
+    private fun cardAction(box:LinearLayout,label:String,primary:Boolean=false,available:Boolean=true,action:()->Unit){
+        val item=txt(label,14f).apply{
+            typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            background=cardSurface(if(primary)0xff405d78.toInt() else 0xff303d51.toInt(),14f)
+            setPadding(dp(8f),dp(12f),dp(8f),dp(12f));minHeight=dp(46f)
+            isEnabled=available;isFocusable=available
+            if(available)setOnClickListener{action()}else{
+                setTextColor(0xff8895a8.toInt());alpha=.70f;contentDescription="$label. Нет сохранённой раскладки"
+            }
+        }
+        box.addView(item,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7f)})
+    }
     private fun showSmartActions(){
         if(!smartSortReady())return
-        dialog?.dismiss()
-        if(!prefs.contains(sortUndoKey)){openSmartSort();return}
-        val menu=AlertDialog.Builder(this).setTitle("Умная сортировка")
-            .setItems(arrayOf("Сортировать приложения","Отменить последнюю сортировку")){_,index->
-                if(index==0)openSmartSort() else openSmartUndo()
-            }.setNegativeButton("Закрыть",null).create()
-        dialog=menu;menu.show()
+        val canUndo=prefs.contains(sortUndoKey)
+        showLauncherCard("Умная сортировка","Приложения будут сгруппированы по категориям, папки на рабочих столах перераспределены. Док останется прежним."){card,box->
+            cardAction(box,"Сортировать приложения",primary=true){card.dismiss();openSmartSort()}
+            cardAction(box,"Отменить последнюю сортировку",available=canUndo){card.dismiss();openSmartUndo()}
+            if(!canUndo)box.addView(cardText("Нет сохранённой раскладки",11f,0xffa4b0c2.toInt()),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7f)})
+        }
     }
     private fun openSmartSort(){
         if(!smartSortReady())return
         // Capture detached state before background classification; the planner cannot alter the live layout.
         val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
         val apps=catalog.values.map{SmartApp(it.id,it.label,it.smartCategory)}
-        val progress=AlertDialog.Builder(this).setTitle("Умная сортировка")
-            .setMessage("Подбираем категории приложений…").setNegativeButton("Отмена",null).create()
-        dialog=progress;progress.show()
+        val progress=showLauncherCard("Умная сортировка","Подбираем категории приложений…"){card,box->
+            cardAction(box,"Отмена"){card.dismiss()}
+        }
         loader.execute{
             val plan=runCatching{SmartSorter.plan(snapshot,apps)}.getOrNull()
             main.post{
                 if(isDestroyed||isFinishing||dialog!==progress||!progress.isShowing)return@post
-                progress.dismiss()
-                if(plan==null){toast("Нет приложений для сортировки или раскладка изменилась");return@post}
-                if(!smartSortReady()||workspace.json()!=plan.before||catalog.keys!=plan.catalogIds){
-                    toast("Список приложений изменился. Откройте сортировку снова");return@post
+                if(!resumed){progress.dismiss();return@post}
+                if(plan==null){progress.dismiss();toast("Нет приложений для сортировки или раскладка изменилась");return@post}
+                if(!smartSortReady()){
+                    progress.dismiss();return@post
                 }
-                showSmartPreview(plan)
-            }
-        }
-    }
-    private fun showSmartPreview(plan:SmartPlan){
-        val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20f),dp(8f),dp(20f),dp(14f))}
-        fun line(value:String,size:Float,color:Int=Color.WHITE)=TextView(this).apply{
-            text=value;textSize=size;setTextColor(color);gravity=Gravity.START
-            setPadding(0,dp(4f),0,dp(4f))
-        }
-        body.addView(line("Приложений: ${plan.desktopAppCount}   •   Папок: ${plan.folderCount}   •   Экранов: ${plan.pageCount}",14f))
-        body.addView(line("Сортировка локальная: названия и категории определяются на телефоне. Док (${plan.dockAppCount} прил.) не изменится. Папки на столах будут перераспределены. До девяти приложений в каждой новой папке; одинокие приложения останутся отдельными значками. Прежнюю раскладку можно вернуть.",12f,0xffaebcd1.toInt()))
-        var page=-1
-        for(group in plan.groups){
-            if(page!=group.page){
-                page=group.page
-                body.addView(line("РАБОЧИЙ СТОЛ ${page+1}",11f,0xff71c5ea.toInt()).apply{setPadding(0,dp(13f),0,dp(3f))})
-            }
-            val groupTitle=if(group.apps.size==1)"${group.apps.single().label}  ·  ${group.category.title}" else "${group.title}  ·  ${group.apps.size}"
-            body.addView(line(groupTitle,15f).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)})
-            if(group.apps.size>1)body.addView(line(group.apps.joinToString("  •  "){it.label},12f,0xffaebcd1.toInt()))
-        }
-        val scroll=ScrollView(this).apply{isFillViewport=false;addView(body)}
-        val preview=AlertDialog.Builder(this).setTitle("Предпросмотр сортировки").setView(scroll)
-            .setNegativeButton("Отмена",null).setPositiveButton("Применить"){_,_->
-                if(!smartSortReady())return@setPositiveButton
+                // The explicit action in the menu already authorizes the operation. Still
+                // validate the exact current layout + catalog before the atomic undo/write.
                 val target=SmartSorter.apply(plan,workspace,catalog.keys)
-                if(target==null){toast("Раскладка изменилась. Откройте сортировку снова");return@setPositiveButton}
-                if(installSmartLayout(target,plan.before))toast("Готово. Отменить можно кнопкой сортировки")
-            }.create()
-        dialog=preview;preview.show()
+                if(target==null){progress.dismiss();toast("Раскладка изменилась. Откройте сортировку снова");return@post}
+                if(installSmartLayout(target,plan.before)){
+                    progress.dismiss();toast("Готово. Отменить можно кнопкой сортировки")
+                }else progress.dismiss()
+            }
+        }
     }
     private fun openSmartUndo(){
         if(!smartSortReady())return
         val backup=prefs.getString(sortUndoKey,null)?:return
-        val confirm=AlertDialog.Builder(this).setTitle("Отменить сортировку?")
-            .setMessage("Вернётся раскладка до последней умной сортировки. Более поздние ручные перемещения будут заменены; новые приложения не исчезнут.")
-            .setNegativeButton("Отмена",null).setPositiveButton("Вернуть"){_,_->
-                if(!smartSortReady())return@setPositiveButton
-                if(prefs.getString(sortUndoKey,null)!=backup){toast("Резервная раскладка изменилась");return@setPositiveButton}
+        showLauncherCard("Отменить сортировку?","Вернётся раскладка до последней сортировки. Более поздние ручные перемещения будут заменены; новые приложения не исчезнут."){card,box->
+            cardAction(box,"Вернуть раскладку",primary=true){
+                if(!smartSortReady())return@cardAction
+                if(prefs.getString(sortUndoKey,null)!=backup){card.dismiss();toast("Резервная раскладка изменилась");return@cardAction}
                 val restored=SmartSorter.undo(backup,catalog.keys)
-                if(restored==null){toast("Не удалось восстановить раскладку");return@setPositiveButton}
-                if(installSmartLayout(restored,null))toast("Предыдущая раскладка восстановлена")
-            }.create()
-        dialog=confirm;confirm.show()
+                if(restored==null){card.dismiss();toast("Не удалось восстановить раскладку");return@cardAction}
+                if(installSmartLayout(restored,null)){card.dismiss();toast("Предыдущая раскладка восстановлена")}
+            }
+            cardAction(box,"Отмена"){card.dismiss()}
+        }
     }
     private fun installSmartLayout(target:Workspace,backup:String?):Boolean{
         // The layout and its undo are one durable preference transaction. Never mutate the
@@ -613,8 +661,41 @@ class MainActivity:Activity(){
         val f=workspace.get(slot) as? Item.Folder ?: return
         val apps=catalog.values.filter{it.id !in f.apps&&workspace.locate(it.id)?.let{s->s.page>=0&&s.child<0}==true}.sortedBy{it.label.lowercase()}
         if(apps.isEmpty()){toast("Нет доступных приложений");return}
-        AlertDialog.Builder(this).setTitle("Добавить в папку").setItems(apps.map{it.label}.toTypedArray()){_,i->
-            val src=workspace.locate(apps[i].id);if(src!=null&&workspace.move(src,slot)){deck.closeFolder();deck.resetData();save(true)}}.setNegativeButton("Отмена",null).show()
+        showLauncherCard("Добавить в папку","Выберите приложение для папки «${f.title}»."){card,box->
+            val list=ListView(this).apply{
+                divider=ColorDrawable(0x18FFFFFF);dividerHeight=dp(1f)
+                setSelector(ColorDrawable(0x24FFFFFF));setBackgroundColor(Color.TRANSPARENT)
+            }
+            list.adapter=object:BaseAdapter(){
+                override fun getCount()=apps.size
+                override fun getItem(i:Int)=apps[i]
+                override fun getItemId(i:Int)=i.toLong()
+                override fun getView(i:Int,convert:View?,parent:ViewGroup):View{
+                    val app=catalog[apps[i].id]?:apps[i]
+                    val label=(convert as? TextView)?:cardText("",14f).apply{
+                        gravity=Gravity.CENTER_VERTICAL;minHeight=dp(48f)
+                        setPadding(dp(6f),dp(7f),dp(6f),dp(7f))
+                        compoundDrawablePadding=dp(12f)
+                    }
+                    label.text=app.label
+                    val icon=app.icon?.let{BitmapDrawable(resources,it).apply{setBounds(0,0,dp(32f),dp(32f))}}
+                    label.setCompoundDrawablesRelative(icon,null,null,null)
+                    return label
+                }
+            }
+            list.setOnItemClickListener{_,_,i,_->
+                // The list is a snapshot. Recheck both the folder and the app's
+                // current source so a package refresh cannot move the wrong item.
+                if(workspace.get(slot)!==f){card.dismiss();toast("Папка изменилась");return@setOnItemClickListener}
+                val src=workspace.locate(apps[i].id)
+                if(src!=null&&src.page>=0&&src.child<0&&workspace.get(src) is Item.App&&workspace.move(src,slot)){
+                    card.dismiss();deck.closeFolder();deck.resetData();save(true)
+                }else{card.dismiss();toast("Приложение уже недоступно для добавления")}
+            }
+            val listHeight=min(dp(310f),min(resources.displayMetrics.heightPixels/3,dp(49f*apps.size))).coerceAtLeast(dp(49f))
+            box.addView(list,LinearLayout.LayoutParams(-1,listHeight))
+            cardAction(box,"Отмена"){card.dismiss()}
+        }
     }
     private fun showThemes(){
         dialog?.dismiss()

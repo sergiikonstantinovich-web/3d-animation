@@ -160,6 +160,26 @@ class SmartSortTest {
         assertTrue(w.reorderFolder(from,to))
         assertEquals(Item.App("long15"),w.get(to))
     }
+    @Test fun directApplyKeepsOneStepUndoAndCancelledPlanDoesNotMutate(){
+        val apps=sample()
+        val ids=apps.map{it.id}.toSet()
+        val w=setup(apps)
+        val original=w.json()
+        val first=requireNotNull(SmartSorter.plan(w,apps))
+        val target=requireNotNull(SmartSorter.apply(first,w,ids))
+        assertEquals(original,w.json())
+        SmartSorter.replace(w,target)
+        assertEquals(first.after,w.json())
+        val postSort=w.json()
+        val cancelled=requireNotNull(SmartSorter.plan(w,apps))
+        assertEquals(postSort,w.json()) // closing progress/menu never installs the plan
+        val second=requireNotNull(SmartSorter.apply(cancelled,w,ids))
+        SmartSorter.replace(w,second)
+        val restored=requireNotNull(SmartSorter.undo(cancelled.before,ids))
+        assertEquals(postSort,restored.json()) // only the immediately previous layout
+        assertEquals(ids,SmartSorter.allIds(restored).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(restored).size)
+    }
     @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
         val apps=sample();val w=setup(apps);val before=w.json()
         assertNull(SmartSorter.plan(w,apps+apps.first()))
