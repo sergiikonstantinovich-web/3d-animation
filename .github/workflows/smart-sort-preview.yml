@@ -82,7 +82,7 @@ jobs:
           for i in $(seq -w 0 17); do
             cat > /tmp/fixtures/AndroidManifest.xml <<EOF
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.flip.testfixture.app$i">
-            <application android:label="Fixture $i">
+            <application android:label="Fixture $i" android:hasCode="false">
               <activity android:name="android.app.Activity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
@@ -91,7 +91,7 @@ jobs:
           EOF
             "$ANDROID_HOME/build-tools/34.0.0/aapt2" link -I "$ANDROID_HOME/platforms/android-34/android.jar" --manifest /tmp/fixtures/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 34 -o /tmp/fixtures/app$i.apk
             "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks /tmp/fixtures/ephemeral.jks --ks-pass pass:android --key-pass pass:android /tmp/fixtures/app$i.apk
-            adb install /tmp/fixtures/app$i.apk
+            adb install --no-incremental /tmp/fixtures/app$i.apk
           done
           adb install /tmp/launcher-apk/app-debug.apk
           adb shell am start -n com.example.flip3dlauncher.dragpreview/com.example.flip3dlauncher.MainActivity
