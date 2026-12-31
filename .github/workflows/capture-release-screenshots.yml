@@ -30,7 +30,16 @@ jobs:
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           test -x "$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/platform-tools/adb" version
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n store-shots --package "system-images;android-34;google_apis;x86_64" --device pixel_2 --force
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n store-shots --package "system-images;android-34;google_apis;x86_64" --device pixel_2 --force --path "$ANDROID_AVD_HOME/store-shots.avd"
+          ls -la "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          test -f "$ANDROID_AVD_HOME/store-shots.ini"
+          test -f "$ANDROID_AVD_HOME/store-shots.avd/config.ini"
           "$ANDROID_HOME/emulator/emulator" -avd store-shots -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 2048 -cores 2 >/tmp/emulator.log 2>&1 &
           timeout 240 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { cat /tmp/emulator.log; exit 1; }
           for i in $(seq 1 150); do
