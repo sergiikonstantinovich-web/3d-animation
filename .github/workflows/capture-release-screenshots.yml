@@ -1,0 +1,117 @@
+name: Capture 3.2.8 release screenshots
+on:
+  push:
+    branches: [screenshots-release-3.2.8]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/screenshots-release-3.2.8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - name: Download the already signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52934183460 --repo "${{ github.repository }}" --name 3d-flip-launcher-native-release --dir /tmp/launcher-apk
+          test -s /tmp/launcher-apk/3D-Flip-Launcher-3.2.8.apk
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs /tmp/launcher-apk/3D-Flip-Launcher-3.2.8.apk | grep -F c03b652ee42b98dfaef49c0d2115fb995642d3eb4e0d90371b13aebfe5123a14
+      - name: Start clean Android emulator
+        run: |
+          set -e
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64" "platform-tools" "emulator"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n store-shots --package "system-images;android-34;google_apis;x86_64" --device pixel_2 --force
+          "$ANDROID_HOME/emulator/emulator" -avd store-shots -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 2048 -cores 2 >/tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 150); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell settings put global device_provisioned 1
+          adb shell settings put secure user_setup_complete 1
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 1
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          adb install /tmp/launcher-apk/3D-Flip-Launcher-3.2.8.apk
+          adb shell am start -n com.example.flip3dlauncher/com.example.flip3dlauncher.MainActivity
+          sleep 12
+      - name: Capture actual release UI
+        run: |
+          mkdir -p screenshots
+          python3 - <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+          def adb(*args):
+              return sp.check_output(["adb",*args], timeout=45)
+          def click(label, contains=False):
+              for _ in range(3):
+                  try:
+                      adb("shell","uiautomator","dump","--compressed","/sdcard/launcher.xml")
+                      raw=adb("exec-out","cat","/sdcard/launcher.xml")
+                      root=ET.fromstring(raw)
+                      for n in root.iter("node"):
+                          vals=(n.get("text",""),n.get("content-desc",""))
+                          if any((label in v if contains else label==v) for v in vals):
+                              x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                              adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                              time.sleep(0.8)
+                              return True
+                  except Exception as e:
+                      print("UI lookup retry",str(e)[:200])
+                  time.sleep(1)
+              print("Not found",label)
+              return False
+          def capture(name):
+              time.sleep(2)
+              data=adb("exec-out","screencap","-p")
+              assert data.startswith(b"\x89PNG\r\n\x1a\n")
+              Path("screenshots",name+".png").write_bytes(data)
+              print("Captured",name,len(data))
+          def home():
+              adb("shell","am","start","-n","com.example.flip3dlauncher/com.example.flip3dlauncher.MainActivity")
+              time.sleep(2)
+          capture("01-home-before")
+          if click("Обои",True):
+              if click("Арт"):
+                  capture("02-wallpaper-gallery")
+                  if click("Применить на рабочий стол и блокировку"):
+                      time.sleep(5)
+                      capture("03-moon-home")
+              else:
+                  capture("02-wallpaper-gallery")
+          home()
+          if click("Темы",True):
+              capture("04-effects")
+          home()
+          if click("Умная сортировка"):
+              capture("05-sort-menu")
+              if click("Сортировать приложения"):
+                  time.sleep(5)
+                  capture("06-sorted-home")
+                  # The first few desktop slots may contain a folder after sorting.
+                  adb("shell","input","tap","160","310")
+                  time.sleep(2)
+                  if b"com.example.flip3dlauncher" in adb("shell","dumpsys","window","windows"):
+                      capture("07-first-slot")
+          home()
+          if click("Приложения",True):
+              capture("08-app-drawer")
+          PY
+      - name: Upload capture files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-release-3.2.8-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
