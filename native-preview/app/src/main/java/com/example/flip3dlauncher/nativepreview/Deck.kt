@@ -13,7 +13,7 @@ import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.*
 
-internal data class AppInfo(val id:String,val label:String,val icon:Bitmap?,val intent:android.content.Intent,val glyph:String="✦",val loadingIcon:Boolean=false)
+internal data class AppInfo(val id:String,val label:String,val icon:Bitmap?,val intent:android.content.Intent,val glyph:String="✦",val loadingIcon:Boolean=false,val smartCategory:Int=-1)
 internal class Deck(context:Context):View(context){
     lateinit var model:Workspace
     var catalog:Map<String,AppInfo> = emptyMap()
@@ -57,23 +57,25 @@ internal class Deck(context:Context):View(context){
     private val prewarm=object:Runnable{
         override fun run(){
             if(!isAttachedToWindow || !::model.isInitialized || width<=0 || height<=0 ||
-                gestureActive || drag!=null || anim?.isRunning==true) return
+                gestureActive || drag!=null || folder!=null || anim?.isRunning==true) return
             geometry()
-            val nearest=model.pages.indices.sortedBy{abs(it-current)}.take(cacheLimit())
+            val nearest=model.pages.indices.sortedBy{abs(it-current)}.take(min(3,cacheLimit()))
             val next=nearest.firstOrNull{!cache.containsKey(it)||(effects[effect].id=="stack"&&cache[it]?.soft==null)}?:return
             // Render one missing grid at rest, not in the animation path.
             val entry=bitmap(next);if(effects[effect].id=="stack")soft(entry)
-            handler.postDelayed(this,55)
+            handler.postDelayed(this,120)
         }
     }
-    private fun schedulePrewarm(){handler.removeCallbacks(prewarm);handler.postDelayed(prewarm,65)}
+    private fun schedulePrewarm(){handler.removeCallbacks(prewarm);handler.postDelayed(prewarm,180)}
 
     private var anim:ValueAnimator?=null
     private var downX=0f;private var downY=0f;private var lastX=0f;private var lastY=0f
     private var startProgress=0f
     private var drag:Slot?=null;private var pending:Slot?=null
     private var swiping=false;private var moved=false
-    private var folder:Slot?=null;private var folderScroll=0
+    private var folder:Slot?=null
+    private var folderPage=0;private var folderProgress=0f;private var folderStart=0f
+    private var folderSwiping=false;private var folderAnim:ValueAnimator?=null
     private var folderTitleEditing=false;private var folderReferenceHeight=0
     private var temporaryPage=false
     private var edge=0
@@ -112,16 +114,44 @@ internal class Deck(context:Context):View(context){
     val current:Int get()= if(::model.isInitialized)progress.roundToInt().coerceIn(0,model.pages.lastIndex) else 0
     val count:Int get()=if(::model.isInitialized)model.pages.size else 0
     init{isClickable=true;isFocusable=true;contentDescription="Рабочий стол: листайте страницы, удерживайте приложение для переноса"}
-    // Refresh icon pixels without changing animation progress, drag, folder or page.
-    fun updateCatalog(apps:Map<String,AppInfo>){catalog=apps;cache.clear();dockLayer=null;invalidate();schedulePrewarm()}
-    fun resetData(){if(drag!=null||dragTurn.inFlight)cancelDrag();anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
+    // Coalesce startup batches and avoid rebuilding bitmap layers while a finger is down
+    // or a transition runs. Layout changes still use resetData, not this pixel-only path.
+    private var pendingCatalog:Map<String,AppInfo>?=null
+    private var catalogUpdateScheduled=false
+    private val catalogUpdate=object:Runnable{
+        override fun run(){
+            catalogUpdateScheduled=false
+            if(pendingCatalog==null||!isAttachedToWindow)return
+            if(gestureActive||drag!=null||dragTurn.inFlight||anim?.isRunning==true||folderAnim?.isRunning==true){catalogUpdateScheduled=true;handler.postDelayed(this,100);return}
+            val apps=pendingCatalog?:return;pendingCatalog=null
+            val changed=apps.keys.filterTo(hashSetOf()){id->
+                val old=catalog[id];val fresh=apps[id]
+                old==null||fresh==null||old.icon!==fresh.icon||old.loadingIcon!=fresh.loadingIcon||old.label!=fresh.label||old.glyph!=fresh.glyph
+            }
+            catalog=apps
+            if(changed.isEmpty())return
+            // Hidden folder members don't affect the cached closed-folder preview.
+            if(::model.isInitialized){
+                cache.keys.filter{page->page !in model.pages.indices||model.previewIds(model.pages[page]).any{it in changed}}.forEach{cache.remove(it)}
+                if(model.previewIds(model.dock).any{it in changed})dockLayer=null
+            }
+            invalidate();schedulePrewarm()
+        }
+    }
+    fun updateCatalog(apps:Map<String,AppInfo>){
+        pendingCatalog=apps
+        // Keep the first scheduled flush instead of indefinitely postponing it with every batch.
+        if(!catalogUpdateScheduled){catalogUpdateScheduled=true;handler.postDelayed(catalogUpdate,70)}
+    }
+    fun replaceCatalog(apps:Map<String,AppInfo>){handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog=null;catalog=apps}
+    fun resetData(){handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog?.let{catalog=it};pendingCatalog=null;if(drag!=null||dragTurn.inFlight)cancelDrag();anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
     fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate();schedulePrewarm()}
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockLayer=null;dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
     private fun geometry(){
-        val top=if(previewMode)dp(14f) else dp(65f)
-        val bottom=if(previewMode)dp(24f) else dp(if(height/density<580)108f else 130f)
-        val side=dp(if(previewMode)26f else 15f)
+        val top=if(previewMode)dp(14f) else HomeGridMetrics.top(density)
+        val bottom=if(previewMode)dp(24f) else HomeGridMetrics.bottomPadding(height.toFloat(),density)
+        val side=if(previewMode)dp(26f) else HomeGridMetrics.side(density)
         grid.set(side,top,width-side,max(top+6f,height-bottom))
         val n=max(1,model.dock.count{it!=null})
         val target=min(width-dp(24f),dp(22f+n*66f+(n-1)*4f)).coerceAtLeast(1f)
@@ -165,7 +195,7 @@ internal class Deck(context:Context):View(context){
     }
     private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false){
         val caption=dp(if(small)13f else if(previewMode)20f else 23f)
-        val size=min(dp(if(small)51f else if(previewMode)41f else 58f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
+        val size=if(!small&&!previewMode)HomeGridMetrics.iconSize(cell.width(),cell.height(),density) else min(dp(if(small)51f else 41f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
         val x=cell.centerX();val y=cell.top+max(0f,(cell.height()-size-caption-dp(3f))/2)
         icon(c,item,RectF(x-size/2,y,x+size/2,y+size))
         textPaint.textSize=dp(if(small||previewMode)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
@@ -300,7 +330,6 @@ internal class Deck(context:Context):View(context){
         }
         c.restore();paint.alpha=255
         if(!previewMode){
-            if(drag!=null&&!dragTurn.inFlight) for(i in 0 until PAGE_SIZE)if(model.pages[a][i]==null){val r=cell(i).apply{inset(dp(7f),dp(7f))};paint.color=0x59FFFFFF;paint.strokeWidth=dp(1f);paint.style=Paint.Style.STROKE;c.drawRoundRect(r,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
             drawDockLayer(c)
         }
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=height-dp(if(previewMode)6f else 14f)
@@ -311,7 +340,7 @@ internal class Deck(context:Context):View(context){
         }}}
     }
     private fun setupFolder(f:Item.Folder){
-        val rows=min(5,max(1,(f.apps.size+2)/3))
+        val rows=FolderPaging.rows(f.apps.size)
         val fw=min(width-dp(40f),dp(380f))
         // Preserve the folder's normal rows when the IME shrinks the window. The
         // lower rows can sit behind the keyboard rather than become tiny icons.
@@ -330,19 +359,66 @@ internal class Deck(context:Context):View(context){
         setupFolder(f)
         return RectF(folderRect.left,folderRect.top,folderRect.right,folderRect.top+dp(55f))
     }
-    private fun folderCell(j:Int):RectF {val fw=folderRect.width()/3;val rows=min(5,max(1,((model.get(folder!!) as? Item.Folder)?.apps?.size?:1)+2)/3);val ch=(folderRect.height()-dp(110f))/rows;val row=j/3;val col=j%3;return RectF(folderRect.left+col*fw,folderRect.top+dp(55f)+row*ch,folderRect.left+(col+1)*fw,folderRect.top+dp(55f)+(row+1)*ch)}
-    private fun drawFolder(c:Canvas,s:Slot){val f=model.get(s) as? Item.Folder?:run{folder=null;return};setupFolder(f);paint.color=0x99000000.toInt();c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint);fill(c,folderRect,dp(26f),0xF02B3445.toInt());if(!folderTitleEditing)glyph(c,f.title+"  ✎",folderRect.centerX(),folderRect.top+dp(28f),dp(19f))
-        for(j in 0 until min(15,f.apps.size-folderScroll)){
-            val child=Slot(s.page,s.index,folderScroll+j);val cell=folderCell(j)
-            if(drag==child){fill(c,cell.apply{inset(dp(9f),dp(10f))},dp(12f),0x25FFFFFF)}
-            else drawCell(c,Item.App(f.apps[folderScroll+j]),cell)
+    private fun folderCell(j:Int):RectF {val fw=folderRect.width()/3;val rows=FolderPaging.rows((model.get(folder!!) as? Item.Folder)?.apps?.size?:1);val ch=(folderRect.height()-dp(110f))/rows;val row=j/3;val col=j%3;return RectF(folderRect.left+col*fw,folderRect.top+dp(55f)+row*ch,folderRect.left+(col+1)*fw,folderRect.top+dp(55f)+(row+1)*ch)}
+    private fun stopFolderSlide(total:Int){
+        val position=folderProgress
+        folderAnim?.cancel();folderAnim=null
+        folderPage=FolderPaging.clamp(position.roundToInt(),total);folderProgress=folderPage.toFloat()
+    }
+    private fun goToFolder(page:Int,total:Int){
+        folderAnim?.cancel()
+        folderPage=FolderPaging.clamp(page,total)
+        val target=folderPage.toFloat()
+        if(reduced||abs(folderProgress-target)<.001f){folderProgress=target;invalidate();return}
+        folderAnim=ValueAnimator.ofFloat(folderProgress,target).apply{
+            duration=210;interpolator=DecelerateInterpolator()
+            addUpdateListener{folderProgress=it.animatedValue as Float;invalidate()}
+            addListener(object:AnimatorListenerAdapter(){
+                override fun onAnimationEnd(animation:Animator){if(folderAnim===animation){folderProgress=target;folderAnim=null;invalidate()}}
+            });start()
         }
-        glyph(c,"+ Добавить",folderRect.centerX(),folderRect.bottom-dp(25f),dp(16f));if(f.apps.size>15)glyph(c,"${folderScroll+1}–${min(f.apps.size,folderScroll+15)} / ${f.apps.size}",folderRect.centerX(),folderRect.bottom-dp(48f),dp(10f))
+    }
+    private fun drawFolder(c:Canvas,s:Slot){
+        val f=model.get(s) as? Item.Folder?:run{closeFolder();return};setupFolder(f)
+        val pages=FolderPaging.count(f.apps.size)
+        folderPage=FolderPaging.clamp(folderPage,f.apps.size)
+        folderProgress=folderProgress.coerceIn(0f,(pages-1).toFloat())
+        paint.color=0x99000000.toInt();c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)
+        fill(c,folderRect,dp(26f),0xF02B3445.toInt())
+        if(!folderTitleEditing)glyph(c,f.title+"  ✎",folderRect.centerX(),folderRect.top+dp(28f),dp(19f))
+        // Flat, horizontally sliding content; title, footer and modal remain stationary.
+        c.save();c.clipRect(folderRect.left,folderRect.top+dp(55f),folderRect.right,folderRect.bottom-dp(55f))
+        for(page in floor(folderProgress).toInt()..ceil(folderProgress).toInt()){
+            c.save();c.translate((page-folderProgress)*folderRect.width(),0f)
+            for(j in 0 until FolderPaging.visible(page,f.apps.size)){
+                val index=FolderPaging.child(page,j,f.apps.size)?:continue
+                val child=Slot(s.page,s.index,index);val cell=folderCell(j)
+                if(drag==child){fill(c,cell.apply{inset(dp(9f),dp(10f))},dp(12f),0x25FFFFFF)}
+                else drawCell(c,Item.App(f.apps[index]),cell)
+            }
+            c.restore()
+        }
+        c.restore()
+        glyph(c,"+ Добавить",folderRect.centerX(),folderRect.bottom-dp(18f),dp(16f))
+        if(pages>1){
+            val step=min(dp(13f),(folderRect.width()-dp(40f))/pages)
+            val current=folderProgress.roundToInt()
+            val y=folderRect.bottom-dp(44f)
+            for(i in 0 until pages){
+                val x=folderRect.centerX()+(i-(pages-1)/2f)*step
+                paint.color=if(i==current)Color.WHITE else 0x59FFFFFF
+                if(i==current)c.drawRoundRect(x-dp(5f).coerceAtMost(step*.4f),y-dp(3f),x+dp(5f).coerceAtMost(step*.4f),y+dp(3f),dp(5f),dp(5f),paint)
+                else c.drawCircle(x,y,min(dp(2.5f),step*.3f),paint)
+            }
+        }
     }
     private fun hit(x:Float,y:Float,folderHit:Boolean=true):Slot? {
         if(folderHit && folder!=null){
             val s=folder!!;val f=model.get(s) as? Item.Folder?:return null
-            for(j in 0 until min(15,f.apps.size-folderScroll))if(folderCell(j).contains(x,y))return Slot(s.page,s.index,j+folderScroll)
+            for(j in 0 until FolderPaging.visible(folderPage,f.apps.size))if(folderCell(j).contains(x,y)){
+                val child=FolderPaging.child(folderPage,j,f.apps.size)?:return null
+                return Slot(s.page,s.index,child)
+            }
             return null
         }
         if(!previewMode && y in dockRect.top..dockRect.bottom){
@@ -367,10 +443,11 @@ internal class Deck(context:Context):View(context){
             addUpdateListener{progress=it.animatedValue as Float;invalidate()}
             addListener(object:AnimatorListenerAdapter(){override fun onAnimationCancel(animation:Animator){cancelled=true};override fun onAnimationEnd(animation:Animator){if(!cancelled){progress=target;model.active=current;invalidate();if(persist)onChanged();schedulePrewarm();finished?.invoke()}}});start()}
     }
-    fun closeFolder():Boolean{if(folder==null)return false;folder=null;invalidate();return true}
+    fun closeFolder():Boolean{if(folder==null)return false;folderAnim?.cancel();folderAnim=null;folder=null;folderSwiping=false;folderPage=0;folderProgress=0f;invalidate();schedulePrewarm();return true}
     fun home(){closeFolder();cancelDrag();goTo(0)}
     fun settle(){
         ignoreTouchUntilUp=false;gestureActive=false
+        (folder?.let{model.get(it)} as? Item.Folder)?.let{stopFolderSlide(it.apps.size)};folderSwiping=false
         if(drag!=null||dragTurn.inFlight)cancelDrag()
         anim?.cancel();progress=current.toFloat();if(::model.isInitialized)model.active=current;invalidate();schedulePrewarm()
     }
@@ -410,15 +487,26 @@ internal class Deck(context:Context):View(context){
         if(dragTurn.pendingDrop!=null&&ev.actionMasked==MotionEvent.ACTION_DOWN)ignoreTouchUntilUp=true
         if(ignoreTouchUntilUp){if(ev.actionMasked==MotionEvent.ACTION_UP||ev.actionMasked==MotionEvent.ACTION_CANCEL)ignoreTouchUntilUp=false;return true}
         when(ev.actionMasked){
-            MotionEvent.ACTION_DOWN->{gestureActive=true;handler.removeCallbacks(prewarm);anim?.cancel();downX=x;downY=y;lastX=x;lastY=y;startProgress=progress;swiping=false;moved=false;pending=if(previewMode)null else hit(x,y);handler.postDelayed(hold,300);return true}
+            MotionEvent.ACTION_DOWN->{gestureActive=true;handler.removeCallbacks(prewarm);anim?.cancel();downX=x;downY=y;lastX=x;lastY=y;startProgress=progress;swiping=false;folderSwiping=false;moved=false
+                (folder?.let{model.get(it)} as? Item.Folder)?.let{stopFolderSlide(it.apps.size)};folderStart=folderProgress
+                pending=if(previewMode)null else hit(x,y);handler.postDelayed(hold,300);return true}
             MotionEvent.ACTION_MOVE->{lastX=x;lastY=y;val dx=x-downX;val dy=y-downY
                 if(abs(dx)>slop||abs(dy)>slop){moved=true;handler.removeCallbacks(hold)}
                 if(drag!=null){
-                    if(folder!=null&&!folderRect.contains(x,y))folder=null
+                    if(folder!=null&&!folderRect.contains(x,y))closeFolder()
                     if(folder==null)trackEdge(x,y) else {handler.removeCallbacks(edgeTurn);edge=0}
                     invalidate();return true
                 }
-                if(folder!=null)return true
+                if(folder!=null){
+                    val f=model.get(folder!!) as? Item.Folder
+                    if(f!=null&&folderRect.contains(downX,downY)&&(folderSwiping||moved&&abs(dx)>abs(dy))){
+                        folderSwiping=true
+                        val value=(folderStart-dx/folderRect.width().coerceAtLeast(1f)).coerceIn(0f,(FolderPaging.count(f.apps.size)-1).toFloat())
+                        folderProgress=if(reduced)value.roundToInt().toFloat() else value
+                        invalidate()
+                    }
+                    return true
+                }
                 if(moved&&abs(dx)>abs(dy)){swiping=true;progress=(startProgress-dx/(width*.78f).coerceAtLeast(1f)).coerceIn(0f,(count-1).toFloat());if(reduced)progress=progress.roundToInt().toFloat();invalidate()}
                 return true}
             MotionEvent.ACTION_UP->{gestureActive=false;schedulePrewarm();handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);edge=0
@@ -428,17 +516,32 @@ internal class Deck(context:Context):View(context){
                     finishDrag(x,y);return true
                 }
                 if(folder!=null){val loc=folder!!;val f=model.get(loc) as? Item.Folder
-                    if(!folderRect.contains(x,y))closeFolder()
-                    else if(moved && abs(y-downY)>dp(25f)){folderScroll=(folderScroll+if(y<downY)12 else -12).coerceIn(0,max(0,(f?.apps?.size?:0)-15));invalidate()}
-                    else if(!moved){if(y<folderRect.top+dp(55f))onRename(loc) else if(y>folderRect.bottom-dp(55f))onAdd(loc) else hit(x,y)?.let{(model.get(it) as? Item.App)?.let{app->onOpen(app.id)}}};return true}
+                    if(f==null){closeFolder();return true}
+                    if(folderSwiping){
+                        val dx=x-downX
+                        val page=if(abs(dx)>folderRect.width()*.17f)folderStart.roundToInt()+if(dx<0)1 else -1 else folderStart.roundToInt()
+                        folderSwiping=false;goToFolder(page,f.apps.size)
+                    }else if(!folderRect.contains(x,y)&&!moved)closeFolder()
+                    else if(!moved){
+                        val pages=FolderPaging.count(f.apps.size)
+                        if(y<folderRect.top+dp(55f))onRename(loc)
+                        else if(pages>1&&y in (folderRect.bottom-dp(55f))..(folderRect.bottom-dp(32f))){
+                            val step=min(dp(13f),(folderRect.width()-dp(40f))/pages)
+                            val target=((x-folderRect.centerX())/step+(pages-1)/2f).roundToInt()
+                            goToFolder(target,f.apps.size)
+                        }else if(y>folderRect.bottom-dp(if(pages>1)32f else 55f))onAdd(loc)
+                        else hit(x,y)?.let{(model.get(it) as? Item.App)?.let{app->onOpen(app.id)}}
+                    }
+                    pending=null;return true
+                }
                 if(swiping){val dx=x-downX;goTo(if(abs(dx)>width*.18f)startProgress.roundToInt()+if(dx<0)1 else -1 else current)}
                 else if(!previewMode&&moved&&abs(y-downY)>dp(45f)&&abs(y-downY)>abs(x-downX))onDrawer()
                 else if(!moved&&!previewMode){if(y>height-dp(27f)){val step=min(dp(13f),(width-dp(20f))/max(1,count));goTo(((x-width/2)/step+(count-1)/2f).roundToInt())}
-                    else hit(x,y)?.let{s->when(val v=model.get(s)){is Item.App->onOpen(v.id);is Item.Folder->{folder=s;folderScroll=0;invalidate()};else->{}}}}
+                    else hit(x,y)?.let{s->when(val v=model.get(s)){is Item.App->onOpen(v.id);is Item.Folder->{folder=s;folderPage=0;folderProgress=0f;folderSwiping=false;invalidate()};else->{}}}}
                 pending=null;performClick();return true}
             MotionEvent.ACTION_CANCEL->{gestureActive=false;ignoreTouchUntilUp=false;cancelDrag();settle();return true}
         };return true
     }
     override fun performClick():Boolean{super.performClick();return true}
-    override fun onDetachedFromWindow(){handler.removeCallbacksAndMessages(null);anim?.cancel();cache.clear();super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){handler.removeCallbacksAndMessages(null);anim?.cancel();folderAnim?.cancel();cache.clear();super.onDetachedFromWindow()}
 }

@@ -1,0 +1,191 @@
+package com.example.flip3dlauncher.nativepreview
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SmartSortTest {
+    private fun app(id:String,label:String=id,category:Int=-1)=SmartApp(id,label,category)
+    @Test fun categoriesPreferSpecificAppsAndKeepUnknowns(){
+        assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.sberbankmobile","СберБанк",7)))
+        assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("com.alfa.test","Альфа-Банк")))
+        assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.tinkoff.investing","Т-Инвестиции")))
+        assertEquals(SmartCategory.CRYPTO,AppClassifier.classify(app("com.binance","Binance",7)))
+        assertEquals(SmartCategory.CRYPTO,AppClassifier.classify(app("io.metamask","MetaMask — crypto wallet")))
+        assertEquals(SmartCategory.AI,AppClassifier.classify(app("com.openai.chatgpt","ChatGPT",7)))
+        assertEquals(SmartCategory.AI,AppClassifier.classify(app("org.deepseek.app","DeepSeek")))
+        assertEquals(SmartCategory.SPORT,AppClassifier.classify(app("com.huawei.health","Здоровье")))
+        assertEquals(SmartCategory.SPORT,AppClassifier.classify(app("com.acme.fitness","Фитнес дома")))
+        assertEquals(SmartCategory.COMMUNICATION,AppClassifier.classify(app("org.telegram.messenger","Telegram",4)))
+        assertEquals(SmartCategory.SHOPPING,AppClassifier.classify(app("ru.ozon.app.android","Ozon")))
+        assertEquals(SmartCategory.TRANSPORT,AppClassifier.classify(app("ru.yandex.taxi","Go",6)))
+        assertEquals(SmartCategory.FOOD,AppClassifier.classify(app("com.ubercab.eats","Uber Eats",6)))
+        assertEquals(SmartCategory.VIDEO,AppClassifier.classify(app("com.amazon.avod.thirdpartyclient","Prime Video")))
+        assertEquals(SmartCategory.WORK,AppClassifier.classify(app("com.google.android.calendar","Google Calendar",7)))
+        assertEquals(SmartCategory.GAMES,AppClassifier.classify(app("com.unknown.arcade","Puzzle",0)))
+        assertEquals(SmartCategory.MUSIC,AppClassifier.classify(app("com.acme.musicplayer","Player",1)))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("org.acme.air","Air")))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("com.acme.wallet","Wallet")))
+    }
+    private fun sample()=listOf(
+        app(PHONE,"Телефон"),app("org.telegram.messenger","Telegram"),
+        app("ru.sberbankmobile","СберБанк"),app("ru.tinkoff.investing","Инвестиции"),
+        app("com.openai.chatgpt","ChatGPT"),app("com.deepseek.chat","DeepSeek"),
+        app("com.binance","Binance"),app("io.metamask","MetaMask"),
+        app("com.strava","Strava"),app("com.myfitnesspal.android","MyFitnessPal"),
+        app("unknown","Неизвестное"),app("dock.a","Dock A"),app("dock.b","Dock B")
+    )
+    private fun setup(apps:List<SmartApp>):Workspace{
+        val w=Workspace()
+        w.dock[1]=Item.App(PHONE)
+        w.dock[4]=Item.Folder("existing_dock","Мой док",mutableListOf("dock.a","dock.b"))
+        w.pages[0][7]=Item.Folder("old","Личное",mutableListOf("ru.sberbankmobile","com.openai.chatgpt"))
+        w.pages.add(w.blank())
+        w.pages[1][12]=Item.App("org.telegram.messenger")
+        w.pages[1][14]=Item.App("ru.tinkoff.investing")
+        w.pages[1][23]=Item.App("com.deepseek.chat")
+        w.pages.add(w.blank())
+        w.pages[2][19]=Item.Folder("mixed","Разное",mutableListOf("com.binance","com.strava","io.metamask"))
+        w.pages[2][20]=Item.App("unknown")
+        w.pages[2][21]=Item.App("com.myfitnesspal.android")
+        w.active=2;w.nextFolder=11
+        assertEquals(apps.map{it.id}.toSet(),SmartSorter.allIds(w).toSet())
+        return w
+    }
+    @Test fun previewIsPureAndApplyCompactsPagesPreservesDockAndApps(){
+        val apps=sample()
+        val w=setup(apps)
+        val before=w.json()
+        val plan=requireNotNull(SmartSorter.plan(w,apps))
+        assertEquals(before,w.json()) // opening/then cancelling the preview cannot mutate.
+        assertEquals(1,plan.pageCount)
+        assertEquals(3,plan.dockAppCount)
+        assertEquals(10,plan.desktopAppCount)
+        assertEquals(4,plan.folderCount)
+        assertEquals(listOf("Финансы","Крипто","AI","Спорт"),plan.groups.take(4).map{it.title})
+        val target=requireNotNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()))
+        assertEquals(before,w.json()) // preparing apply is also pure until durable persistence.
+        assertEquals(w.dock,target.dock)
+        assertNotSame(w.dock[4],target.dock[4])
+        assertEquals(0,target.active)
+        assertEquals(1,target.pages.size)
+        assertEquals(6,target.pages.single().count{it!=null})
+        val ids=SmartSorter.allIds(target)
+        assertEquals(apps.size,ids.size)
+        assertEquals(apps.map{it.id}.toSet(),ids.toSet())
+        assertEquals("Финансы",(target.pages[0][0] as Item.Folder).title)
+        assertEquals(Item.App("org.telegram.messenger"),target.pages[0][4])
+        assertEquals(Item.App("unknown"),target.pages[0][5])
+        SmartSorter.replace(w,target)
+        assertEquals(plan.after,w.json())
+        // Simulate process restart through the existing saved-layout reader.
+        val restarted=Workspace().apply{reconcile(apps.map{it.id},emptyList(),w.json())}
+        assertEquals(w.json(),restarted.json())
+        val undone=requireNotNull(SmartSorter.undo(plan.before,apps.map{it.id}.toSet()))
+        SmartSorter.replace(w,undone)
+        assertEquals(before,w.json())
+    }
+    @Test fun stalePreviewCannotOverwriteManualMoveOrChangedCatalog(){
+        val apps=sample()
+        val w=setup(apps)
+        val plan=requireNotNull(SmartSorter.plan(w,apps))
+        assertNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()+ "new"))
+        assertTrue(w.move(Slot(1,12),Slot(1,11)))
+        val afterMove=w.json()
+        assertNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()))
+        assertEquals(afterMove,w.json())
+    }
+    @Test fun undoAfterAppInstallAndRemovalDoesNotLoseNewApp(){
+        val apps=sample()
+        val w=setup(apps)
+        val plan=requireNotNull(SmartSorter.plan(w,apps))
+        val current=apps.map{it.id}.toSet()-"com.openai.chatgpt"+"new.package"
+        val restored=requireNotNull(SmartSorter.undo(plan.before,current))
+        val ids=SmartSorter.allIds(restored)
+        assertEquals(current,ids.toSet())
+        assertEquals(current.size,ids.size)
+        assertNotNull(restored.locate("new.package"))
+        assertNull(restored.locate("com.openai.chatgpt"))
+        assertEquals(w.dock,restored.dock)
+        assertEquals(Item.App("ru.sberbankmobile"),restored.pages[0][7]) // singleton old folder collapses
+    }
+    @Test fun veryLargeCategorySplitsIntoBalancedFoldersAndMinimumPages(){
+        val apps=(1..800).map{app("unknown.package.id$it","Название $it")}
+        val w=Workspace().apply{reconcile(apps.map{it.id},emptyList(),null)}
+        val plan=requireNotNull(SmartSorter.plan(w,apps))
+        assertEquals(4,plan.pageCount)
+        assertEquals(89,plan.groups.size)
+        assertTrue(plan.groups.all{it.category==SmartCategory.OTHER&&it.apps.size in 2..9})
+        assertTrue(plan.groups.maxOf{it.apps.size}-plan.groups.minOf{it.apps.size}<=1)
+        val target=requireNotNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()))
+        assertEquals(listOf(23,22,22,22),target.pages.map{row->row.count{it!=null}})
+        assertEquals(apps.size,SmartSorter.allIds(target).size)
+        assertEquals(apps.map{it.id}.toSet(),SmartSorter.allIds(target).toSet())
+    }
+    @Test fun firstFramePrioritizesVisibleFolderPreviewsOnly(){
+        val w=Workspace()
+        w.dock[0]=Item.Folder("dock","Док",(1..30).map{"dock$it"}.toMutableList())
+        w.pages[0][0]=Item.Folder("home","Дом",(1..45).map{"home$it"}.toMutableList())
+        w.pages[0][1]=Item.App("single")
+        w.pages.add(w.blank().apply{set(0,Item.App("later"))})
+        assertEquals((1..9).map{"dock$it"}+(1..9).map{"home$it"}+listOf("single"),w.startupIds())
+        w.active=1
+        assertEquals((1..9).map{"dock$it"}+listOf("later"),w.startupIds())
+        assertEquals(4,w.previewIds(listOf(Item.Folder("small","Мало",mutableListOf("a","b","c","d")))).size)
+    }
+    @Test fun folderPagingKeepsAbsoluteIndicesAndClampsAfterRemoval(){
+        assertEquals(1,FolderPaging.count(9))
+        assertEquals(1,FolderPaging.count(15))
+        assertEquals(2,FolderPaging.count(16))
+        assertEquals(2,FolderPaging.count(19))
+        assertEquals(3,FolderPaging.count(31))
+        assertEquals(15,FolderPaging.child(1,0,19))
+        assertEquals(18,FolderPaging.child(1,3,19))
+        assertNull(FolderPaging.child(1,4,19))
+        assertEquals(30,FolderPaging.child(2,0,31))
+        assertEquals(1,FolderPaging.clamp(2,30))
+        assertEquals(0,FolderPaging.clamp(1,15))
+        assertEquals(5,FolderPaging.rows(19))
+        val w=Workspace()
+        val apps=(0..15).map{"app$it"}.toMutableList()
+        w.pages[0][0]=Item.Folder("big","Большая",apps)
+        val src=Slot(0,0,requireNotNull(FolderPaging.child(1,0,16)))
+        assertTrue(w.move(src,Slot(0,1)))
+        assertEquals(Item.App("app15"),w.get(Slot(0,1)))
+        assertEquals(1,FolderPaging.count((w.get(Slot(0,0)) as Item.Folder).apps.size))
+        assertEquals((0..15).map{"app$it"}.toSet(),SmartSorter.allIds(w).toSet())
+        val longFolder=(0..18).map{"long$it"}.toMutableList()
+        w.pages[0][0]=Item.Folder("long","Большая",longFolder)
+        val from=Slot(0,0,requireNotNull(FolderPaging.child(1,0,19)))
+        val to=Slot(0,0,requireNotNull(FolderPaging.child(1,3,19)))
+        assertTrue(w.reorderFolder(from,to))
+        assertEquals(Item.App("long15"),w.get(to))
+    }
+    @Test fun directApplyKeepsOneStepUndoAndCancelledPlanDoesNotMutate(){
+        val apps=sample()
+        val ids=apps.map{it.id}.toSet()
+        val w=setup(apps)
+        val original=w.json()
+        val first=requireNotNull(SmartSorter.plan(w,apps))
+        val target=requireNotNull(SmartSorter.apply(first,w,ids))
+        assertEquals(original,w.json())
+        SmartSorter.replace(w,target)
+        assertEquals(first.after,w.json())
+        val postSort=w.json()
+        val cancelled=requireNotNull(SmartSorter.plan(w,apps))
+        assertEquals(postSort,w.json()) // closing progress/menu never installs the plan
+        val second=requireNotNull(SmartSorter.apply(cancelled,w,ids))
+        SmartSorter.replace(w,second)
+        val restored=requireNotNull(SmartSorter.undo(cancelled.before,ids))
+        assertEquals(postSort,restored.json()) // only the immediately previous layout
+        assertEquals(ids,SmartSorter.allIds(restored).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(restored).size)
+    }
+    @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
+        val apps=sample();val w=setup(apps);val before=w.json()
+        assertNull(SmartSorter.plan(w,apps+apps.first()))
+        assertNull(SmartSorter.plan(w,apps.filter{it.id!="unknown"}))
+        assertNull(SmartSorter.plan(w,emptyList()))
+        assertNull(SmartSorter.undo("bogus",apps.map{it.id}.toSet()))
+        assertEquals(before,w.json())
+    }
+}

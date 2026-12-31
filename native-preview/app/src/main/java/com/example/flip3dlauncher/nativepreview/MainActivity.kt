@@ -55,6 +55,7 @@ class MainActivity:Activity(){
     private data class FolderEditor(val slot:Slot,val folder:Item.Folder,val overlay:FrameLayout,val field:EditText)
     private var folderEditor:FolderEditor?=null
     private var lastCatalogRefresh=0L
+    private val sortUndoKey="smart_sort_undo_v1"
     private var catalogReceiverRegistered=false
     private val catalogReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
         lastCatalogRefresh=0L
@@ -99,11 +100,44 @@ class MainActivity:Activity(){
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
-        val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END or Gravity.CENTER_VERTICAL}
-        header.addView(button("▦ Приложения"){showDrawer()})
-        header.addView(button("◐ Темы"){showThemes()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
-        header.addView(button("◇ Обои"){showWallpapers()},LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(5f)})
-        root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply {topMargin=dp(12f);leftMargin=dp(15f);rightMargin=dp(15f)})
+        val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
+        val sortButton=ImageView(this).apply{
+            background=glass(18f);setImageDrawable(SortGlyph());scaleType=ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(11f),dp(8f),dp(11f),dp(8f));contentDescription="Умная сортировка"
+            isClickable=true;isFocusable=true;setOnClickListener{showSmartActions()}
+        }
+        val labels=listOf(button("▦ Приложения"){showDrawer()},button("◐ Темы"){showThemes()},button("◇ Обои"){showWallpapers()})
+        val nominalSizes=labels.map{it.textSize}
+        val naturalText=labels.map{it.paint.measureText(it.text.toString())}
+        val gap=dp(5f)
+        val buttonHeight=max(dp(38f),labels.maxOf{(it.paint.fontMetrics.bottom-it.paint.fontMetrics.top).roundToInt()+dp(22f)})
+        header.addView(sortButton,LinearLayout.LayoutParams(dp(44f),buttonHeight))
+        labels.forEach{view->
+            view.isSingleLine=true;view.setHorizontallyScrolling(false)
+            header.addView(view,LinearLayout.LayoutParams(0,buttonHeight).apply{marginStart=gap})
+        }
+        root.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply{topMargin=dp(12f)})
+        fun alignHeader(){
+            val width=root.width;val height=root.height
+            if(width<=0||height<=0)return
+            val inset=HomeGridMetrics.headerInset(width,height,resources.displayMetrics.density)
+            val lp=header.layoutParams as FrameLayout.LayoutParams
+            if(lp.leftMargin!=inset||lp.rightMargin!=inset){lp.leftMargin=inset;lp.rightMargin=inset;header.layoutParams=lp}
+            val widths=HomeGridMetrics.buttonWidths(width-2*inset,gap,dp(44f),naturalText.map{ceil(it+dp(26f)).toInt()})
+            (listOf<View>(sortButton)+labels).forEachIndexed{i,view->
+                val child=view.layoutParams as LinearLayout.LayoutParams
+                if(child.width!=widths[i]){child.width=widths[i];view.layoutParams=child}
+            }
+            labels.forEachIndexed{i,view->
+                val available=widths[i+1]
+                val pad=min(dp(13f),max(dp(4f),((available-naturalText[i])/2f).toInt()))
+                val px=nominalSizes[i]*((available-2f*pad-2f)/naturalText[i].coerceAtLeast(1f)).coerceIn(.5f,1f)
+                if(abs(view.textSize-px)>.05f)view.setTextSize(TypedValue.COMPLEX_UNIT_PX,px)
+                if(view.paddingLeft!=pad||view.paddingRight!=pad)view.setPadding(pad,dp(11f),pad,dp(11f))
+            }
+        }
+        root.addOnLayoutChangeListener{_,l,t,r,b,ol,ot,or,ob->if(r-l!=or-ol||b-t!=ob-ot)alignHeader()}
+        root.post{alignHeader()}
         val filter=IntentFilter().apply{addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addDataScheme("package")}
         catalogReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(catalogReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(catalogReceiver,filter)}.isSuccess
         refreshApps()
@@ -233,13 +267,15 @@ class MainActivity:Activity(){
             val row=rows.getJSONObject(i);val id=row.getString("id")
             val intent=Intent.parseUri(row.getString("intent"),Intent.URI_INTENT_SCHEME)
             val name=row.optString("icon")
-            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"),loadingIcon=name.isNotBlank())
+            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"),loadingIcon=name.isNotBlank(),smartCategory=row.optInt("category",-1))
             icons[id]=name
         }
         val layout=Workspace().apply{reconcile(apps.keys,emptyList(),saved)}
         // Never show a stale catalog that would prune or rearrange the saved workspace.
         if(layout.json()!=saved)return@runCatching null
-        for(id in layout.startupIds()){
+        // Show the cached layout immediately; at most a small initial set of pixels
+        // is decoded here. The authoritative background load fills the rest in batches.
+        for(id in layout.startupIds().take(24)){
             val app=apps[id]?:continue
             val name=icons[id].orEmpty()
             if(!name.matches(Regex("[a-f0-9]{64}\\.png")))continue
@@ -254,7 +290,7 @@ class MainActivity:Activity(){
             entries.values.forEach{entry->
                 val app=entry.app
                 rows.put(JSONObject().put("id",app.id).put("label",app.label)
-                    .put("intent",app.intent.toUri(Intent.URI_INTENT_SCHEME)).put("glyph",app.glyph)
+                    .put("intent",app.intent.toUri(Intent.URI_INTENT_SCHEME)).put("glyph",app.glyph).put("category",app.smartCategory)
                     .put("icon",entry.source?.let{iconCacheName(it)}.orEmpty()))
             }
             val file=catalogCacheFile()
@@ -262,6 +298,12 @@ class MainActivity:Activity(){
             try{out.write(JSONObject().put("version",1).put("config",catalogCacheConfig()).put("apps",rows).toString().toByteArray(Charsets.UTF_8));file.finishWrite(out)}
             catch(e:Exception){file.failWrite(out)}
         }
+    }
+    @Suppress("DEPRECATION")
+    private fun smartCategory(info:ResolveInfo?):Int{
+        val application=info?.activityInfo?.applicationInfo?:return -1
+        val hint=if(Build.VERSION.SDK_INT>=26)application.category else -1
+        return if(hint<0 && (application.flags and ApplicationInfo.FLAG_IS_GAME)!=0)0 else hint
     }
     @Suppress("DEPRECATION")
     private fun loadCatalog():CatalogLoad{
@@ -282,19 +324,19 @@ class MainActivity:Activity(){
         fun defaultSlot(intent:Intent){
             val info=(listOfNotNull(pm.resolveActivity(intent,PackageManager.MATCH_DEFAULT_ONLY))+pm.queryIntentActivities(intent,0)).firstOrNull{it.activityInfo.packageName !in listOf("android",packageName)&& it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName !in apps}?:return
             val pkg=info.activityInfo.packageName
-            apps[pkg]=CatalogEntry(AppInfo(pkg,info.loadLabel(pm).toString(),null,pm.getLaunchIntentForPackage(pkg)?:Intent(intent).setPackage(pkg)),info);defaults.add(pkg)
+            apps[pkg]=CatalogEntry(AppInfo(pkg,info.loadLabel(pm).toString(),null,pm.getLaunchIntentForPackage(pkg)?:Intent(intent).setPackage(pkg),smartCategory=smartCategory(info)),info);defaults.add(pkg)
         }
         defaultSlot(Intent(Intent.ACTION_SENDTO,Uri.parse("smsto:")));defaultSlot(Intent("android.media.action.STILL_IMAGE_CAMERA"))
-        normal.forEach{(ri,label)->runCatching{val pkg=ri.activityInfo.packageName;if(pkg !in apps)apps[pkg]=CatalogEntry(AppInfo(pkg,label,null,pm.getLaunchIntentForPackage(pkg)?:Intent(mainIntent).setComponent(ComponentName(pkg,ri.activityInfo.name))),ri)}}
+        normal.forEach{(ri,label)->runCatching{val pkg=ri.activityInfo.packageName;if(pkg !in apps)apps[pkg]=CatalogEntry(AppInfo(pkg,label,null,pm.getLaunchIntentForPackage(pkg)?:Intent(mainIntent).setComponent(ComponentName(pkg,ri.activityInfo.name)),smartCategory=smartCategory(ri)),ri)}}
         return CatalogLoad(apps,defaults)
     }
     private fun applyCatalog(apps:Map<String,AppInfo>,defaults:List<String>){
-        val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
         val changed=!ready||catalog.keys!=apps.keys
-        catalog=apps
         if(changed){
-            finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.catalog=apps;deck.resetData();ready=true;save()
-        }else deck.updateCatalog(apps)
+            val saved=if(ready)workspace.json() else prefs.getString("workspace_layout_v1",null)
+            catalog=apps
+            finishFolderRename(false);deck.closeFolder();workspace.reconcile(apps.keys,defaults,saved);deck.replaceCatalog(apps);deck.resetData();ready=true;save()
+        }else{catalog=apps;deck.updateCatalog(apps)}
         drawerRefresh?.invoke()
     }
     // Only the startup path publishes batches. Preserve already visible cached
@@ -442,6 +484,141 @@ class MainActivity:Activity(){
         drawer.window?.statusBarColor=bg;drawer.window?.navigationBarColor=bg
         drawer.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
+    private fun smartSortReady():Boolean{
+        if(!ready||refreshPending||lastCatalogRefresh==0L){
+            if(!refreshPending)refreshApps()
+            toast("Дождитесь обновления списка приложений");return false
+        }
+        return true
+    }
+    /** Theme-independent vector: three decreasing bars and a downward arrow. */
+    private inner class SortGlyph:Drawable(){
+        private val brush=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=Color.WHITE;strokeWidth=1.8f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;style=Paint.Style.STROKE
+        }
+        override fun getIntrinsicWidth()=dp(24f)
+        override fun getIntrinsicHeight()=dp(24f)
+        override fun draw(canvas:Canvas){
+            val d=bounds;val size=min(d.width(),d.height()).toFloat()
+            if(size<=0f)return
+            canvas.save();canvas.translate(d.exactCenterX()-size/2,d.exactCenterY()-size/2);canvas.scale(size/24f,size/24f)
+            canvas.drawLine(3f,6f,15f,6f,brush)
+            canvas.drawLine(3f,12f,12f,12f,brush)
+            canvas.drawLine(3f,18f,9f,18f,brush)
+            canvas.drawLine(19f,6f,19f,18f,brush)
+            canvas.drawLine(15.5f,14.5f,19f,18f,brush);canvas.drawLine(19f,18f,22.5f,14.5f,brush)
+            canvas.restore()
+        }
+        override fun setAlpha(alpha:Int){brush.alpha=alpha;invalidateSelf()}
+        override fun setColorFilter(colorFilter:ColorFilter?){brush.colorFilter=colorFilter;invalidateSelf()}
+        @Suppress("DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
+    }
+    private fun cardSurface(color:Int,radius:Float,stroke:Int=0x26FFFFFF)=GradientDrawable().apply{
+        setColor(color);cornerRadius=dp(radius).toFloat();setStroke(dp(1f),stroke)
+    }
+    private fun cardText(value:String,size:Float,color:Int=Color.WHITE)=TextView(this).apply{
+        text=value;textSize=size;setTextColor(color);gravity=Gravity.START;includeFontPadding=false
+    }
+    /** Launcher dialogs use the same dark rounded card, independent of OEM theme. */
+    private fun showLauncherCard(title:String,message:String,build:(android.app.Dialog,LinearLayout)->Unit):android.app.Dialog{
+        dialog?.dismiss()
+        val card=android.app.Dialog(this);card.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        card.setCancelable(true);card.setCanceledOnTouchOutside(true)
+        val box=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL;background=cardSurface(0xff222d3e.toInt(),24f)
+            setPadding(dp(18f),dp(16f),dp(18f),dp(16f))
+        }
+        val heading=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        heading.addView(cardText(title,19f).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)},LinearLayout.LayoutParams(0,-2,1f))
+        heading.addView(txt("×",24f).apply{
+            contentDescription="Закрыть";background=cardSurface(0xff344054.toInt(),12f);setOnClickListener{card.dismiss()}
+        },LinearLayout.LayoutParams(dp(36f),dp(36f)))
+        box.addView(heading,LinearLayout.LayoutParams(-1,-2))
+        box.addView(cardText(message,13f,0xffbdc9da.toInt()).apply{setLineSpacing(dp(3f).toFloat(),1f)},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12f);bottomMargin=dp(16f)})
+        build(card,box)
+        card.setContentView(box)
+        card.window?.apply{
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(.55f)
+        }
+        card.setOnDismissListener{if(dialog===card)dialog=null}
+        dialog=card;card.show()
+        card.window?.setLayout(min(dp(340f),resources.displayMetrics.widthPixels-dp(32f)).coerceAtLeast(dp(200f)),-2)
+        return card
+    }
+    private fun cardAction(box:LinearLayout,label:String,primary:Boolean=false,available:Boolean=true,action:()->Unit){
+        val item=txt(label,14f).apply{
+            typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            background=cardSurface(if(primary)0xff405d78.toInt() else 0xff303d51.toInt(),14f)
+            setPadding(dp(8f),dp(12f),dp(8f),dp(12f));minHeight=dp(46f)
+            isEnabled=available;isFocusable=available
+            if(available)setOnClickListener{action()}else{
+                setTextColor(0xff8895a8.toInt());alpha=.70f;contentDescription="$label. Нет сохранённой раскладки"
+            }
+        }
+        box.addView(item,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7f)})
+    }
+    private fun showSmartActions(){
+        if(!smartSortReady())return
+        val canUndo=prefs.contains(sortUndoKey)
+        showLauncherCard("Умная сортировка","Приложения будут сгруппированы по категориям, папки на рабочих столах перераспределены. Док останется прежним."){card,box->
+            cardAction(box,"Сортировать приложения",primary=true){card.dismiss();openSmartSort()}
+            cardAction(box,"Отменить последнюю сортировку",available=canUndo){card.dismiss();openSmartUndo()}
+            if(!canUndo)box.addView(cardText("Нет сохранённой раскладки",11f,0xffa4b0c2.toInt()),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7f)})
+        }
+    }
+    private fun openSmartSort(){
+        if(!smartSortReady())return
+        // Capture detached state before background classification; the planner cannot alter the live layout.
+        val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
+        val apps=catalog.values.map{SmartApp(it.id,it.label,it.smartCategory)}
+        val progress=showLauncherCard("Умная сортировка","Подбираем категории приложений…"){card,box->
+            cardAction(box,"Отмена"){card.dismiss()}
+        }
+        loader.execute{
+            val plan=runCatching{SmartSorter.plan(snapshot,apps)}.getOrNull()
+            main.post{
+                if(isDestroyed||isFinishing||dialog!==progress||!progress.isShowing)return@post
+                if(!resumed){progress.dismiss();return@post}
+                if(plan==null){progress.dismiss();toast("Нет приложений для сортировки или раскладка изменилась");return@post}
+                if(!smartSortReady()){
+                    progress.dismiss();return@post
+                }
+                // The explicit action in the menu already authorizes the operation. Still
+                // validate the exact current layout + catalog before the atomic undo/write.
+                val target=SmartSorter.apply(plan,workspace,catalog.keys)
+                if(target==null){progress.dismiss();toast("Раскладка изменилась. Откройте сортировку снова");return@post}
+                if(installSmartLayout(target,plan.before)){
+                    progress.dismiss();toast("Готово. Отменить можно кнопкой сортировки")
+                }else progress.dismiss()
+            }
+        }
+    }
+    private fun openSmartUndo(){
+        if(!smartSortReady())return
+        val backup=prefs.getString(sortUndoKey,null)?:return
+        showLauncherCard("Отменить сортировку?","Вернётся раскладка до последней сортировки. Более поздние ручные перемещения будут заменены; новые приложения не исчезнут."){card,box->
+            cardAction(box,"Вернуть раскладку",primary=true){
+                if(!smartSortReady())return@cardAction
+                if(prefs.getString(sortUndoKey,null)!=backup){card.dismiss();toast("Резервная раскладка изменилась");return@cardAction}
+                val restored=SmartSorter.undo(backup,catalog.keys)
+                if(restored==null){card.dismiss();toast("Не удалось восстановить раскладку");return@cardAction}
+                if(installSmartLayout(restored,null)){card.dismiss();toast("Предыдущая раскладка восстановлена")}
+            }
+            cardAction(box,"Отмена"){card.dismiss()}
+        }
+    }
+    private fun installSmartLayout(target:Workspace,backup:String?):Boolean{
+        // The layout and its undo are one durable preference transaction. Never mutate the
+        // live workspace on failed persistence. No other user preferences are changed.
+        val editor=prefs.edit().putString("workspace_layout_v1",target.json())
+        if(backup!=null)editor.putString(sortUndoKey,backup) else editor.remove(sortUndoKey)
+        if(!editor.commit()){toast("Не удалось сохранить раскладку");return false}
+        finishFolderRename(false);deck.closeFolder()
+        SmartSorter.replace(workspace,target)
+        deck.resetData()
+        return true
+    }
     private fun rename(slot:Slot){
         if(folderEditor!=null)return
         val f=workspace.get(slot) as? Item.Folder ?: return
@@ -512,8 +689,41 @@ class MainActivity:Activity(){
         val f=workspace.get(slot) as? Item.Folder ?: return
         val apps=catalog.values.filter{it.id !in f.apps&&workspace.locate(it.id)?.let{s->s.page>=0&&s.child<0}==true}.sortedBy{it.label.lowercase()}
         if(apps.isEmpty()){toast("Нет доступных приложений");return}
-        AlertDialog.Builder(this).setTitle("Добавить в папку").setItems(apps.map{it.label}.toTypedArray()){_,i->
-            val src=workspace.locate(apps[i].id);if(src!=null&&workspace.move(src,slot)){deck.closeFolder();deck.resetData();save(true)}}.setNegativeButton("Отмена",null).show()
+        showLauncherCard("Добавить в папку","Выберите приложение для папки «${f.title}»."){card,box->
+            val list=ListView(this).apply{
+                divider=ColorDrawable(0x18FFFFFF);dividerHeight=dp(1f)
+                setSelector(ColorDrawable(0x24FFFFFF));setBackgroundColor(Color.TRANSPARENT)
+            }
+            list.adapter=object:BaseAdapter(){
+                override fun getCount()=apps.size
+                override fun getItem(i:Int)=apps[i]
+                override fun getItemId(i:Int)=i.toLong()
+                override fun getView(i:Int,convert:View?,parent:ViewGroup):View{
+                    val app=catalog[apps[i].id]?:apps[i]
+                    val label=(convert as? TextView)?:cardText("",14f).apply{
+                        gravity=Gravity.CENTER_VERTICAL;minHeight=dp(48f)
+                        setPadding(dp(6f),dp(7f),dp(6f),dp(7f))
+                        compoundDrawablePadding=dp(12f)
+                    }
+                    label.text=app.label
+                    val icon=app.icon?.let{BitmapDrawable(resources,it).apply{setBounds(0,0,dp(32f),dp(32f))}}
+                    label.setCompoundDrawablesRelative(icon,null,null,null)
+                    return label
+                }
+            }
+            list.setOnItemClickListener{_,_,i,_->
+                // The list is a snapshot. Recheck both the folder and the app's
+                // current source so a package refresh cannot move the wrong item.
+                if(workspace.get(slot)!==f){card.dismiss();toast("Папка изменилась");return@setOnItemClickListener}
+                val src=workspace.locate(apps[i].id)
+                if(src!=null&&src.page>=0&&src.child<0&&workspace.get(src) is Item.App&&workspace.move(src,slot)){
+                    card.dismiss();deck.closeFolder();deck.resetData();save(true)
+                }else{card.dismiss();toast("Приложение уже недоступно для добавления")}
+            }
+            val listHeight=min(dp(310f),min(resources.displayMetrics.heightPixels/3,dp(49f*apps.size))).coerceAtLeast(dp(49f))
+            box.addView(list,LinearLayout.LayoutParams(-1,listHeight))
+            cardAction(box,"Отмена"){card.dismiss()}
+        }
     }
     private fun showThemes(){
         dialog?.dismiss()
