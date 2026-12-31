@@ -180,6 +180,44 @@ class SmartSortTest {
         assertEquals(ids,SmartSorter.allIds(restored).toSet())
         assertEquals(ids.size,SmartSorter.allIds(restored).size)
     }
+    @Test fun folderCrossPageDragDefersDropAndPreservesAbsolutePositions(){
+        val w=Workspace()
+        val ids=(0 until 19).map{"cross$it"}
+        w.pages[0][0]=Item.Folder("cross","Перенос",ids.toMutableList())
+        val src=Slot(0,0,3)
+        val turn=DragPageTurn()
+        assertTrue(turn.begin(1))
+        assertTrue(turn.deferDrop(10f,20f))
+        assertEquals(ids,(w.get(Slot(0,0)) as Item.Folder).apps)
+        assertEquals(DragPageTurn.Drop(10f,20f),turn.complete())
+        val target=requireNotNull(FolderPaging.dropTarget(1,2,19))
+        assertEquals(17,target.index)
+        assertFalse(target.append)
+        assertTrue(w.dropFolderChild(src,Slot(0,0,target.index),target.append))
+        assertEquals(Item.App("cross3"),w.get(Slot(0,0,17)))
+        assertEquals(Item.App("cross17"),w.get(src))
+        assertEquals(ids.toSet(),SmartSorter.allIds(w).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(w).size)
+        val saved=w.json()
+        turn.begin(0);turn.reset() // cancellation never applies a move
+        assertEquals(saved,w.json())
+        val restarted=Workspace().apply{reconcile(ids,emptyList(),saved)}
+        assertEquals(saved,restarted.json())
+    }
+    @Test fun folderDropOnTrailingEmptyCellAppendsWithoutHolesOrLoss(){
+        val w=Workspace()
+        val ids=(0 until 18).map{"tail$it"}
+        w.dock[0]=Item.Folder("tail","Док",ids.toMutableList())
+        val target=requireNotNull(FolderPaging.dropTarget(1,9,18))
+        assertEquals(17,target.index)
+        assertTrue(target.append)
+        assertTrue(w.dropFolderChild(Slot(-1,0,0),Slot(-1,0,target.index),target.append))
+        val f=w.get(Slot(-1,0)) as Item.Folder
+        assertEquals(ids.drop(1)+ids.first(),f.apps)
+        assertFalse(w.dropFolderChild(Slot(-1,0,17),Slot(-1,0,17),true))
+        assertNull(FolderPaging.dropTarget(2,0,18))
+        assertEquals(ids.toSet(),SmartSorter.allIds(w).toSet())
+    }
     @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
         val apps=sample();val w=setup(apps);val before=w.json()
         assertNull(SmartSorter.plan(w,apps+apps.first()))

@@ -9,5 +9,12 @@ internal object FolderPaging {
     fun visible(page:Int,total:Int)=(total-start(page,total)).coerceIn(0,SIZE)
     fun child(page:Int,cell:Int,total:Int):Int? =
         if(cell in 0 until visible(page,total))start(page,total)+cell else null
+    data class Target(val index:Int,val append:Boolean)
+    /** Empty cells at the end of a contiguous folder represent appending, not holes. */
+    fun dropTarget(page:Int,cell:Int,total:Int):Target?{
+        if(total<=0||cell !in 0 until SIZE||page !in 0 until count(total))return null
+        val index=page*SIZE+cell
+        return if(index<total)Target(index,false) else Target(total-1,true)
+    }
     fun rows(total:Int)=((total.coerceIn(1,SIZE)+2)/3).coerceIn(1,5)
 }

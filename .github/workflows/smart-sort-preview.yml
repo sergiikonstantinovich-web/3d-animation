@@ -32,3 +32,76 @@ jobs:
           name: 3D-Flip-Smart-Sort-TEST
           path: native-preview/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  folder-smoke:
+    needs: preview
+    if: github.ref == 'refs/heads/native-smart-sort-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: 3D-Flip-Smart-Sort-TEST
+          path: /tmp/launcher-apk
+      - name: Start clean Android emulator
+        run: |
+          set -e
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64" "platform-tools" "emulator" "platforms;android-34" "build-tools;34.0.0"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n folder-smoke --package "system-images;android-34;google_apis;x86_64" --device pixel_2 --force --path "$ANDROID_AVD_HOME/folder-smoke.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd folder-smoke -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 2048 -cores 2 >/tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device || { cat /tmp/emulator.log; exit 1; }
+          for i in $(seq 1 150); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell settings put global device_provisioned 1
+          adb shell settings put secure user_setup_complete 1
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 1
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+      - name: Install deterministic launchable fixtures and TEST APK
+        run: |
+          set -e
+          mkdir -p /tmp/fixtures
+          keytool -genkeypair -keystore /tmp/fixtures/ephemeral.jks -storepass android -keypass android -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI fixture"
+          for i in $(seq -w 0 17); do
+            cat > /tmp/fixtures/AndroidManifest.xml <<EOF
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.flip.testfixture.app$i">
+            <application android:label="Fixture $i">
+              <activity android:name="android.app.Activity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+            "$ANDROID_HOME/build-tools/34.0.0/aapt2" link -I "$ANDROID_HOME/platforms/android-34/android.jar" --manifest /tmp/fixtures/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 34 -o /tmp/fixtures/app$i.apk
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks /tmp/fixtures/ephemeral.jks --ks-pass pass:android --key-pass pass:android /tmp/fixtures/app$i.apk
+            adb install /tmp/fixtures/app$i.apk
+          done
+          adb install /tmp/launcher-apk/app-debug.apk
+          adb shell am start -n com.example.flip3dlauncher.dragpreview/com.example.flip3dlauncher.MainActivity
+          sleep 12
+      - name: Verify actual folder touch workflow and persisted order
+        run: python3 native-preview/ci/folder-ui-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: folder-ui-smoke-screenshots
+          path: folder-smoke/*.png
+          if-no-files-found: warn
+          retention-days: 7

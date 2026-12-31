@@ -63,6 +63,16 @@ internal class Workspace {
         java.util.Collections.swap(f.apps,src.child,dst.child)
         return true
     }
+    /** Preserve existing swap semantics for occupied cells; an empty trailing cell appends. */
+    fun dropFolderChild(src:Slot,dst:Slot,append:Boolean):Boolean{
+        if(!append)return reorderFolder(src,dst)
+        if(src.child<0||src.page!=dst.page||src.index!=dst.index)return false
+        val f=get(src.copy(child=-1)) as? Item.Folder?:return false
+        if(src.child !in f.apps.indices||dst.child!=f.apps.lastIndex||src.child==f.apps.lastIndex)return false
+        val id=f.apps.removeAt(src.child)
+        f.apps.add(id)
+        return true
+    }
     fun move(src:Slot,dst:Slot):Boolean {
         if(dst.child>=0)return reorderFolder(src,dst)
         val item=get(src) ?: return false

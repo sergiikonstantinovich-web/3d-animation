@@ -784,6 +784,6 @@ class MainActivity:Activity(){
     }
     override fun onPause(){if(waitingForUnlock){super.onPause();return};resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")
-    override fun onBackPressed(){if(waitingForUnlock||!::deck.isInitialized)return;if(finishFolderRename(false)||deck.closeFolder())return;deck.home()}
+    override fun onBackPressed(){if(waitingForUnlock||!::deck.isInitialized)return;if(finishFolderRename(false)||deck.closeFolder(true))return;deck.home()}
     override fun onDestroy(){if(unlockReceiverRegistered)unregisterReceiver(unlockReceiver);wallpaperWriter.shutdown();if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
 }

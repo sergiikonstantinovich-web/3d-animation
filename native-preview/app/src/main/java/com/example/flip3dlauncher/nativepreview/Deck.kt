@@ -76,6 +76,10 @@ internal class Deck(context:Context):View(context){
     private var folder:Slot?=null
     private var folderPage=0;private var folderProgress=0f;private var folderStart=0f
     private var folderSwiping=false;private var folderAnim:ValueAnimator?=null
+    private var folderReveal=1f;private var revealAnim:ValueAnimator?=null;private var folderClosing=false
+    private val folderAnchor=RectF()
+    private val folderDragTurn=DragPageTurn()
+    private var folderEdge=0
     private var folderTitleEditing=false;private var folderReferenceHeight=0
     private var temporaryPage=false
     private var edge=0
@@ -111,6 +115,25 @@ internal class Deck(context:Context):View(context){
             }
         }
     }
+    private val folderEdgeTurn=object:Runnable{
+        override fun run(){
+            val open=folder?:return
+            val src=drag?:return
+            if(src.child<0||src.page!=open.page||src.index!=open.index||folderEdge==0||folderDragTurn.inFlight)return
+            val f=model.get(open) as? Item.Folder?:return
+            val direction=folderEdge
+            val next=(folderPage+direction).coerceIn(0,FolderPaging.count(f.apps.size)-1)
+            if(next==folderPage||!folderDragTurn.begin(next))return
+            goToFolder(next,f.apps.size){
+                val drop=folderDragTurn.complete()
+                if(drop!=null)finishDrag(drop.x,drop.y)
+                else if(drag!=null&&folderEdge!=0){
+                    handler.removeCallbacks(this)
+                    handler.postDelayed(this,if(folderEdge==direction)320L else 550L)
+                }
+            }
+        }
+    }
     val current:Int get()= if(::model.isInitialized)progress.roundToInt().coerceIn(0,model.pages.lastIndex) else 0
     val count:Int get()=if(::model.isInitialized)model.pages.size else 0
     init{isClickable=true;isFocusable=true;contentDescription="Рабочий стол: листайте страницы, удерживайте приложение для переноса"}
@@ -122,7 +145,7 @@ internal class Deck(context:Context):View(context){
         override fun run(){
             catalogUpdateScheduled=false
             if(pendingCatalog==null||!isAttachedToWindow)return
-            if(gestureActive||drag!=null||dragTurn.inFlight||anim?.isRunning==true||folderAnim?.isRunning==true){catalogUpdateScheduled=true;handler.postDelayed(this,100);return}
+            if(gestureActive||drag!=null||dragTurn.inFlight||anim?.isRunning==true||folderAnim?.isRunning==true||revealAnim?.isRunning==true){catalogUpdateScheduled=true;handler.postDelayed(this,100);return}
             val apps=pendingCatalog?:return;pendingCatalog=null
             val changed=apps.keys.filterTo(hashSetOf()){id->
                 val old=catalog[id];val fresh=apps[id]
@@ -193,11 +216,15 @@ internal class Deck(context:Context):View(context){
             }
         }
     }
-    private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false){
+    private fun cellIconBounds(cell:RectF,small:Boolean=false):RectF{
         val caption=dp(if(small)13f else if(previewMode)20f else 23f)
         val size=if(!small&&!previewMode)HomeGridMetrics.iconSize(cell.width(),cell.height(),density) else min(dp(if(small)51f else 41f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
         val x=cell.centerX();val y=cell.top+max(0f,(cell.height()-size-caption-dp(3f))/2)
-        icon(c,item,RectF(x-size/2,y,x+size/2,y+size))
+        return RectF(x-size/2,y,x+size/2,y+size)
+    }
+    private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false){
+        val iconBounds=cellIconBounds(cell,small);val x=iconBounds.centerX();val y=iconBounds.top;val size=iconBounds.width()
+        icon(c,item,iconBounds)
         textPaint.textSize=dp(if(small||previewMode)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
         val maxW=cell.width()-dp(3f)
         val s=label(item);val n=textPaint.breakText(s,true,maxW,null)
@@ -335,9 +362,49 @@ internal class Deck(context:Context):View(context){
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=height-dp(if(previewMode)6f else 14f)
         for(i in model.pages.indices){val x=width/2f+(i-(model.pages.size-1)/2f)*dotStep; val r=if(i==a)min(dp(5f),dotStep*.45f) else min(dp(2.5f),dotStep*.31f);paint.color=if(i==a)Color.WHITE else 0x59FFFFFF;if(i==a)c.drawRoundRect(x-r*1.35f,y-dp(3f),x+r*1.35f,y+dp(3f),dp(5f),dp(5f),paint)else c.drawCircle(x,y,r,paint)}
         if(!previewMode){folder?.let{drawFolder(c,it)};drag?.let{s->model.get(s)?.let{item->
-            val dest=if(dragTurn.inFlight||folder!=null&&folderRect.contains(lastX,lastY))null else hit(lastX,lastY,false);if(dest!=null && dest.page>=0&&dest.child<0){val rr=cell(dest.index).apply{inset(dp(3f),dp(3f))};paint.color=0x99FFFFFF.toInt();paint.strokeWidth=dp(2f);paint.style=Paint.Style.STROKE;c.drawRoundRect(rr,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL}
+            val dest=if(dragTurn.inFlight||folderDragTurn.inFlight||folder!=null&&folderRect.contains(lastX,lastY))null else hit(lastX,lastY,false)
+            if(dest!=null && dest.page>=0&&dest.child<0)drawTargetOutline(c,cell(dest.index))
             val sz=dp(62f);icon(c,item,RectF(lastX-sz/2,lastY-sz/2,lastX+sz/2,lastY+sz/2))
         }}}
+    }
+    private fun drawTargetOutline(c:Canvas,target:RectF){
+        val outline=RectF(target).apply{inset(dp(3f),dp(3f))}
+        paint.color=0x99FFFFFF.toInt();paint.strokeWidth=dp(2f);paint.style=Paint.Style.STROKE
+        c.drawRoundRect(outline,dp(12f),dp(12f),paint);paint.style=Paint.Style.FILL
+    }
+    private fun sourceBounds(slot:Slot):RectF{
+        if(slot.page>=0)return cellIconBounds(cell(slot.index))
+        val visible=model.dock.indices.filter{model.dock[it]!=null}
+        val j=visible.indexOf(slot.index).coerceAtLeast(0)
+        val dw=(dockRect.width()-dp(12f))/max(1,visible.size)
+        return cellIconBounds(RectF(dockRect.left+dp(6f)+j*dw,dockRect.top+dp(4f),dockRect.left+dp(6f)+(j+1)*dw,dockRect.bottom-dp(4f)),true)
+    }
+    private fun openFolder(slot:Slot){
+        folder=slot;folderPage=0;folderProgress=0f;folderSwiping=false;folderClosing=false
+        folderAnchor.set(sourceBounds(slot));folderReveal=if(reduced)1f else 0f
+        animateReveal(1f)
+    }
+    private fun animateReveal(target:Float){
+        revealAnim?.cancel();revealAnim=null
+        if(reduced||abs(folderReveal-target)<.001f){
+            folderReveal=target
+            if(target==0f)clearFolder() else invalidate()
+            return
+        }
+        var cancelled=false
+        revealAnim=ValueAnimator.ofFloat(folderReveal,target).apply{
+            duration=if(target==1f)250L else 205L
+            interpolator=DecelerateInterpolator(1.35f)
+            addUpdateListener{folderReveal=it.animatedValue as Float;invalidate()}
+            addListener(object:AnimatorListenerAdapter(){
+                override fun onAnimationCancel(animation:Animator){cancelled=true}
+                override fun onAnimationEnd(animation:Animator){
+                    if(cancelled)return
+                    revealAnim=null;folderReveal=target
+                    if(target==0f)clearFolder() else invalidate()
+                }
+            });start()
+        }
     }
     private fun setupFolder(f:Item.Folder){
         val rows=FolderPaging.rows(f.apps.size)
@@ -365,16 +432,20 @@ internal class Deck(context:Context):View(context){
         folderAnim?.cancel();folderAnim=null
         folderPage=FolderPaging.clamp(position.roundToInt(),total);folderProgress=folderPage.toFloat()
     }
-    private fun goToFolder(page:Int,total:Int){
-        folderAnim?.cancel()
+    private fun goToFolder(page:Int,total:Int,finished:(()->Unit)?=null){
+        folderAnim?.cancel();folderAnim=null
         folderPage=FolderPaging.clamp(page,total)
         val target=folderPage.toFloat()
-        if(reduced||abs(folderProgress-target)<.001f){folderProgress=target;invalidate();return}
+        if(reduced||abs(folderProgress-target)<.001f){folderProgress=target;invalidate();finished?.invoke();return}
+        var cancelled=false
         folderAnim=ValueAnimator.ofFloat(folderProgress,target).apply{
             duration=210;interpolator=DecelerateInterpolator()
             addUpdateListener{folderProgress=it.animatedValue as Float;invalidate()}
             addListener(object:AnimatorListenerAdapter(){
-                override fun onAnimationEnd(animation:Animator){if(folderAnim===animation){folderProgress=target;folderAnim=null;invalidate()}}
+                override fun onAnimationCancel(animation:Animator){cancelled=true}
+                override fun onAnimationEnd(animation:Animator){
+                    if(!cancelled){folderProgress=target;folderAnim=null;invalidate();finished?.invoke()}
+                }
             });start()
         }
     }
@@ -383,7 +454,17 @@ internal class Deck(context:Context):View(context){
         val pages=FolderPaging.count(f.apps.size)
         folderPage=FolderPaging.clamp(folderPage,f.apps.size)
         folderProgress=folderProgress.coerceIn(0f,(pages-1).toFloat())
-        paint.color=0x99000000.toInt();c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)
+        paint.color=((folderReveal*0x99).roundToInt() shl 24);c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)
+        // The panel follows the source folder icon, ending at its original exact bounds.
+        c.save()
+        if(folderReveal<.999f){
+            val t=folderReveal.coerceIn(0f,1f)
+            val cx=folderAnchor.centerX()+(folderRect.centerX()-folderAnchor.centerX())*t
+            val cy=folderAnchor.centerY()+(folderRect.centerY()-folderAnchor.centerY())*t
+            val sx=(folderAnchor.width()+(folderRect.width()-folderAnchor.width())*t)/folderRect.width().coerceAtLeast(1f)
+            val sy=(folderAnchor.height()+(folderRect.height()-folderAnchor.height())*t)/folderRect.height().coerceAtLeast(1f)
+            c.translate(cx,cy);c.scale(sx,sy);c.translate(-folderRect.centerX(),-folderRect.centerY())
+        }
         fill(c,folderRect,dp(26f),0xF02B3445.toInt())
         if(!folderTitleEditing)glyph(c,f.title+"  ✎",folderRect.centerX(),folderRect.top+dp(28f),dp(19f))
         // Flat, horizontally sliding content; title, footer and modal remain stationary.
@@ -393,12 +474,15 @@ internal class Deck(context:Context):View(context){
             for(j in 0 until FolderPaging.visible(page,f.apps.size)){
                 val index=FolderPaging.child(page,j,f.apps.size)?:continue
                 val child=Slot(s.page,s.index,index);val cell=folderCell(j)
-                if(drag==child){fill(c,cell.apply{inset(dp(9f),dp(10f))},dp(12f),0x25FFFFFF)}
-                else drawCell(c,Item.App(f.apps[index]),cell)
+                if(drag!=child)drawCell(c,Item.App(f.apps[index]),cell)
             }
             c.restore()
         }
         c.restore()
+        val activeDrag=drag
+        if(activeDrag!=null&&activeDrag.child>=0&&activeDrag.page==s.page&&activeDrag.index==s.index&&!folderDragTurn.inFlight){
+            folderDrop(lastX,lastY,f)?.let{drawTargetOutline(c,folderCell(it.first))}
+        }
         glyph(c,"+ Добавить",folderRect.centerX(),folderRect.bottom-dp(18f),dp(16f))
         if(pages>1){
             val step=min(dp(13f),(folderRect.width()-dp(40f))/pages)
@@ -411,6 +495,15 @@ internal class Deck(context:Context):View(context){
                 else c.drawCircle(x,y,min(dp(2.5f),step*.3f),paint)
             }
         }
+        c.restore()
+    }
+    private fun folderDrop(x:Float,y:Float,f:Item.Folder):Pair<Int,FolderPaging.Target>?{
+        for(j in 0 until FolderPaging.rows(f.apps.size)*3){
+            if(folderCell(j).contains(x,y)){
+                return FolderPaging.dropTarget(folderPage,j,f.apps.size)?.let{j to it}
+            }
+        }
+        return null
     }
     private fun hit(x:Float,y:Float,folderHit:Boolean=true):Slot? {
         if(folderHit && folder!=null){
@@ -443,16 +536,30 @@ internal class Deck(context:Context):View(context){
             addUpdateListener{progress=it.animatedValue as Float;invalidate()}
             addListener(object:AnimatorListenerAdapter(){override fun onAnimationCancel(animation:Animator){cancelled=true};override fun onAnimationEnd(animation:Animator){if(!cancelled){progress=target;model.active=current;invalidate();if(persist)onChanged();schedulePrewarm();finished?.invoke()}}});start()}
     }
-    fun closeFolder():Boolean{if(folder==null)return false;folderAnim?.cancel();folderAnim=null;folder=null;folderSwiping=false;folderPage=0;folderProgress=0f;invalidate();schedulePrewarm();return true}
+    private fun clearFolder(){
+        revealAnim?.cancel();revealAnim=null;folderAnim?.cancel();folderAnim=null
+        handler.removeCallbacks(folderEdgeTurn);folderEdge=0;folderDragTurn.reset()
+        folder=null;folderSwiping=false;folderClosing=false;folderReveal=1f;folderPage=0;folderProgress=0f
+        invalidate();schedulePrewarm()
+    }
+    fun closeFolder(animated:Boolean=false):Boolean{
+        val s=folder?:return false
+        if(!animated||reduced||drag!=null||folderClosing){clearFolder();return true}
+        (model.get(s) as? Item.Folder)?.let{stopFolderSlide(it.apps.size)}
+        folderAnchor.set(sourceBounds(s));folderClosing=true;animateReveal(0f);return true
+    }
     fun home(){closeFolder();cancelDrag();goTo(0)}
     fun settle(){
         ignoreTouchUntilUp=false;gestureActive=false
+        if(folderClosing)clearFolder() else{revealAnim?.cancel();revealAnim=null;folderReveal=1f}
         (folder?.let{model.get(it)} as? Item.Folder)?.let{stopFolderSlide(it.apps.size)};folderSwiping=false
-        if(drag!=null||dragTurn.inFlight)cancelDrag()
+        if(drag!=null||dragTurn.inFlight||folderDragTurn.inFlight)cancelDrag()
         anim?.cancel();progress=current.toFloat();if(::model.isInitialized)model.active=current;invalidate();schedulePrewarm()
     }
     private fun cancelDrag(){
-        handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);edge=0
+        handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0
+        if(folderDragTurn.inFlight){folderAnim?.cancel();folderAnim=null;folderProgress=folderPage.toFloat()}
+        folderDragTurn.reset()
         if(dragTurn.inFlight){anim?.cancel();progress=model.active.toFloat()}
         dragTurn.reset();drag=null;pending=null
         if(temporaryPage){model.prune();progress=model.active.toFloat();cache.clear();temporaryPage=false}
@@ -462,29 +569,40 @@ internal class Deck(context:Context):View(context){
         val src=drag?:return
         val open=folder
         if(src.child>=0&&open!=null&&src.page==open.page&&src.index==open.index&&folderRect.contains(x,y)){
-            val dst=hit(x,y,true)
-            handler.removeCallbacks(edgeTurn);edge=0;dragTurn.reset();drag=null;pending=null
-            val changed=dst!=null&&model.reorderFolder(src,dst)
+            val f=model.get(open) as? Item.Folder
+            val target=f?.let{folderDrop(x,y,it)}?.second
+            handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0;dragTurn.reset();folderDragTurn.reset();drag=null;pending=null
+            val changed=target!=null&&model.dropFolderChild(src,Slot(open.page,open.index,target.index),target.append)
             if(changed){cache.clear();dockLayer=null;onLayoutChanged()}
             invalidate();schedulePrewarm()
             return
         }
         // The animation is at its exact destination; hit-test only that page.
         val dst=if(folder!=null&&folderRect.contains(x,y))null else hit(x,y,false)
-        handler.removeCallbacks(edgeTurn);edge=0;dragTurn.reset();drag=null;pending=null
+        handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0;dragTurn.reset();folderDragTurn.reset();drag=null;pending=null
         if(dst!=null){model.active=current;model.move(src,dst)}
         if(temporaryPage)model.prune()
-        temporaryPage=false;folder=null;resetData();onLayoutChanged()
+        temporaryPage=false;clearFolder();resetData();onLayoutChanged()
     }
     private fun trackEdge(x:Float,y:Float){
         val now=if(y in grid.top..grid.bottom){if(x<dp(26f))-1 else if(x>width-dp(26f))1 else 0}else 0
         if(now!=edge){handler.removeCallbacks(edgeTurn);edge=now;if(edge!=0&&!dragTurn.inFlight)handler.postDelayed(edgeTurn,550)}
     }
+    private fun trackFolderEdge(x:Float,y:Float){
+        val band=dp(25f)
+        val now=if(y in (folderRect.top+dp(55f))..(folderRect.bottom-dp(55f))){
+            if(x<folderRect.left+band)-1 else if(x>folderRect.right-band)1 else 0
+        }else 0
+        if(now!=folderEdge){
+            handler.removeCallbacks(folderEdgeTurn);folderEdge=now
+            if(now!=0&&!folderDragTurn.inFlight)handler.postDelayed(folderEdgeTurn,550)
+        }
+    }
     override fun onTouchEvent(ev:MotionEvent):Boolean{
         if(!inputEnabled||!::model.isInitialized)return true
         val x=ev.x;val y=ev.y
         // A second touch during a deferred drop cannot interrupt the original gesture.
-        if(dragTurn.pendingDrop!=null&&ev.actionMasked==MotionEvent.ACTION_DOWN)ignoreTouchUntilUp=true
+        if((dragTurn.pendingDrop!=null||folderDragTurn.pendingDrop!=null||revealAnim?.isRunning==true)&&ev.actionMasked==MotionEvent.ACTION_DOWN)ignoreTouchUntilUp=true
         if(ignoreTouchUntilUp){if(ev.actionMasked==MotionEvent.ACTION_UP||ev.actionMasked==MotionEvent.ACTION_CANCEL)ignoreTouchUntilUp=false;return true}
         when(ev.actionMasked){
             MotionEvent.ACTION_DOWN->{gestureActive=true;handler.removeCallbacks(prewarm);anim?.cancel();downX=x;downY=y;lastX=x;lastY=y;startProgress=progress;swiping=false;folderSwiping=false;moved=false
@@ -494,7 +612,7 @@ internal class Deck(context:Context):View(context){
                 if(abs(dx)>slop||abs(dy)>slop){moved=true;handler.removeCallbacks(hold)}
                 if(drag!=null){
                     if(folder!=null&&!folderRect.contains(x,y))closeFolder()
-                    if(folder==null)trackEdge(x,y) else {handler.removeCallbacks(edgeTurn);edge=0}
+                    if(folder==null)trackEdge(x,y) else {handler.removeCallbacks(edgeTurn);edge=0;trackFolderEdge(x,y)}
                     invalidate();return true
                 }
                 if(folder!=null){
@@ -509,10 +627,10 @@ internal class Deck(context:Context):View(context){
                 }
                 if(moved&&abs(dx)>abs(dy)){swiping=true;progress=(startProgress-dx/(width*.78f).coerceAtLeast(1f)).coerceIn(0f,(count-1).toFloat());if(reduced)progress=progress.roundToInt().toFloat();invalidate()}
                 return true}
-            MotionEvent.ACTION_UP->{gestureActive=false;schedulePrewarm();handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);edge=0
+            MotionEvent.ACTION_UP->{gestureActive=false;schedulePrewarm();handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0
                 if(drag!=null){
                     lastX=x;lastY=y
-                    if(dragTurn.deferDrop(x,y)){invalidate();return true}
+                    if(folderDragTurn.deferDrop(x,y)||dragTurn.deferDrop(x,y)){invalidate();return true}
                     finishDrag(x,y);return true
                 }
                 if(folder!=null){val loc=folder!!;val f=model.get(loc) as? Item.Folder
@@ -521,7 +639,7 @@ internal class Deck(context:Context):View(context){
                         val dx=x-downX
                         val page=if(abs(dx)>folderRect.width()*.17f)folderStart.roundToInt()+if(dx<0)1 else -1 else folderStart.roundToInt()
                         folderSwiping=false;goToFolder(page,f.apps.size)
-                    }else if(!folderRect.contains(x,y)&&!moved)closeFolder()
+                    }else if(!folderRect.contains(x,y)&&!moved)closeFolder(true)
                     else if(!moved){
                         val pages=FolderPaging.count(f.apps.size)
                         if(y<folderRect.top+dp(55f))onRename(loc)
@@ -537,11 +655,11 @@ internal class Deck(context:Context):View(context){
                 if(swiping){val dx=x-downX;goTo(if(abs(dx)>width*.18f)startProgress.roundToInt()+if(dx<0)1 else -1 else current)}
                 else if(!previewMode&&moved&&abs(y-downY)>dp(45f)&&abs(y-downY)>abs(x-downX))onDrawer()
                 else if(!moved&&!previewMode){if(y>height-dp(27f)){val step=min(dp(13f),(width-dp(20f))/max(1,count));goTo(((x-width/2)/step+(count-1)/2f).roundToInt())}
-                    else hit(x,y)?.let{s->when(val v=model.get(s)){is Item.App->onOpen(v.id);is Item.Folder->{folder=s;folderPage=0;folderProgress=0f;folderSwiping=false;invalidate()};else->{}}}}
+                    else hit(x,y)?.let{s->when(val v=model.get(s)){is Item.App->onOpen(v.id);is Item.Folder->{openFolder(s)};else->{}}}}
                 pending=null;performClick();return true}
             MotionEvent.ACTION_CANCEL->{gestureActive=false;ignoreTouchUntilUp=false;cancelDrag();settle();return true}
         };return true
     }
     override fun performClick():Boolean{super.performClick();return true}
-    override fun onDetachedFromWindow(){handler.removeCallbacksAndMessages(null);anim?.cancel();folderAnim?.cancel();cache.clear();super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){handler.removeCallbacksAndMessages(null);anim?.cancel();folderAnim?.cancel();revealAnim?.cancel();cache.clear();super.onDetachedFromWindow()}
 }
