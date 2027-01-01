@@ -7,8 +7,9 @@ internal object HomeGridMetrics {
     fun side(density:Float)=15f*density
     fun top(density:Float)=65f*density
     fun bottomPadding(height:Float,density:Float)=if(height/density<580f)108f*density else 130f*density
-    fun iconSize(cellWidth:Float,cellHeight:Float,density:Float)=
+    fun baseIconSize(cellWidth:Float,cellHeight:Float,density:Float)=
         min(58f*density,min(cellWidth-6f*density,cellHeight-28f*density)).coerceAtLeast(1f)
+    fun iconSize(cellWidth:Float,cellHeight:Float,density:Float)=baseIconSize(cellWidth,cellHeight,density)*.8f
     fun headerInset(width:Int,height:Int,density:Float):Int{
         val side=side(density)
         val top=top(density)

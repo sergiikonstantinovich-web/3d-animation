@@ -20,6 +20,12 @@ class HomeGridMetricsTest {
             assertTrue(abs((w-inset)-right)<=.51f)
         }
     }
+    @Test fun desktopScaleDoesNotChangeGridOrFolderBaseSize(){
+        assertEquals(58f,HomeGridMetrics.baseIconSize(80f,95f,1f),.01f)
+        assertEquals(46.4f,HomeGridMetrics.iconSize(80f,95f,1f),.01f)
+        assertEquals(15f,HomeGridMetrics.side(1f),0f)
+        assertEquals(65f,HomeGridMetrics.top(1f),0f)
+    }
     @Test fun equalGapsAndAdaptiveButtonWidthsFitExactly(){
         for(width in listOf(190,220,280,310,450,620)){
             val widths=HomeGridMetrics.buttonWidths(width,5,44,listOf(106,72,75))

@@ -98,6 +98,13 @@ cy=top+55*DENSITY+row/2
 src=left+fw/6
 edge=left+fw-10*DENSITY
 dst=left+fw/2
+# Rapid opposite horizontal swipes must not launch an app, close the folder,
+# or poison the following drag. The actual cross-page assertion below checks
+# that the UI returned to page one and still accepts a long press.
+adb("shell","input","swipe",str(round(left+fw*.80)),str(round(cy)),str(round(left+fw*.20)),str(round(cy)),"140")
+adb("shell","input","swipe",str(round(left+fw*.20)),str(round(cy)),str(round(left+fw*.80)),str(round(cy)),"140")
+time.sleep(.4)
+capture("02b-rapid-opposite-swipes")
 motion("DOWN",src,cy)
 time.sleep(.45)
 motion("MOVE",edge,cy)

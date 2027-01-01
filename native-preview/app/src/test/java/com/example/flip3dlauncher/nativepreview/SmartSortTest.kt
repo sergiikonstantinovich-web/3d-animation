@@ -25,6 +25,15 @@ class SmartSortTest {
         assertEquals(SmartCategory.MUSIC,AppClassifier.classify(app("com.acme.musicplayer","Player",1)))
         assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("org.acme.air","Air")))
         assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("com.acme.wallet","Wallet")))
+        assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.random.product","Финуслуги",7)))
+        assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.random.product","Халва-Совкомбанк")))
+        assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.random.product","Народный банк")))
+        assertEquals(SmartCategory.TOOLS,AppClassifier.classify(app("com.google.android.play.games","Google Play Игры",0)))
+        assertEquals(SmartCategory.TOOLS,AppClassifier.classify(app("com.random.service","Gaming Center",0)))
+        assertEquals(SmartCategory.PHOTO,AppClassifier.classify(app("com.random.creative","3D моделирование",0)))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("ai.unknown.notesapp","Unknown")))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("com.bank.publisher","Weatherly")))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("com.unknown.game.publisher","Unknown")))
     }
     private fun sample()=listOf(
         app(PHONE,"Телефон"),app("org.telegram.messenger","Telegram"),
@@ -51,30 +60,31 @@ class SmartSortTest {
         assertEquals(apps.map{it.id}.toSet(),SmartSorter.allIds(w).toSet())
         return w
     }
-    @Test fun previewIsPureAndApplyCompactsPagesPreservesDockAndApps(){
+    @Test fun previewIsPureAndApplyPreservesManualFoldersDockAndApps(){
         val apps=sample()
         val w=setup(apps)
         val before=w.json()
         val plan=requireNotNull(SmartSorter.plan(w,apps))
         assertEquals(before,w.json()) // opening/then cancelling the preview cannot mutate.
-        assertEquals(1,plan.pageCount)
+        assertEquals(2,plan.pageCount)
         assertEquals(3,plan.dockAppCount)
         assertEquals(10,plan.desktopAppCount)
-        assertEquals(4,plan.folderCount)
-        assertEquals(listOf("Финансы","Крипто","AI","Спорт"),plan.groups.take(4).map{it.title})
+        assertEquals(0,plan.folderCount)
+        assertEquals(listOf("Финансы","AI","Спорт","Общение"),plan.groups.map{it.title})
         val target=requireNotNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()))
         assertEquals(before,w.json()) // preparing apply is also pure until durable persistence.
         assertEquals(w.dock,target.dock)
         assertNotSame(w.dock[4],target.dock[4])
-        assertEquals(0,target.active)
-        assertEquals(1,target.pages.size)
-        assertEquals(6,target.pages.single().count{it!=null})
+        assertEquals(1,target.active)
+        assertEquals(2,target.pages.size)
+        assertEquals(listOf(5,2),target.pages.map{row->row.count{it!=null}})
         val ids=SmartSorter.allIds(target)
         assertEquals(apps.size,ids.size)
         assertEquals(apps.map{it.id}.toSet(),ids.toSet())
-        assertEquals("Финансы",(target.pages[0][0] as Item.Folder).title)
-        assertEquals(Item.App("org.telegram.messenger"),target.pages[0][4])
-        assertEquals(Item.App("unknown"),target.pages[0][5])
+        assertEquals(w.pages[0][7],target.pages[0][7])
+        assertEquals(w.pages[2][19],target.pages[1][19])
+        assertEquals(Item.App("org.telegram.messenger"),target.pages[0][3])
+        assertEquals(Item.App("unknown"),target.pages[1][20])
         SmartSorter.replace(w,target)
         assertEquals(plan.after,w.json())
         // Simulate process restart through the existing saved-layout reader.
@@ -108,18 +118,56 @@ class SmartSortTest {
         assertEquals(w.dock,restored.dock)
         assertEquals(Item.App("ru.sberbankmobile"),restored.pages[0][7]) // singleton old folder collapses
     }
-    @Test fun veryLargeCategorySplitsIntoBalancedFoldersAndMinimumPages(){
-        val apps=(1..800).map{app("unknown.package.id$it","Название $it")}
-        val w=Workspace().apply{reconcile(apps.map{it.id},emptyList(),null)}
-        val plan=requireNotNull(SmartSorter.plan(w,apps))
-        assertEquals(4,plan.pageCount)
-        assertEquals(89,plan.groups.size)
-        assertTrue(plan.groups.all{it.category==SmartCategory.OTHER&&it.apps.size in 2..9})
-        assertTrue(plan.groups.maxOf{it.apps.size}-plan.groups.minOf{it.apps.size}<=1)
-        val target=requireNotNull(SmartSorter.apply(plan,w,apps.map{it.id}.toSet()))
-        assertEquals(listOf(23,22,22,22),target.pages.map{row->row.count{it!=null}})
-        assertEquals(apps.size,SmartSorter.allIds(target).size)
-        assertEquals(apps.map{it.id}.toSet(),SmartSorter.allIds(target).toSet())
+    @Test fun veryLargeKnownCategoryHasExactlyOneFolderAndUnknownsRemainVisible(){
+        val known=(1..800).map{app("com.unknown.id$it","Банк $it")}
+        val w=Workspace().apply{reconcile(known.map{it.id},emptyList(),null)}
+        val plan=requireNotNull(SmartSorter.plan(w,known))
+        assertEquals(1,plan.pageCount)
+        assertEquals(1,plan.groups.size)
+        val target=requireNotNull(SmartSorter.apply(plan,w,known.map{it.id}.toSet()))
+        val folder=target.pages[0][0] as Item.Folder
+        assertEquals("Финансы",folder.title)
+        assertEquals(800,folder.apps.size)
+        assertEquals(54,FolderPaging.count(folder.apps.size))
+        assertEquals(known.map{it.id}.toSet(),SmartSorter.allIds(target).toSet())
+        val unknown=(1..800).map{app("unknown.package.id$it","Название $it")}
+        val unknownWorkspace=Workspace().apply{reconcile(unknown.map{it.id},emptyList(),null)}
+        val unknownPlan=requireNotNull(SmartSorter.plan(unknownWorkspace,unknown))
+        val visible=requireNotNull(SmartSorter.apply(unknownPlan,unknownWorkspace,unknown.map{it.id}.toSet()))
+        assertEquals(34,unknownPlan.pageCount)
+        assertEquals(800,visible.pages.flatten().filterIsInstance<Item.App>().size)
+        assertTrue(visible.pages.flatten().filterIsInstance<Item.Folder>().isEmpty())
+        assertEquals(unknown.map{it.id}.toSet(),SmartSorter.allIds(visible).toSet())
+    }
+    @Test fun legacyNumberedFoldersConsolidateAndManualCorrectionsPersistAcrossRepeats(){
+        val apps=(1..4).map{app("com.bank.product$it","Банк $it")}+
+            (1..3).map{app("com.sport.product$it","Спорт $it")}+
+            listOf(app("unknown.one","Заметка?"),app("unknown.two","Неопределённое"))
+        val ids=apps.map{it.id}.toSet()
+        val w=Workspace()
+        w.pages[0][0]=Item.Folder("smart_one","Финансы 1",mutableListOf("com.bank.product1","com.bank.product2"))
+        w.pages[0][1]=Item.Folder("smart_two","Финансы 2",mutableListOf("com.bank.product3","com.bank.product4"))
+        w.pages[0][2]=Item.Folder("smart_sport","Спорт",mutableListOf("com.sport.product1","com.sport.product2","com.sport.product3"))
+        w.pages[0][3]=Item.Folder("custom","Моё",mutableListOf("unknown.one","unknown.two"))
+        val first=requireNotNull(SmartSorter.plan(w,apps))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(first,w,ids)))
+        assertEquals(1,w.pages.flatten().filterIsInstance<Item.Folder>().count{it.title=="Финансы"})
+        assertEquals(4,(w.get(Slot(0,0)) as Item.Folder).apps.size)
+        assertTrue(w.move(requireNotNull(w.locate("com.bank.product1")),Slot(0,2)))
+        assertTrue(w.move(requireNotNull(w.locate("com.bank.product2")),Slot(0,8)))
+        val corrected=w.json()
+        val second=requireNotNull(SmartSorter.plan(w,apps,first.after,first.manualOverrides))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(second,w,ids)))
+        assertEquals("SPORT",second.manualOverrides["com.bank.product1"])
+        assertEquals("STANDALONE",second.manualOverrides["com.bank.product2"])
+        val third=requireNotNull(SmartSorter.plan(w,apps,second.after,second.manualOverrides))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(third,w,ids)))
+        assertTrue((w.get(Slot(0,2)) as Item.Folder).apps.contains("com.bank.product1"))
+        assertEquals(Item.App("com.bank.product2"),w.get(Slot(0,8)))
+        assertEquals("Моё",(w.get(Slot(0,3)) as Item.Folder).title)
+        assertEquals(ids,SmartSorter.allIds(w).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(w).size)
+        assertEquals(corrected,requireNotNull(SmartSorter.undo(second.before,ids)).json())
     }
     @Test fun firstFramePrioritizesVisibleFolderPreviewsOnly(){
         val w=Workspace()

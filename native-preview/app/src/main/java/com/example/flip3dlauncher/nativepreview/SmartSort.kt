@@ -26,22 +26,29 @@ internal object AppClassifier {
     fun classify(app:SmartApp):SmartCategory{
         val label=app.label.lowercase(Locale.ROOT).replace('ё','е')
         val pkg=app.id.lowercase(Locale.ROOT)
-        val tokens=(words(label)+words(pkg)).toSet()
+        // Reverse-DNS publisher components (e.g. ai.acme, com.amazon) are not
+        // evidence of the app's purpose. Keep product components and label words only.
+        val labelTokens=words(label).toSet()
+        val productTokens=words(pkg.split('.').drop(2).joinToString(" ")).toSet()
+        val tokens=labelTokens+productTokens
         fun has(exact:String,stems:String="")=matches(tokens,exact,stems)
         fun packageIs(vararg names:String)=names.any{pkg==it||pkg.startsWith("$it.")}
         fun phrase(vararg names:String)=names.any{label.contains(it)}
+        // Explicit utility/product identities precede any coarse GAME hint.
+        if(packageIs("com.google.android.play.games","com.samsung.android.game.gamehome","com.samsung.android.game.gametools","com.huawei.gameassistant","com.hihonor.gameassistant","com.miui.gamebooster","com.oplus.games","com.oneplus.gamespace")
+            ||phrase("gaming center","game center","game launcher","game booster","game space","gaming hub","google play games","google play игры","центр игр","игровой центр","ускоритель игр"))return SmartCategory.TOOLS
+        if(packageIs("com.adsk.fusion360","com.shapr3d","com.nomadsculpt")
+            ||phrase("3d modeling","3d modelling","3d model","3d sculpt","3d design","3д модел","3d модел","трехмерное модел","моделирование 3d")||matches(labelTokens,"cad|sculpting|моделирование"))return SmartCategory.PHOTO
         // Specific categories precede the general Android manifest hints. A wallet
         // alone is not necessarily a crypto app; AI is a whole word, not "air".
         if(packageIs("com.binance","com.bybit","io.metamask","com.tonkeeper","com.okinc.okex.gp","com.bitget.exchange","com.wallet.crypto.trustapp","com.coinbase.android","com.kraken.trade","org.toshi","com.mexcpro.client","io.safepal.wallet")
             ||has("crypto|bitcoin|btc|ethereum|eth|binance|bybit|metamask|tonkeeper|okx|bitget|coinbase|kraken|mexc|safepal|kucoin|gateio|defi","крипт|биткоин|блокчейн")||phrase("trust wallet","coin wallet","blockchain wallet","crypto wallet"))return SmartCategory.CRYPTO
         if(packageIs("com.openai.chatgpt","com.anthropic.claude","com.google.android.apps.bard","ai.perplexity.app.android","com.microsoft.copilot","com.deepseek.chat","ai.x.grok","com.chatgpt")
             ||has("ai|ии|chatgpt|openai|claude|gemini|grok|perplexity|copilot|deepseek|gigachat|qwen|midjourney|mistral|kandinsky","нейросет|нейроассист")||phrase("искусственный интеллект","artificial intelligence","giga chat","deep seek","chat gpt"))return SmartCategory.AI
-        if(packageIs("ru.sberbankmobile","com.idamob.tinkoff.android","ru.alfabank.mobile.android","ru.vtb24.mobilebanking.android","ru.gazprombank.android.mobilebank","ru.raiffeisennews","ru.rosbank.android","com.bcs","ru.sberinvestments","ru.tinkoff.investing","com.revolut.revolut","com.paypal.android.p2pmobile","com.skrill","com.wise.transferwise")
-            ||has("bank|banking|finance|financial|investment|investments|invest|broker|trading|fintech|sber|sberbank|tinkoff|tbank|alfabank|vtb|gazprombank|raiffeisen|rosbank|sovcombank|revolut|paypal|wise|skrill|trade|налог|сбер|тинькофф|втб|альфабанк|газпромбанк|росбанк","банков|финанс|инвест|брокер|страхован|сбербанк|кредит|ипотек")||phrase("т-банк","мтс банк","альфа банк","альфа-банк","мой налог","онлайн банк","банк онлайн","биржа акций"))return SmartCategory.FINANCE
+        if(packageIs("ru.sberbankmobile","com.idamob.tinkoff.android","ru.alfabank.mobile.android","ru.vtb24.mobilebanking.android","ru.gazprombank.android.mobilebank","ru.raiffeisennews","ru.rosbank.android","com.bcs","ru.sberinvestments","ru.tinkoff.investing","com.revolut.revolut","com.paypal.android.p2pmobile","com.skrill","com.wise.transferwise","ru.sovcombank.halva","ru.sovcombank","ru.finuslugi","com.finuslugi")
+            ||has("bank|banking|finance|financial|investment|investments|invest|broker|trading|fintech|sber|sberbank|tinkoff|tbank|alfabank|vtb|gazprombank|raiffeisen|rosbank|sovcombank|revolut|paypal|skrill|налог|сбер|тинькофф|втб|альфабанк|газпромбанк|росбанк|совкомбанк|финуслуги|finuslugi|банк","банков|финанс|инвест|брокер|страхован|сбербанк|кредит|ипотек")||phrase("т-банк","мтс банк","альфа банк","альфа-банк","мой налог","онлайн банк","банк онлайн","биржа акций","финансовые услуги","финуслуги","халва-совкомбанк","халва совкомбанк"))return SmartCategory.FINANCE
         if(packageIs("com.strava","com.nike.plusgps","com.nike.ntc","com.fitbit.FitbitMobile".lowercase(Locale.ROOT),"com.myfitnesspal.android","com.google.android.apps.fitness","com.samsung.android.health","com.huawei.health","com.garmin.android.apps.connectmobile","com.xiaomi.hm.health","com.huami.watch.hmwatchmanager","com.zepp.app","com.runtastic.android","com.adidas.running")
             ||has("fitness|fitbit|strava|workout|gym|running|cycling|training|sport|sports|garmin|runtastic|zepp|фитнес|спорт","трениров|фитнес|спорт|шагомер|бегов")||phrase("google fit","samsung health","huawei health","здоровье huawei","nike run","nike training","mi fitness","тренировка дома"))return SmartCategory.SPORT
-        // Broad category 'game' is authoritative unless a more specific class above matched.
-        if(app.platformCategory==0)return SmartCategory.GAMES
         if(packageIs("org.telegram.messenger","com.whatsapp","com.viber.voip","com.discord","com.vkontakte.android","com.facebook.orca","com.google.android.gm","com.microsoft.office.outlook","com.skype.raider","com.instagram.android","com.snapchat.android","com.twitter.android","com.facebook.katana","com.zhiliaoapp.musically","com.tencent.mm")
             ||app.id==PHONE||has("telegram|whatsapp|viber|discord|instagram|facebook|messenger|chat|wechat|signal|snapchat|skype|mail|email|vk|tiktok|телефон|контакты|сообщения|почта|чаты|вконтакте|одноклассники|телеграм","мессендж|соцсет|сообщен"))return SmartCategory.COMMUNICATION
         // Food and delivery are more specific than the generic Uber/market rules.
@@ -60,12 +67,13 @@ internal object AppClassifier {
             ||has("music|audio|podcast|radio|spotify|shazam|soundcloud|музыка|радио","подкаст|аудио|музык"))return SmartCategory.MUSIC
         if(packageIs("com.google.android.youtube","com.netflix.mediaclient","ru.kinopoisk","com.ivi.client","com.mxtech.videoplayer.ad","com.rutube","com.disney.disneyplus","com.amazon.avod.thirdpartyclient")
             ||has("video|movie|movies|youtube|netflix|rutube|cinema|kinopoisk|streaming|кино|видео","кино|телевиден|фильм"))return SmartCategory.VIDEO
-        if(has("game|games|gaming|игра|игры","игров"))return SmartCategory.GAMES
         if(has("news|rss|newspaper|новости","новост|газет"))return SmartCategory.NEWS
         if(packageIs("com.duolingo","org.khanacademy.android","org.coursera.android","com.udemy.android")
             ||has("learning|education|study|duolingo|coursera|udemy|school|dictionary|обучение|учеба","образован|словар|учебн|обучен"))return SmartCategory.LEARNING
         if(has("health|medical|medicine|pharmacy|doctor|clinic|meditation|здоровье|аптека","медицин|аптек|клиник|здоров|медитац"))return SmartCategory.HEALTH
         if(has("settings|calculator|clock|files|filemanager|browser|security|vpn|flashlight|accessibility|tools|utility|utilities|настройки|часы|браузер|файлы","калькулятор|фонарик|безопасност|инструмент|доступност"))return SmartCategory.TOOLS
+        // A label explicitly describing a game is weaker than the service/design overrides.
+        if(matches(labelTokens,"game|games|gaming|игра|игры","игров"))return SmartCategory.GAMES
         // Android appCategory is coarse and may be absent. Match only documented values.
         return when(app.platformCategory){
             0->SmartCategory.GAMES
@@ -84,13 +92,12 @@ internal object AppClassifier {
 
 internal data class SmartGroup(val category:SmartCategory,val title:String,val apps:List<SmartApp>,val page:Int)
 internal data class SmartPlan(val before:String,val after:String,val catalogIds:Set<String>,val groups:List<SmartGroup>,
-    val dockAppCount:Int,val pageCount:Int,val desktopAppCount:Int){
+    val dockAppCount:Int,val pageCount:Int,val desktopAppCount:Int,val manualOverrides:Map<String,String> = emptyMap()){
     val folderCount:Int get()=groups.count{it.apps.size>1}
 }
 
 /** Pure planning and validation. Only MainActivity performs the explicit durable commit. */
 internal object SmartSorter{
-    private const val MAX_PER_FOLDER=9
     private fun ids(item:Item?):List<String> = when(item){
         is Item.App->listOf(item.id)
         is Item.Folder->item.apps.toList()
@@ -119,60 +126,166 @@ internal object SmartSorter{
         if(exact&&result.json()!=snapshot)return@runCatching null
         result
     }.getOrNull()
-    fun plan(current:Workspace,apps:Collection<SmartApp>):SmartPlan?{
+    /** Recognize only launcher-generated category folders; renamed/custom folders are user-owned. */
+    private fun autoCategory(item:Item.Folder):SmartCategory?{
+        if(!item.id.startsWith("smart_"))return null
+        return SmartCategory.entries.firstOrNull{category->
+            category!=SmartCategory.OTHER&&(item.title==category.title||
+                item.title.startsWith(category.title+" ")&&item.title.substringAfterLast(' ').toIntOrNull()!=null)
+        }
+    }
+    private data class Placement(val folderId:String?,val page:Int,val slot:Int,val child:Int)
+    private fun placements(workspace:Workspace):Map<String,Placement>{
+        val result=mutableMapOf<String,Placement>()
+        fun collect(page:Int,slot:Int,item:Item?){
+            when(item){
+                is Item.App->result[item.id]=Placement(null,page,slot,-1)
+                is Item.Folder->item.apps.forEachIndexed{index,id->result[id]=Placement(item.id,page,slot,index)}
+                null->Unit
+            }
+        }
+        workspace.dock.forEachIndexed{i,item->collect(-1,i,item)}
+        workspace.pages.forEachIndexed{page,row->row.forEachIndexed{slot,item->collect(page,slot,item)}}
+        return result
+    }
+    fun plan(current:Workspace,apps:Collection<SmartApp>,previousAutomaticLayout:String?=null,previousOverrides:Map<String,String> = emptyMap()):SmartPlan?{
         val available=apps.associateBy{it.id}
         if(available.isEmpty()||available.size!=apps.size||available.keys.any{it.isBlank()})return null
         val before=current.json()
         val currentIds=allIds(current)
-        // If a catalogue changed under the UI (or layout is inconsistent), do not silently discard anything.
         if(currentIds.size!=currentIds.toSet().size||currentIds.any{it !in available})return null
         val dockIds=current.dock.flatMap(::ids)
         val dockSet=dockIds.toSet()
         val remaining=available.values.filter{it.id !in dockSet}
         if(remaining.isEmpty())return null
-        val buckets=remaining.groupBy{AppClassifier.classify(it)}
-        data class Chunk(val category:SmartCategory,val title:String,val apps:List<SmartApp>)
-        val chunks=SmartCategory.entries.flatMap{category->
-            val members=buckets[category].orEmpty().sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id}))
-            if(members.isEmpty())emptyList()
-            else{
-                // Balance oversized categories so even the last folder remains usable.
-                val n=(members.size+MAX_PER_FOLDER-1)/MAX_PER_FOLDER
-                var start=0
-                (0 until n).map{i->
-                    val count=members.size/n+if(i<members.size%n)1 else 0
-                    val part=members.subList(start,start+count).toList();start+=count
-                    Chunk(category,if(n==1)category.title else "${category.title} ${i+1}",part)
-                }
+        // Preserve the original comparison snapshot (not reconciled against the new catalog,
+        // which would add newly installed apps and confuse them with manual moves).
+        val previous=previousAutomaticLayout?.let{raw->runCatching{
+            val json=JSONObject(raw)
+            fun collect(item:JSONObject?):List<String>{
+                if(item==null)return emptyList()
+                if(item.optString("type")!="folder")return listOf(item.optString("packageName")).filter{it.isNotBlank()}
+                val array=item.optJSONArray("apps")?:return emptyList()
+                return (0 until array.length()).mapNotNull{array.optJSONObject(it)?.optString("packageName")?.takeIf(String::isNotBlank)}
             }
-        }
-        val count=(chunks.size+PAGE_SIZE-1)/PAGE_SIZE
-        if(count !in 1..MAX_PAGES)return null
+            val ids=mutableListOf<String>()
+            val dock=json.getJSONArray("dock")
+            for(i in 0 until dock.length())ids+=collect(dock.optJSONObject(i))
+            val pages=json.getJSONArray("pages")
+            for(p in 0 until pages.length()){
+                val row=pages.getJSONObject(p).getJSONArray("apps")
+                for(i in 0 until row.length())ids+=collect(row.optJSONObject(i))
+            }
+            validated(raw,ids.toSet(),true)
+        }.getOrNull()}
+        val previousPlaces=previous?.let(::placements).orEmpty()
         val target=Workspace().apply{
-            pages.clear();repeat(count){pages.add(blank())}
+            pages.clear();repeat(current.pages.size){pages.add(blank())}
             dock.indices.forEach{i->dock[i]=copyItem(current.dock[i])}
-            active=0;nextFolder=current.nextFolder
+            active=current.active;nextFolder=current.nextFolder
         }
-        val usedFolderIds=target.dock.filterIsInstance<Item.Folder>().map{it.id}.toHashSet()
-        val groups=mutableListOf<SmartGroup>()
-        var k=0
-        // Minimum number of pages, equally populated (difference at most one slot).
-        for(page in 0 until count){
-            val size=chunks.size/count+if(page<chunks.size%count)1 else 0
-            for(slot in 0 until size){
-                val chunk=chunks[k++]
-                val item=if(chunk.apps.size==1)Item.App(chunk.apps.single().id) else{
-                    var id="smart_"+UUID.randomUUID()
-                    while(!usedFolderIds.add(id))id="smart_"+UUID.randomUUID()
-                    Item.Folder(id,chunk.title,chunk.apps.map{it.id}.toMutableList())
+        val reserved=mutableSetOf<String>()
+        data class Anchor(val slot:Slot,val folder:Item.Folder,val manual:Boolean)
+        val anchors=linkedMapOf<SmartCategory,Anchor>()
+        val assignments=linkedMapOf<String,SmartCategory>()
+        val overrides=linkedMapOf<String,String>()
+        // Keep all genuinely user-owned folders at their current positions. If a folder
+        // has exactly a category's name, allow new matching apps to join it without
+        // changing its existing contents or identity.
+        current.pages.forEachIndexed{page,row->row.forEachIndexed{index,item->
+            val slot=Slot(page,index)
+            when(item){
+                is Item.Folder->{
+                    val category=autoCategory(item)
+                    if(category==null){
+                        // Legacy automatic "Прочее" was a catch-all, not a useful user folder.
+                        val legacyOther=item.id.startsWith("smart_")&&(item.title=="Прочее"||
+                            item.title.startsWith("Прочее ")&&item.title.substringAfterLast(' ').toIntOrNull()!=null)
+                        if(!legacyOther){
+                            target.pages[page][index]=copyItem(item)
+                            reserved+=item.apps
+                            SmartCategory.entries.firstOrNull{it!=SmartCategory.OTHER&&it.title==item.title}
+                                ?.let{cat->if(anchors[cat]?.manual!=true)anchors[cat]=Anchor(slot,item,true)}
+                        }
+                    }else{
+                        if(category !in anchors)anchors[category]=Anchor(slot,item,false)
+                        for(id in item.apps){
+                            val old=previousPlaces[id]
+                            // A changed container is a user correction, not a reason to
+                            // re-apply the heuristic and undo their work.
+                            val corrected=old!=null&&old.folderId!=item.id
+                            val kept=previousOverrides[id]?.let{value->SmartCategory.entries.firstOrNull{it.name==value}}
+                            val assigned=if(corrected)category else kept?:AppClassifier.classify(available.getValue(id))
+                            if(corrected||kept!=null)overrides[id]=assigned.name
+                            assignments[id]=assigned
+                        }
+                    }
                 }
-                target.pages[page][slot]=item
-                groups.add(SmartGroup(chunk.category,chunk.title,chunk.apps,page))
+                is Item.App->{
+                    val old=previousPlaces[item.id]
+                    val category=AppClassifier.classify(available.getValue(item.id))
+                    val manualMove=old!=null&&(old.folderId!=null||old.page!=page||old.slot!=index)
+                    val keepLoose=manualMove||previousOverrides[item.id]=="STANDALONE"
+                    if(category==SmartCategory.OTHER||keepLoose){
+                        if(keepLoose)overrides[item.id]="STANDALONE"
+                        target.pages[page][index]=item;reserved+=item.id
+                    }else assignments[item.id]=category
+                }
+                null->Unit
             }
+        }}
+        for(app in remaining){
+            if(app.id !in reserved&&app.id !in assignments)assignments[app.id]=AppClassifier.classify(app)
         }
+        val usedFolderIds=(target.dock+target.pages.flatten()).filterIsInstance<Item.Folder>().map{it.id}.toHashSet()
+        // Allocate category anchors before filling holes so an unrelated category
+        // cannot steal the position of an existing category folder.
+        val groups=mutableListOf<SmartGroup>()
+        val loose=mutableListOf<SmartApp>()
+        val pending=mutableListOf<Pair<SmartCategory,Item>>()
+        for(category in SmartCategory.entries){
+            val members=assignments.entries.filter{it.value==category&&it.key !in reserved}.map{available.getValue(it.key)}
+            if(category==SmartCategory.OTHER){loose+=members;continue}
+            val anchor=anchors[category]
+            val orderedIds=members.map{it.id}.toSet()
+            // Preserve current in-folder ordering of retained members; append new matches
+            // alphabetically, regardless of the old numbered folder split.
+            val previousOrder=current.pages.flatten().filterIsInstance<Item.Folder>()
+                .filter{autoCategory(it)==category}.flatMap{it.apps}.filter{it in orderedIds}.distinct()
+            val previousSet=previousOrder.toHashSet()
+            val order=previousOrder+members.filter{it.id !in previousSet}.sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id})).map{it.id}
+            if(anchor?.manual==true){
+                val kept=target.get(anchor.slot) as Item.Folder
+                kept.apps.addAll(order.filter{it !in kept.apps});reserved+=order
+                groups+=SmartGroup(category,kept.title,kept.apps.map{available.getValue(it)},anchor.slot.page)
+                continue
+            }
+            if(order.isEmpty())continue
+            val item=if(order.size==1)Item.App(order.single()) else{
+                var id=anchor?.folder?.id?:"smart_"+UUID.randomUUID()
+                while(!usedFolderIds.add(id))id="smart_"+UUID.randomUUID()
+                Item.Folder(id,category.title,order.toMutableList())
+            }
+            if(anchor!=null&&target.get(anchor.slot)==null){
+                target.pages[anchor.slot.page][anchor.slot.index]=item
+                groups+=SmartGroup(category,category.title,order.map{available.getValue(it)},anchor.slot.page)
+            }else pending+=category to item
+            reserved+=order
+        }
+        for((category,item) in pending){
+            val slot=target.firstFree(0)?:return null
+            target.pages[slot.page][slot.index]=item
+            groups+=SmartGroup(category,category.title,ids(item).map{available.getValue(it)},slot.page)
+        }
+        // Unknowns remain individual visible desktop apps, never buried in a catch-all.
+        for(app in loose.sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id}))){
+            val slot=target.firstFree(0)?:return null
+            target.pages[slot.page][slot.index]=Item.App(app.id);reserved+=app.id
+        }
+        target.prune()
         val after=target.json()
         if(validated(after,available.keys,true)==null)return null
-        return SmartPlan(before,after,available.keys.toSet(),groups,dockIds.size,count,remaining.size)
+        return SmartPlan(before,after,available.keys.toSet(),groups,dockIds.size,target.pages.size,remaining.size,overrides)
     }
     /** Stale previews never overwrite a manual move or a changed app list. */
     fun apply(plan:SmartPlan,current:Workspace,catalogIds:Set<String>):Workspace?{

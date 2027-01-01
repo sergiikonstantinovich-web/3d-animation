@@ -56,6 +56,8 @@ class MainActivity:Activity(){
     private var folderEditor:FolderEditor?=null
     private var lastCatalogRefresh=0L
     private val sortUndoKey="smart_sort_undo_v1"
+    private val sortStateKey="smart_sort_state_v2"
+    private val sortUndoStateKey="smart_sort_undo_state_v2"
     private var catalogReceiverRegistered=false
     private val catalogReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
         lastCatalogRefresh=0L
@@ -561,7 +563,7 @@ class MainActivity:Activity(){
     private fun showSmartActions(){
         if(!smartSortReady())return
         val canUndo=prefs.contains(sortUndoKey)
-        showLauncherCard("Умная сортировка","Приложения будут сгруппированы по категориям, папки на рабочих столах перераспределены. Док останется прежним."){card,box->
+        showLauncherCard("Умная сортировка","Приложения будут сгруппированы по категориям. Ваши папки, ручные исправления и док сохранятся. Неопределённые приложения останутся на столе."){card,box->
             cardAction(box,"Сортировать приложения",primary=true){card.dismiss();openSmartSort()}
             cardAction(box,"Отменить последнюю сортировку",available=canUndo){card.dismiss();openSmartUndo()}
             if(!canUndo)box.addView(cardText("Нет сохранённой раскладки",11f,0xffa4b0c2.toInt()),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7f)})
@@ -572,11 +574,15 @@ class MainActivity:Activity(){
         // Capture detached state before background classification; the planner cannot alter the live layout.
         val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
         val apps=catalog.values.map{SmartApp(it.id,it.label,it.smartCategory)}
+        val oldState=runCatching{JSONObject(prefs.getString(sortStateKey,null)?: "")}.getOrNull()
+        val previous=oldState?.optString("layout")?.takeIf{it.isNotBlank()}
+        val overrideJson=oldState?.optJSONObject("overrides")
+        val overrides=overrideJson?.let{json->json.keys().asSequence().associateWith{json.optString(it)}}.orEmpty()
         val progress=showLauncherCard("Умная сортировка","Подбираем категории приложений…"){card,box->
             cardAction(box,"Отмена"){card.dismiss()}
         }
         loader.execute{
-            val plan=runCatching{SmartSorter.plan(snapshot,apps)}.getOrNull()
+            val plan=runCatching{SmartSorter.plan(snapshot,apps,previous,overrides)}.getOrNull()
             main.post{
                 if(isDestroyed||isFinishing||dialog!==progress||!progress.isShowing)return@post
                 if(!resumed){progress.dismiss();return@post}
@@ -588,7 +594,8 @@ class MainActivity:Activity(){
                 // validate the exact current layout + catalog before the atomic undo/write.
                 val target=SmartSorter.apply(plan,workspace,catalog.keys)
                 if(target==null){progress.dismiss();toast("Раскладка изменилась. Откройте сортировку снова");return@post}
-                if(installSmartLayout(target,plan.before)){
+                val nextState=JSONObject().put("layout",plan.after).put("overrides",JSONObject(plan.manualOverrides)).toString()
+                if(installSmartLayout(target,plan.before,nextState)){
                     progress.dismiss();toast("Готово. Отменить можно кнопкой сортировки")
                 }else progress.dismiss()
             }
@@ -603,16 +610,21 @@ class MainActivity:Activity(){
                 if(prefs.getString(sortUndoKey,null)!=backup){card.dismiss();toast("Резервная раскладка изменилась");return@cardAction}
                 val restored=SmartSorter.undo(backup,catalog.keys)
                 if(restored==null){card.dismiss();toast("Не удалось восстановить раскладку");return@cardAction}
-                if(installSmartLayout(restored,null)){card.dismiss();toast("Предыдущая раскладка восстановлена")}
+                if(installSmartLayout(restored,null,prefs.getString(sortUndoStateKey,null))){card.dismiss();toast("Предыдущая раскладка восстановлена")}
             }
             cardAction(box,"Отмена"){card.dismiss()}
         }
     }
-    private fun installSmartLayout(target:Workspace,backup:String?):Boolean{
+    private fun installSmartLayout(target:Workspace,backup:String?,newState:String?):Boolean{
         // The layout and its undo are one durable preference transaction. Never mutate the
         // live workspace on failed persistence. No other user preferences are changed.
         val editor=prefs.edit().putString("workspace_layout_v1",target.json())
-        if(backup!=null)editor.putString(sortUndoKey,backup) else editor.remove(sortUndoKey)
+        if(backup!=null){
+            editor.putString(sortUndoKey,backup)
+            val priorState=prefs.getString(sortStateKey,null)
+            if(priorState!=null)editor.putString(sortUndoStateKey,priorState) else editor.remove(sortUndoStateKey)
+        }else{editor.remove(sortUndoKey);editor.remove(sortUndoStateKey)}
+        if(newState!=null)editor.putString(sortStateKey,newState) else editor.remove(sortStateKey)
         if(!editor.commit()){toast("Не удалось сохранить раскладку");return false}
         finishFolderRename(false);deck.closeFolder()
         SmartSorter.replace(workspace,target)
