@@ -1,0 +1,43 @@
+import re,subprocess as sp,time,xml.etree.ElementTree as ET
+from pathlib import Path
+P="com.example.flip3dlauncher.dragpreview"
+def adb(*args):return sp.check_output(["adb",*args],timeout=60)
+def ui():
+ adb("shell","uiautomator","dump","--compressed","/sdcard/qa.xml")
+ return ET.fromstring(adb("exec-out","cat","/sdcard/qa.xml"))
+def click(label,contains=False):
+ for n in ui().iter("node"):
+  vals=(n.get("text",""),n.get("content-desc",""))
+  if any(label in v if contains else label==v for v in vals) and n.get("clickable")=="true":
+   a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")))
+   if c-a>=45 and d-b>=25:
+    adb("shell","input","tap",str((a+c)//2),str((b+d)//2));time.sleep(.5);return True
+ return False
+def selected(label):
+ return any(n.get("text","")==label and n.get("clickable")=="false" for n in ui().iter("node"))
+def capture(name):
+ data=adb("exec-out","screencap","-p");assert data.startswith(b"\x89PNG\r\n\x1a\n")
+ Path("fantasy-qa").mkdir(exist_ok=True);Path("fantasy-qa",name+".png").write_bytes(data)
+def tilt(value):
+ result=adb("emu","sensor","set","acceleration",value).decode();print("sensor",value,result.strip());time.sleep(2)
+tilt("0:0:9.8")
+assert click("Обои",True)
+assert click("Фэнтези")
+for _ in range(5):
+ if click("Владыка пламени") and selected("Владыка пламени"):break
+ assert click("Следующие обои")
+assert selected("Владыка пламени"),"Demon title was never selected"
+capture("01-demon-neutral")
+tilt("0:9.8:0")
+assert selected("Владыка пламени")
+capture("02-demon-tilt")
+tilt("0:0:9.8")
+assert click("Применить на рабочий стол и блокировку")
+time.sleep(5)
+root=ET.fromstring(adb("exec-out","run-as",P,"cat","shared_prefs/launcher_prefs.xml"))
+assert root.find("string[@name='native_wallpaper']").text=="EMBER_SOVEREIGN"
+assert any(n.get("content-desc","").startswith("Рабочий стол:") for n in ui().iter("node"))
+capture("03-home-neutral")
+tilt("0:9.8:0")
+capture("04-home-tilt")
+print("Selected demon title verified; applied wallpaper persisted, actual launcher home visible, neutral and tilt captured.")
