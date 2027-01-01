@@ -8,7 +8,7 @@ import subprocess as sp
 import time
 import xml.etree.ElementTree as ET
 
-PKG = "com.example.flip3dlauncher.dragpreview"
+PKG = "com.example.flip3dlauncher.testnext"
 ACTIVITY = PKG + "/com.example.flip3dlauncher.MainActivity"
 PREFS = "shared_prefs/launcher_prefs.xml"
 DENSITY = 420 / 160

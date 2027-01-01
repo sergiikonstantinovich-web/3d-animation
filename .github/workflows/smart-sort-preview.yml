@@ -26,10 +26,10 @@ jobs:
         run: |
           set -euo pipefail
           apk=native-preview/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.example.flip3dlauncher.dragpreview'"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.example.flip3dlauncher.testnext' versionCode='335' versionName='3.2.14-TEST-NEXT'"
       - uses: actions/upload-artifact@v4
         with:
-          name: 3D-Flip-Smart-Sort-TEST
+          name: 3D-Flip-Launcher-TEST-NEXT-UnsignedForResigning
           path: native-preview/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: 3D-Flip-Smart-Sort-TEST
+          name: 3D-Flip-Launcher-TEST-NEXT-UnsignedForResigning
           path: /tmp/launcher-apk
       - name: Start clean Android emulator
         run: |
@@ -96,7 +96,7 @@ jobs:
             adb install --no-incremental /tmp/fixtures/app$i.apk
           done
           adb install /tmp/launcher-apk/app-debug.apk
-          adb shell am start -n com.example.flip3dlauncher.dragpreview/com.example.flip3dlauncher.MainActivity
+          adb shell am start -n com.example.flip3dlauncher.testnext/com.example.flip3dlauncher.MainActivity
           sleep 12
       - name: Verify actual folder touch workflow and persisted order
         run: python3 native-preview/ci/folder-ui-smoke.py

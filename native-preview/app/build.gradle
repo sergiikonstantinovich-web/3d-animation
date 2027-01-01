@@ -14,8 +14,8 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.dragpreview'
-            versionNameSuffix '-drag-preview'
+            applicationIdSuffix '.testnext'
+            versionNameSuffix '-TEST-NEXT'
         }
         release {
             minifyEnabled false
