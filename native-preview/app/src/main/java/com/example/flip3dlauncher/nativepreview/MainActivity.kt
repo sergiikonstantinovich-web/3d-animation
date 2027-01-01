@@ -630,31 +630,48 @@ class MainActivity:Activity(){
         if(!smartSortReady())return
         showLauncherCard("Разобрать папки?","Все папки на рабочих столах, включая созданные вручную, будут разобраны. Приложения расположатся по ближайшим экранам слева направо. Док, обои и настройки останутся как есть. Действие можно отменить."){card,box->
             cardAction(box,"Разобрать папки",primary=true){
-                if(!smartSortReady())return@cardAction
-                val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
-                val ids=catalog.keys.toSet()
+                // A package refresh may begin while the confirmation is open.
+                // Accept the user's decision once, wait for the authoritative
+                // catalog in the cancellable progress card, then take a fresh snapshot.
                 card.dismiss()
                 val progress=showLauncherCard("Разбор папок","Раскладываем приложения по рабочим столам…"){wait,actions->
                     cardAction(actions,"Отмена"){wait.dismiss()}
                 }
-                loader.execute{
-                    val plan=runCatching{SmartSorter.flatten(snapshot,ids)}.getOrNull()
-                    main.post{
-                        if(isDestroyed||isFinishing||dialog!==progress||!progress.isShowing)return@post
-                        if(!resumed||!smartSortReady()){progress.dismiss();return@post}
-                        if(plan==null){progress.dismiss();toast("Раскладка изменилась. Попробуйте снова");return@post}
-                        val target=SmartSorter.apply(plan,workspace,catalog.keys)
-                        if(target==null){progress.dismiss();toast("Раскладка изменилась. Попробуйте снова");return@post}
-                        if(SmartSorter.samePlacement(snapshot,target)&&!prefs.contains(sortStateKey)){
-                            progress.dismiss();toast("Приложения уже разложены");return@post
+                val deadline=SystemClock.elapsedRealtime()+12000L
+                fun proceed(){
+                    if(isDestroyed||isFinishing||dialog!==progress||!progress.isShowing)return
+                    if(!resumed){progress.dismiss();return}
+                    if(!ready||refreshPending||lastCatalogRefresh==0L){
+                        if(SystemClock.elapsedRealtime()>=deadline){
+                            progress.dismiss();toast("Не удалось обновить список приложений. Попробуйте снова");return
                         }
-                        // Flattening is an explicit fresh layout, NOT a sequence of
-                        // manual ungroupings. Undo stores and restores all learned state.
-                        if(installSmartLayout(target,plan.before,null)){
-                            progress.dismiss();deck.animateSmartSort(snapshot,target);toast("Готово. Можно отменить или сортировать заново")
-                        }else progress.dismiss()
+                        if(!refreshPending)refreshApps()
+                        main.postDelayed({proceed()},250L)
+                        return
+                    }
+                    val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
+                    val ids=catalog.keys.toSet()
+                    loader.execute{
+                        val plan=runCatching{SmartSorter.flatten(snapshot,ids)}.getOrNull()
+                        main.post{
+                            if(isDestroyed||isFinishing||dialog!==progress||!progress.isShowing)return@post
+                            if(!resumed){progress.dismiss();return@post}
+                            if(refreshPending||lastCatalogRefresh==0L){proceed();return@post}
+                            if(plan==null){progress.dismiss();toast("Раскладка изменилась. Попробуйте снова");return@post}
+                            val target=SmartSorter.apply(plan,workspace,catalog.keys)
+                            if(target==null){progress.dismiss();toast("Раскладка изменилась. Попробуйте снова");return@post}
+                            if(SmartSorter.samePlacement(snapshot,target)&&!prefs.contains(sortStateKey)){
+                                progress.dismiss();toast("Приложения уже разложены");return@post
+                            }
+                            // Flattening is a fresh layout, NOT a sequence of manual
+                            // ungroupings. Undo stores and restores all learned state.
+                            if(installSmartLayout(target,plan.before,null)){
+                                progress.dismiss();deck.animateSmartSort(snapshot,target);toast("Готово. Можно отменить или сортировать заново")
+                            }else progress.dismiss()
+                        }
                     }
                 }
+                proceed()
             }
             cardAction(box,"Отмена"){card.dismiss()}
         }

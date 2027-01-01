@@ -263,7 +263,7 @@ capture("promo-before-sort")
 def click_label(label):
     adb("shell","uiautomator","dump","--compressed","/sdcard/promo.xml")
     root=ET.fromstring(adb("exec-out","cat","/sdcard/promo.xml"))
-    node=next(n for n in root.iter("node") if label in (n.get("text",""),n.get("content-desc","")))
+    node=next(n for n in root.iter("node") if label in (n.get("text",""),n.get("content-desc","")) and n.get("clickable")=="true")
     a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
     tap((a+c)/2,(b+d)/2)
 click_label("Умная сортировка")
@@ -317,7 +317,12 @@ assert layout(read_prefs())==sorted_layout, "Flatten cancellation changed layout
 action("Разобрать папки")
 capture("flatten-confirmation")
 click_label("Разобрать папки")
-time.sleep(4)
+time.sleep(1)
+capture("flatten-after-click")
+for _ in range(12):
+    if not any(item and item.get("type")=="folder" for p in layout(read_prefs())["pages"] for item in p["apps"]):break
+    time.sleep(1)
+time.sleep(1)
 capture("flatten-after")
 flat=layout(read_prefs())
 flat_ids=[x for p in flat["pages"] for item in p["apps"] for x in all_ids(item)]
@@ -337,7 +342,10 @@ time.sleep(2)
 assert layout(read_prefs())==sorted_layout, "Flatten undo did not restore exact layout"
 action("Разобрать папки")
 click_label("Разобрать папки")
-time.sleep(3)
+for _ in range(14):
+    if not any(item and item.get("type")=="folder" for p in layout(read_prefs())["pages"] for item in p["apps"]):break
+    time.sleep(1)
+time.sleep(2)
 flat2=layout(read_prefs())
 assert flat2==flat
 action("Сортировать приложения")
