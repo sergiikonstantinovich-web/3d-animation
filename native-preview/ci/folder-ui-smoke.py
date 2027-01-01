@@ -338,4 +338,13 @@ except Exception as exc:
     print("Sensor injection unsupported:",type(exc).__name__)
 assert select_wall("Вестница рассвета"), "Angel missing"
 capture("15-dawn-herald")
-print("Actual gallery smoke: four categories, photo portrait and enabled Apply, old Moon retained, all three new art previews opened.")
+def select_exact_art(name):
+    for _ in range(10):
+        if any(n.get("text","")==name and n.get("clickable")=="false" for n in ui_tree().iter("node")):return True
+        if node_click(name) and any(n.get("text","")==name and n.get("clickable")=="false" for n in ui_tree().iter("node")):return True
+        if not node_click("Следующие обои"):break
+    return False
+for label,shot in [("Изумрудная чародейка","16-emerald-sorceress"),("Звёздная ученица","17-star-mage"),("Хитрый алхимик","18-alchemist")]:
+    assert select_exact_art(label), "Missing exact new art title: "+label
+    capture(shot)
+print("Actual gallery smoke: four categories, both static photo portraits and all six fantasy additions opened.")

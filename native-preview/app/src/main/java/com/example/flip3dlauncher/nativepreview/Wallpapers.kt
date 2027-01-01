@@ -30,12 +30,14 @@ internal enum class Wall(val title:String,val description:String){
     DAWN_HERALD("Вестница рассвета","Крылатая героиня · послойный параллакс"),
     BETWEEN_STATIONS("Между станциями","Кинематографический портрет"),
     CITY_HURRIES("Пока город спешит","Уличный музыкант · фотореалистичный портрет"),
-    EMERALD_SORCERESS("Изумрудная чародейка","Сфера света, золотое сияние крыльев и тихие водопады");
-    val fantasyArt:Boolean get()=this==MOON_MAIDEN||this==ASTRAL_SENTINEL||this==EMBER_SOVEREIGN||this==DAWN_HERALD||this==EMERALD_SORCERESS
+    EMERALD_SORCERESS("Изумрудная чародейка","Сфера света, золотое сияние крыльев и тихие водопады"),
+    STAR_MAGE("Звёздная ученица","Магия и мерцающие звёзды над раскрытой книгой"),
+    MISCHIEVOUS_ALCHEMIST("Хитрый алхимик","Светящееся зелье, пузырьки и волшебный дым");
+    val fantasyArt:Boolean get()=this==MOON_MAIDEN||this==ASTRAL_SENTINEL||this==EMBER_SOVEREIGN||this==DAWN_HERALD||this==EMERALD_SORCERESS||this==STAR_MAGE||this==MISCHIEVOUS_ALCHEMIST
     val layeredFantasy:Boolean get()=fantasyArt&&this!=MOON_MAIDEN
     val photorealArt:Boolean get()=this==BETWEEN_STATIONS||this==CITY_HURRIES
     val angularArt:Boolean get()=layeredFantasy
-    val liveFantasyEffects:Boolean get()=this==EMBER_SOVEREIGN||this==EMERALD_SORCERESS
+    val liveFantasyEffects:Boolean get()=this==EMBER_SOVEREIGN||this==EMERALD_SORCERESS||this==STAR_MAGE||this==MISCHIEVOUS_ALCHEMIST
     val pixelPanorama:Boolean get()=this==SKY_ISLANDS||this==CRYSTAL_CAVERN
     val swipeOnly:Boolean get()=pixelPanorama||this==NEON_RODS||this==NEON_RODS_OUT||this==LIGHT_ELEVATOR||this==HOLO_RIBBONS||this==ASTRAL_DISC
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
@@ -103,10 +105,11 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private val target=RectF()
     private var fantasyEffects:FantasyEffects?=null
     private var emeraldEffects:EmeraldEffects?=null
+    private var bookAlchemyEffects:BookAlchemyEffects?=null
     private val depths=when(wall){
         Wall.ASTRAL_SENTINEL,Wall.EMBER_SOVEREIGN->floatArrayOf(.012f,0f,.006f) // far scenery only; grounded near plane stays fixed
         Wall.DAWN_HERALD->floatArrayOf(.006f,.018f,.010f)
-        Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES,Wall.EMERALD_SORCERESS->floatArrayOf(0f)
+        Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES,Wall.EMERALD_SORCERESS,Wall.STAR_MAGE,Wall.MISCHIEVOUS_ALCHEMIST->floatArrayOf(0f)
         else->floatArrayOf(.012f,.033f,.061f)
     }
     private val width=if(wall.swipeOnly&&wall!=Wall.LIGHT_ELEVATOR&&wall!=Wall.ASTRAL_DISC)960f else 480f;private val height=when{wall.angularArt||wall.photorealArt->480f*1672f/941f;wall==Wall.LIGHT_ELEVATOR->1800f;else->900f}
@@ -189,6 +192,11 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             // Photorealism is intentionally a single, original still plane.
             Wall.BETWEEN_STATIONS->layer{c->illustration(c,R.drawable.photo_subway_still,RectF(0f,0f,width,height))}
             Wall.CITY_HURRIES->layer{c->illustration(c,R.drawable.photo_nevsky_musician,RectF(0f,0f,width,height))}
+            Wall.STAR_MAGE,Wall.MISCHIEVOUS_ALCHEMIST->{
+                val id=if(wall==Wall.STAR_MAGE)R.drawable.fantasy_starmage else R.drawable.fantasy_alchemist
+                layer{c->illustration(c,id,RectF(0f,0f,width,height))}
+                bookAlchemyEffects=BookAlchemyEffects(resources,wall==Wall.STAR_MAGE)
+            }
             Wall.ABYSS,Wall.DUNES,Wall.FOREST->Unit // rendered by buildExtraWall above
             Wall.SKY_ISLANDS->{
                 paint.isAntiAlias=false
@@ -383,7 +391,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             val maxAngle=abs(layerRotation(mode,1f,i))*PI/180
             val coverW=if(mode==WallMotionMode.ROTATE)(w*cos(maxAngle)+h*sin(maxAngle)).toFloat() else w
             val coverH=if(mode==WallMotionMode.ROTATE)(h*cos(maxAngle)+w*sin(maxAngle)).toFloat() else h
-            val scale=max(coverW/b.width,coverH/b.height)*(if(wall.photorealArt||wall==Wall.EMERALD_SORCERESS)1f else if(wall.layeredFantasy)1.05f else 1.20f)*layerZoom(mode,swipe,i)
+            val scale=max(coverW/b.width,coverH/b.height)*(if(wall.photorealArt||wall==Wall.EMERALD_SORCERESS||wall==Wall.STAR_MAGE||wall==Wall.MISCHIEVOUS_ALCHEMIST)1f else if(wall.layeredFantasy)1.05f else 1.20f)*layerZoom(mode,swipe,i)
             val bw=b.width*scale;val bh=b.height*scale
             val depth=depths[i]
             val dx=when(mode){
@@ -422,6 +430,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
                 else if(i==1)fx.drawHero(c,target,x,y,animationTime)
             }
             if(i==0&&wall==Wall.EMERALD_SORCERESS)emeraldEffects?.draw(c,target,x,y,animationTime)
+            if(i==0&&(wall==Wall.STAR_MAGE||wall==Wall.MISCHIEVOUS_ALCHEMIST))bookAlchemyEffects?.draw(c,target,x,y,animationTime)
             paint.isFilterBitmap=true
         }
         if(shade){solid("#58000000");c.drawRect(0f,0f,w,h,paint)}
