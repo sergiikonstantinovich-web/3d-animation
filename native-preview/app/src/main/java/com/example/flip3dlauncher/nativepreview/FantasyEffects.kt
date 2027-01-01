@@ -19,7 +19,7 @@ internal object FantasyMotion {
 }
 
 /** Cached art-registered masks; independent background/hero transforms follow the real layers. */
-internal class FantasyEffects(resources:Resources,private val wall:Wall){
+internal class FantasyEffects(private val resources:Resources,private val wall:Wall){
     private fun bitmap(id:Int)=BitmapFactory.decodeResource(resources,id)?.also{it.prepareToDraw()}
     private val spear=if(wall==Wall.ASTRAL_SENTINEL)bitmap(R.drawable.fantasy_knight_spear) else null
     private val moon=if(wall==Wall.EMBER_SOVEREIGN)bitmap(R.drawable.fantasy_demon_moon) else null
