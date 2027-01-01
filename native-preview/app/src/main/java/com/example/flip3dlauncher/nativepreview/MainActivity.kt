@@ -99,7 +99,7 @@ class MainActivity:Activity(){
         effect=prefs.getInt("native_effect",oldEffect).coerceIn(effects.indices);palette=prefs.getInt("native_palette",0).coerceIn(palettes.indices);reduced=prefs.getBoolean("native_reduced_motion",false)
         window.statusBarColor=0xff101218.toInt();window.navigationBarColor=0xff101218.toInt()
         root=FrameLayout(this);setContentView(root)
-        deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onManualEdit={apps,folders->recordManualSortEdit(apps,folders)};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
+        deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onManualEdit={apps,folders->recordManualSortEdit(apps,folders)};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(this@MainActivity.effect,this@MainActivity.palette,this@MainActivity.reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
         wallpaperMotion=WallpaperMotion(this){x,y,moon->deck.setWallpaperTilt(x,y,moon)}.apply{configureAngular(wallpaper.angularArt,moonEnabled=wallpaper==Wall.EMBER_SOVEREIGN)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
@@ -271,7 +271,7 @@ class MainActivity:Activity(){
             val row=rows.getJSONObject(i);val id=row.getString("id")
             val intent=Intent.parseUri(row.getString("intent"),Intent.URI_INTENT_SCHEME)
             val name=row.optString("icon")
-            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"),loadingIcon=name.isNotBlank(),smartCategory=row.optInt("category",-1))
+            apps[id]=AppInfo(id,row.getString("label"),null,intent,row.optString("glyph","✦"),loadingIcon=name.isNotBlank(),smartCategory=row.optInt("category",-1),systemApp=row.optBoolean("systemApp",false))
             icons[id]=name
         }
         val layout=Workspace().apply{reconcile(apps.keys,emptyList(),saved)}
@@ -294,7 +294,7 @@ class MainActivity:Activity(){
             entries.values.forEach{entry->
                 val app=entry.app
                 rows.put(JSONObject().put("id",app.id).put("label",app.label)
-                    .put("intent",app.intent.toUri(Intent.URI_INTENT_SCHEME)).put("glyph",app.glyph).put("category",app.smartCategory)
+                    .put("intent",app.intent.toUri(Intent.URI_INTENT_SCHEME)).put("glyph",app.glyph).put("category",app.smartCategory).put("systemApp",app.systemApp)
                     .put("icon",entry.source?.let{iconCacheName(it)}.orEmpty()))
             }
             val file=catalogCacheFile()
@@ -308,6 +308,10 @@ class MainActivity:Activity(){
         val application=info?.activityInfo?.applicationInfo?:return -1
         val hint=if(Build.VERSION.SDK_INT>=26)application.category else -1
         return if(hint<0 && (application.flags and ApplicationInfo.FLAG_IS_GAME)!=0)0 else hint
+    }
+    private fun isSystemApp(info:ResolveInfo?):Boolean{
+        val flags=info?.activityInfo?.applicationInfo?.flags?:return false
+        return (flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
     }
     @Suppress("DEPRECATION")
     private fun loadCatalog():CatalogLoad{
@@ -328,10 +332,10 @@ class MainActivity:Activity(){
         fun defaultSlot(intent:Intent){
             val info=(listOfNotNull(pm.resolveActivity(intent,PackageManager.MATCH_DEFAULT_ONLY))+pm.queryIntentActivities(intent,0)).firstOrNull{it.activityInfo.packageName !in listOf("android",packageName)&& it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.packageName !in apps}?:return
             val pkg=info.activityInfo.packageName
-            apps[pkg]=CatalogEntry(AppInfo(pkg,info.loadLabel(pm).toString(),null,pm.getLaunchIntentForPackage(pkg)?:Intent(intent).setPackage(pkg),smartCategory=smartCategory(info)),info);defaults.add(pkg)
+            apps[pkg]=CatalogEntry(AppInfo(pkg,info.loadLabel(pm).toString(),null,pm.getLaunchIntentForPackage(pkg)?:Intent(intent).setPackage(pkg),smartCategory=smartCategory(info),systemApp=isSystemApp(info)),info);defaults.add(pkg)
         }
         defaultSlot(Intent(Intent.ACTION_SENDTO,Uri.parse("smsto:")));defaultSlot(Intent("android.media.action.STILL_IMAGE_CAMERA"))
-        normal.forEach{(ri,label)->runCatching{val pkg=ri.activityInfo.packageName;if(pkg !in apps)apps[pkg]=CatalogEntry(AppInfo(pkg,label,null,pm.getLaunchIntentForPackage(pkg)?:Intent(mainIntent).setComponent(ComponentName(pkg,ri.activityInfo.name)),smartCategory=smartCategory(ri)),ri)}}
+        normal.forEach{(ri,label)->runCatching{val pkg=ri.activityInfo.packageName;if(pkg !in apps)apps[pkg]=CatalogEntry(AppInfo(pkg,label,null,pm.getLaunchIntentForPackage(pkg)?:Intent(mainIntent).setComponent(ComponentName(pkg,ri.activityInfo.name)),smartCategory=smartCategory(ri),systemApp=isSystemApp(ri)),ri)}}
         return CatalogLoad(apps,defaults)
     }
     private fun applyCatalog(apps:Map<String,AppInfo>,defaults:List<String>){
@@ -577,7 +581,7 @@ class MainActivity:Activity(){
     private fun showSmartActions(){
         if(!smartSortReady())return
         val canUndo=prefs.contains(sortUndoKey)
-        showLauncherCard("Умная сортировка","Приложения Google, Яндекса и Microsoft объединятся в свои папки, остальные — по назначению. Ваши папки, ручные исправления и док сохранятся. Неопределённые приложения останутся на столе."){card,box->
+        showLauncherCard("Умная сортировка","Приложения Google, Яндекса и Microsoft объединятся в свои папки, штатные инструменты — в «Штатные», остальные — по назначению. Ваши папки, ручные исправления и док сохранятся. Неопределённые приложения останутся на столе."){card,box->
             cardAction(box,"Сортировать приложения",primary=true){card.dismiss();openSmartSort()}
             cardAction(box,"Разобрать папки"){card.dismiss();openSmartFlatten()}
             cardAction(box,"Отменить сортировку",available=canUndo){card.dismiss();openSmartUndo()}
@@ -588,7 +592,7 @@ class MainActivity:Activity(){
         if(!smartSortReady())return
         // Capture detached state before background classification; the planner cannot alter the live layout.
         val snapshot=Workspace().also{SmartSorter.replace(it,workspace)}
-        val apps=catalog.values.map{SmartApp(it.id,it.label,it.smartCategory)}
+        val apps=catalog.values.map{SmartApp(it.id,it.label,it.smartCategory,it.systemApp)}
         val oldState=runCatching{JSONObject(prefs.getString(sortStateKey,null)?: "")}.getOrNull()
         val previous=oldState?.optString("layout")?.takeIf{it.isNotBlank()}
         val overrideJson=oldState?.optJSONObject("overrides")
@@ -822,9 +826,9 @@ class MainActivity:Activity(){
     private fun showThemes(){
         dialog?.dismiss()
         dialog=Appearance(this,effect,palette,reduced,catalog,
-            onApply={e,p,r->
+            onApply=applyTheme@{e,p,r->
+                if(!prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).commit()){toast("Не удалось сохранить оформление");return@applyTheme}
                 effect=e;palette=p;reduced=r
-                prefs.edit().putInt("native_effect",e).putInt("native_palette",p).putBoolean("native_reduced_motion",r).apply()
                 deck.setAppearance(e,p,r);updateWallpaperMotion();toast("Оформление применено")
                 if(wallpaper==Wall.NONE&&prefs.getBoolean("native_system_wallpaper_sync",false))syncSystemWallpaper(Wall.NONE)
             },

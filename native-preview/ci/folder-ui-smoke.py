@@ -285,6 +285,13 @@ after_ids=[x for p in sorted_layout["pages"] for item in p["apps"] for x in all_
 after_ids.extend(x for item in sorted_layout["dock"] for x in all_ids(item))
 assert len(after_ids)==len(all_current) and set(after_ids)==all_current
 print(f"Actual sparse sorting entry point: {count} old pages -> {len(occupied)} balanced pages {occupied}, all apps/dock preserved.")
+catalog_rows=json.loads(adb("exec-out","run-as",PKG,"cat","cache/launcher-catalog-v1.json"))["apps"]
+catalog_flags={row["id"]:row.get("systemApp") for row in catalog_rows}
+assert catalog_flags.get("com.android.settings") is True, catalog_flags
+assert all(catalog_flags.get(id) is False for id in FIXTURES)
+assert any(item["title"]=="Google" for item in grouped)
+print("Actual Android PackageManager system flag persisted for stock Settings, not for installed fixtures; Google publisher folder preserved.")
+
 
 
 # Explicit flatten action: cancellation leaves layout intact; confirmation
@@ -357,6 +364,30 @@ for name,expected in [("Финансы",FIXTURES[:6]),("AI",FIXTURES[6:12]),("С
 action("Сортировать приложения")
 time.sleep(3)
 assert layout(read_prefs())==re_sorted, "Repeated sort changed already sorted layout"
+# Genuine manual drag after auto sort must be tracked; undo must warn and
+# cancellation must keep that manual position.
+row=re_sorted["pages"][0]["apps"]
+source_index=next((i for i,item in enumerate(row) if item and item.get("type")!="folder"),next(i for i,item in enumerate(row) if item))
+target_index=next(i for i,item in enumerate(row) if item is None)
+def cell_center(index):
+    return (desktop_x1+(index%4)*cell_width,desktop_y+(index//4)*cell_height)
+sx,sy=cell_center(source_index)
+dx,dy=cell_center(target_index)
+motion("DOWN",sx,sy);time.sleep(.45)
+motion("MOVE",dx,dy);time.sleep(.12)
+motion("UP",dx,dy);time.sleep(.8)
+moved=layout(read_prefs())
+assert moved["pages"][0]["apps"][target_index]==row[source_index]
+assert moved["pages"][0]["apps"][source_index] is None
+learned=json.loads(read_prefs().find("string[@name='smart_sort_state_v2']").text)["overrides"]
+key="folder-pin:"+row[source_index]["id"] if row[source_index].get("type")=="folder" else row[source_index]["packageName"]
+assert key in learned, learned
+action("Отменить сортировку")
+assert any("ручные перемещения будут заменены" in n.get("text","") for n in ui_tree().iter("node"))
+capture("undo-manual-warning")
+click_label("Отмена")
+time.sleep(.6)
+assert layout(read_prefs())==moved
 action("Отменить сортировку")
 click_label("Вернуть раскладку")
 time.sleep(2)
@@ -378,6 +409,67 @@ def node_click(label,contains=False):
                     tap((a+c)/2,(b+d)/2);time.sleep(.35);return True
         time.sleep(.25)
     return False
+# Apply a non-default effect through the actual Themes UI, compare the
+# Deck-rendered palette before/after a cold start and capture the same held swipe.
+# The menu preference alone cannot catch a receiver-shadowing initialization bug.
+import struct
+def rendered_edge_colors():
+    raw=adb("exec-out","screencap")
+    width,height,_=struct.unpack_from("<III",raw)
+    offset=len(raw)-width*height*4
+    assert offset in (12,16), (width,height,len(raw),offset)
+    return [tuple(raw[offset+(y*width+x)*4:offset+(y*width+x)*4+3]) for x in (20,width-20) for y in (height//3,height//2,height*2//3)]
+def render_sample():
+    raw=adb("exec-out","screencap")
+    width,height,_=struct.unpack_from("<III",raw)
+    offset=len(raw)-width*height*4
+    assert offset in (12,16)
+    return bytes(raw[offset+(y*width+x)*4+c] for y in range(height//7,height*3//4,13) for x in range(width//12,width*11//12,13) for c in range(3))
+def mean_difference(a,b):
+    assert len(a)==len(b)
+    return sum(abs(x-y) for x,y in zip(a,b))/len(a)
+old_colors=rendered_edge_colors()
+assert node_click("Темы",True)
+for _ in range(7):
+    if node_click("Приближение, Плавное увеличение"):
+        break
+    adb("shell","input","swipe","540","1410","540","600","350")
+    time.sleep(.3)
+else:
+    raise AssertionError("Zoom theme card not found")
+click_label("Применить")
+time.sleep(.6)
+assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+adb("shell","input","keyevent","4")
+time.sleep(1)
+selected_colors=rendered_edge_colors()
+assert old_colors!=selected_colors, (old_colors,selected_colors)
+capture("effect-zoom-before-restart")
+static_zoom=render_sample()
+motion("DOWN",800,1250)
+motion("MOVE",500,1250)
+time.sleep(.3)
+capture("effect-zoom-held-before")
+held_zoom=render_sample()
+assert mean_difference(static_zoom,held_zoom)>1.0, "Swipe did not change renderer"
+motion("UP",800,1250)
+time.sleep(.7)
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(8)
+assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+restarted_colors=rendered_edge_colors()
+assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
+capture("effect-zoom-after-restart")
+motion("DOWN",800,1250)
+motion("MOVE",500,1250)
+time.sleep(.3)
+capture("effect-zoom-held-after")
+restored_hold=render_sample()
+assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed after cold restart"
+motion("UP",800,1250)
+time.sleep(.7)
+print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered colors and swipe capture.")
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(5)

@@ -5,9 +5,9 @@ import java.util.Locale
 import java.util.UUID
 
 /** Entirely local heuristic; no app names or packages leave the device. */
-internal data class SmartApp(val id:String,val label:String,val platformCategory:Int=-1)
+internal data class SmartApp(val id:String,val label:String,val platformCategory:Int=-1,val systemApp:Boolean=false)
 internal enum class SmartCategory(val title:String){
-    GOOGLE("Google"), YANDEX("Яндекс"), MICROSOFT("Microsoft"),
+    GOOGLE("Google"), YANDEX("Яндекс"), MICROSOFT("Microsoft"), STOCK("Штатные"),
     FINANCE("Финансы"), CRYPTO("Крипто"), AI("AI"), SPORT("Спорт"),
     COMMUNICATION("Общение"), SHOPPING("Покупки"), TRANSPORT("Транспорт"),
     WORK("Работа"), PHOTO("Фото и дизайн"), MUSIC("Музыка"), VIDEO("Видео"),
@@ -38,6 +38,39 @@ internal object PublisherClassifier {
     }
 }
 
+/**
+ * A system flag alone also covers sponsored/preinstalled apps. Require a trusted
+ * platform/OEM namespace AND a recognizable stock tool role (exact Android package
+ * or normalized localized app label/product component). Ecosystem grouping is
+ * checked first; this classifier never groups downloaded third-party tools.
+ */
+internal object StockAppClassifier {
+    private val trustedPrefixes=listOf("com.android.","com.hihonor.","com.honor.","com.huawei.","com.samsung.","com.sec.","com.miui.","com.xiaomi.","com.oplus.","com.coloros.","com.oppo.","com.oneplus.","com.realme.","com.vivo.","com.iqoo.","com.motorola.","com.lenovo.","com.asus.","com.sony.","com.nokia.","com.hmdglobal.")
+    private val roles=listOf(
+        setOf("clock","deskclock","alarms","alarm","часы","будильник"),
+        setOf("calculator","calculator2","calc","калькулятор"),
+        setOf("files","documentsui","file manager","filemanager","my files","myfiles","файлы","мои файлы","диспетчер файлов","проводник"),
+        setOf("settings","настройки"),
+        setOf("themes","theme","темы","weather","погода","tips","советы","software update","system update","обновление по","обновление системы","updater","system updater",
+            "my honor","мой honor","мой хонор","myhonor","compass","компас","video player","videoplayer","видеоплеер","voice recorder","sound recorder","soundrecorder","recorder","диктофон","mirror","зеркало",
+            "device clone","phone clone","phoneclone","deviceclone","clone","клонирование телефона","клон телефона","sim toolkit","simtoolkit","stk","sim меню","меню sim",
+            "downloads","загрузки","contacts","контакты","camera","camera2","камера","calendar","календарь","gallery","галерея","messages","messaging","сообщения","mms","sms","screen recorder","screenrecorder","запись экрана",
+            "flashlight","torch","фонарик","system manager","systemmanager","phone manager","phonemanager","security center","диспетчер системы","диспетчер телефона","converter","конвертер")
+    )
+    private fun normalize(s:String)=s.lowercase(Locale.ROOT).replace('ё','е').trim().replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
+    fun priority(app:SmartApp):Int?{
+        if(!app.systemApp)return null
+        val pkg=app.id.lowercase(Locale.ROOT)
+        if(!trustedPrefixes.any{pkg.startsWith(it)})return null
+        val label=normalize(app.label)
+        // Product components are not brand names. Exact whole tokens avoid
+        // sweeping preinstalled games, streaming services or shopping apps in.
+        val product=pkg.split('.').drop(2).map(::normalize).toSet()
+        val tail=normalize(pkg.split('.').drop(2).joinToString(" "))
+        return roles.indices.firstOrNull{rank->roles[rank].any{role->label==role||role.isNotBlank()&&(role in product||tail==role)}} 
+    }
+}
+
 internal object AppClassifier {
     private val separator=Regex("[^\\p{L}\\p{N}]+")
     private fun words(s:String)=s.lowercase(Locale.ROOT).replace('ё','е').split(separator).filter{it.isNotEmpty()}
@@ -50,6 +83,7 @@ internal object AppClassifier {
     fun classify(app:SmartApp):SmartCategory{
         // Publisher grouping precedes purpose, after the planner reserves user-owned items.
         PublisherClassifier.classify(app.id)?.let{return it}
+        if(StockAppClassifier.priority(app)!=null)return SmartCategory.STOCK
         val label=app.label.lowercase(Locale.ROOT).replace('ё','е')
         val pkg=app.id.lowercase(Locale.ROOT)
         // Reverse-DNS publisher components (e.g. ai.acme, com.amazon) are not
@@ -378,7 +412,7 @@ internal object SmartSorter{
             val previousOrder=current.pages.flatten().filterIsInstance<Item.Folder>()
                 .filter{automatic(it)==category}.flatMap{it.apps}.filter{it in orderedIds}.distinct()
             val previousSet=previousOrder.toHashSet()
-            val order=previousOrder+members.filter{it.id !in previousSet}.sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id})).map{it.id}
+            val order=previousOrder+members.filter{it.id !in previousSet}.sortedWith(compareBy<SmartApp>({if(category==SmartCategory.STOCK)StockAppClassifier.priority(it)?:Int.MAX_VALUE else 0},{it.label.lowercase(Locale.ROOT)},{it.id})).map{it.id}
             if(anchor?.manual==true){
                 val kept=target.get(anchor.slot) as Item.Folder
                 kept.apps.addAll(order.filter{it !in kept.apps});reserved+=order

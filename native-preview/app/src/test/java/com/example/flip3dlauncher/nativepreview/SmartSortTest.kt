@@ -592,4 +592,49 @@ class SmartSortTest {
         }
     }
 
+
+    @Test fun onlyTrustedSystemToolsBecomeStockAndPublishersWin(){
+        val examples=listOf(
+            "com.android.deskclock" to "Часы","com.android.calculator2" to "Калькулятор",
+            "com.android.documentsui" to "Файлы","com.android.settings" to "Настройки",
+            "com.hihonor.thememanager" to "Темы","com.hihonor.android.weather" to "Погода",
+            "com.hihonor.android.clone" to "Device Clone","com.huawei.compass" to "Компас",
+            "com.huawei.android.hwouc" to "Обновление ПО","com.samsung.android.app.tips" to "Советы",
+            "com.miui.securitycenter" to "Диспетчер системы","com.oplus.soundrecorder" to "Диктофон",
+            "com.coloros.flashlight" to "Фонарик","com.android.stk" to "SIM Toolkit",
+            "com.hihonor.mirror" to "Зеркало","com.hihonor.myhonor" to "Мой HONOR",
+            "com.huawei.himovie" to "Видеоплеер")
+        for((id,label) in examples)assertEquals("$id should be stock",SmartCategory.STOCK,AppClassifier.classify(SmartApp(id,label,systemApp=true)))
+        for((id,label) in examples)assertNotEquals("$id without OS system flag",SmartCategory.STOCK,AppClassifier.classify(SmartApp(id,label,systemApp=false)))
+        assertEquals(SmartCategory.GOOGLE,AppClassifier.classify(SmartApp("com.google.android.deskclock","Часы",systemApp=true)))
+        assertEquals(SmartCategory.YANDEX,AppClassifier.classify(SmartApp("ru.yandex.weather","Погода",systemApp=true)))
+        assertEquals(SmartCategory.MICROSOFT,AppClassifier.classify(SmartApp("com.microsoft.office.outlook","Outlook",systemApp=true)))
+        assertNotEquals(SmartCategory.STOCK,AppClassifier.classify(SmartApp("com.ad.vendor.flashlight","Фонарик",systemApp=true)))
+        assertNotEquals(SmartCategory.STOCK,AppClassifier.classify(SmartApp("com.hihonor.health","HONOR Здоровье",systemApp=true)))
+        assertNotEquals(SmartCategory.STOCK,AppClassifier.classify(SmartApp("com.miui.sponsoredgame","Gaming Partner",platformCategory=0,systemApp=true)))
+    }
+    @Test fun stockFolderPrioritizesCoreToolsButKeepsManualOrderingAndDock(){
+        val apps=listOf(
+            SmartApp("com.android.settings","Settings",systemApp=true),
+            SmartApp("com.android.documentsui","Files",systemApp=true),
+            SmartApp("com.android.calculator2","Calculator",systemApp=true),
+            SmartApp("com.android.deskclock","Clock",systemApp=true),
+            SmartApp("com.hihonor.android.weather","Weather",systemApp=true),
+            SmartApp("com.hihonor.thememanager","Themes",systemApp=true),
+            SmartApp(PHONE,"Телефон"),
+            SmartApp("com.google.android.apps.photos","Photos",systemApp=true),
+            SmartApp("com.google.android.apps.maps","Maps",systemApp=true))
+        val ids=apps.map{it.id}
+        val w=Workspace().apply{reconcile(ids,listOf(PHONE),null)}
+        val plan=SmartSorter.plan(w,apps)!!
+        val sorted=SmartSorter.apply(plan,w,ids.toSet())!!
+        val folder=sorted.pages.flatten().filterIsInstance<Item.Folder>().single{it.title=="Штатные"}
+        assertEquals(listOf("com.android.deskclock","com.android.calculator2","com.android.documentsui","com.android.settings"),folder.apps.take(4))
+        assertEquals(w.dock,sorted.dock)
+        assertEquals(ids.toSet(),SmartSorter.allIds(sorted).toSet())
+        val reordered=folder.apps.removeAt(4);folder.apps.add(0,reordered)
+        val again=SmartSorter.plan(sorted,apps,plan.after,manualTracking=true)!!
+        val repeat=SmartSorter.apply(again,sorted,ids.toSet())!!
+        assertEquals(folder.apps,repeat.pages.flatten().filterIsInstance<Item.Folder>().single{it.title=="Штатные"}.apps)
+    }
 }
