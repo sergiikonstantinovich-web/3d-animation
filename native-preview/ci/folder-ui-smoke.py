@@ -287,6 +287,60 @@ assert len(after_ids)==len(all_current) and set(after_ids)==all_current
 print(f"Actual sparse sorting entry point: {count} old pages -> {len(occupied)} balanced pages {occupied}, all apps/dock preserved.")
 
 
+# Explicit flatten action: cancellation leaves layout intact; confirmation
+# creates compact standalone rows with the same inventory and unchanged dock.
+def action(name):
+    click_label("Умная сортировка")
+    time.sleep(.4)
+    click_label(name)
+    time.sleep(.5)
+action("Разобрать папки")
+click_label("Отмена")
+time.sleep(.4)
+assert layout(read_prefs())==sorted_layout, "Flatten cancellation changed layout"
+action("Разобрать папки")
+capture("flatten-confirmation")
+click_label("Разобрать папки")
+time.sleep(4)
+capture("flatten-after")
+flat=layout(read_prefs())
+flat_ids=[x for p in flat["pages"] for item in p["apps"] for x in all_ids(item)]
+flat_ids.extend(x for item in flat["dock"] for x in all_ids(item))
+assert flat["dock"]==sorted_layout["dock"]
+assert len(flat_ids)==len(all_current) and set(flat_ids)==all_current
+assert all(item is None or item.get("type")!="folder" for p in flat["pages"] for item in p["apps"])
+for p in flat["pages"]:
+    used=sum(item is not None for item in p["apps"])
+    assert all(p["apps"][:used]) and not any(p["apps"][used:]), p
+flat_counts=[sum(item is not None for item in p["apps"]) for p in flat["pages"]]
+assert len(flat_counts)==max(1,(sum(flat_counts)+23)//24)
+assert max(flat_counts)-min(flat_counts)<=1
+action("Отменить сортировку")
+click_label("Вернуть раскладку")
+time.sleep(2)
+assert layout(read_prefs())==sorted_layout, "Flatten undo did not restore exact layout"
+action("Разобрать папки")
+click_label("Разобрать папки")
+time.sleep(3)
+flat2=layout(read_prefs())
+assert flat2==flat
+action("Сортировать приложения")
+time.sleep(4)
+re_sorted=layout(read_prefs())
+re_groups={item["title"]:set(all_ids(item)) for p in re_sorted["pages"] for item in p["apps"] if item and item.get("type")=="folder"}
+for name,expected in [("Финансы",FIXTURES[:6]),("AI",FIXTURES[6:12]),("Спорт",FIXTURES[12:])]:
+    assert set(expected)<=re_groups.get(name,set()), (name,re_groups)
+action("Сортировать приложения")
+time.sleep(3)
+assert layout(read_prefs())==re_sorted, "Repeated sort changed already sorted layout"
+action("Отменить сортировку")
+click_label("Вернуть раскладку")
+time.sleep(2)
+assert layout(read_prefs())==flat2, "No-op sort overwrote the previous undo"
+capture("flatten-undo-after-resort")
+print(f"Actual flatten UI: cancel preserved layout; {len(flat_counts)} compact pages {flat_counts}; exact undo, re-sort and no-op undo verified.")
+
+
 # Required new-gallery smoke: actual header entry, four categories, explicit
 # empty state, old artwork retained, all three new portrait previews.
 def node_click(label,contains=False):

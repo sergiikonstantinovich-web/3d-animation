@@ -21,6 +21,7 @@ internal class Deck(context:Context):View(context){
     var onOpen:(String)->Unit={}
     var onChanged:()->Unit={}
     var onLayoutChanged:()->Unit={}
+    var onManualEdit:(Set<String>,Set<String>)->Unit={_,_->}
     var onRename:(Slot)->Unit={}
     var onAdd:(Slot)->Unit={}
     var inputEnabled=true
@@ -719,7 +720,19 @@ internal class Deck(context:Context):View(context){
         // The animation is at its exact destination; hit-test only that page.
         val dst=if(folderOwnsDrag(x,y))null else hit(x,y,false)
         handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0;dragTurn.reset();folderDragTurn.reset();drag=null;pending=null
-        if(dst!=null){model.active=current;model.move(src,dst)}
+        if(dst!=null){
+            val from=model.get(src);val to=model.get(dst)
+            model.active=current
+            if(model.move(src,dst)){
+                val editedApps=mutableSetOf<String>();val editedFolders=mutableSetOf<String>()
+                fun record(item:Item?){when(item){is Item.App->editedApps+=item.id;is Item.Folder->editedFolders+=item.id;null->Unit}}
+                record(from)
+                // A complete desktop swap, a dock swap, or app-to-app folder
+                // creation can also move the original destination item.
+                if(to!=null&&((from is Item.Folder&&dst.page>=0&&src.child<0)||(dst.page<0&&to !is Item.Folder)||(from is Item.App&&to is Item.App&&dst.page>=0)))record(to)
+                onManualEdit(editedApps,editedFolders)
+            }
+        }
         if(temporaryPage)model.prune()
         temporaryPage=false;clearFolder();resetData();onLayoutChanged()
     }

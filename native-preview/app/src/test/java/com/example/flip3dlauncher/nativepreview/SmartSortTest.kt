@@ -2,6 +2,7 @@ package com.example.flip3dlauncher.nativepreview
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class SmartSortTest {
     private fun app(id:String,label:String=id,category:Int=-1)=SmartApp(id,label,category)
@@ -470,6 +471,125 @@ class SmartSortTest {
         assertEquals(SmartSorter.allIds(before).toSet(),SmartSorter.allIds(after).toSet())
         after.active=1
         assertTrue(SortVisualPlanner.plan(before,after).flights.isEmpty())
+    }
+
+    @Test fun verifiedStoreAliasesAndClearLabelsClassifyWithoutGuessing(){
+        val mappings=listOf(
+            Triple("ru.plus.bookmate","Яндекс Книги",SmartCategory.YANDEX),
+            Triple("ru.sberbank.investor","СберИнвестиции",SmartCategory.FINANCE),
+            Triple("ru.lewis.dbo","МТС Деньги",SmartCategory.FINANCE),
+            Triple("ru.domclick.mortgage","Домклик",SmartCategory.FINANCE),
+            Triple("ru.oneme.app","MAX",SmartCategory.COMMUNICATION),
+            Triple("com.linkedin.android","LinkedIn",SmartCategory.WORK),
+            Triple("com.onnex.mesgen","MeshStudio",SmartCategory.PHOTO),
+            Triple("com.pinterest","Pinterest",SmartCategory.PHOTO),
+            Triple("ru.iiec.pydroid3","Pydroid 3",SmartCategory.WORK),
+            Triple("com.ganin.ccode","CCode",SmartCategory.WORK),
+            Triple("com.sebbia.youdo","YouDo",SmartCategory.WORK),
+            Triple("ru.gosuslugi.goskey","Госключ",SmartCategory.WORK),
+            Triple("ru.start.androidmobile","START",SmartCategory.VIDEO),
+            Triple("ru.mts.mtstv","КИОН",SmartCategory.VIDEO),
+            Triple("ru.ivi.client","Иви",SmartCategory.VIDEO),
+            Triple("ctrip.english","Trip.com",SmartCategory.TRANSPORT),
+            Triple("ru.tele2.mytele2","t2",SmartCategory.TOOLS),
+            Triple("com.hihonor.health","Honor Здоровье",SmartCategory.SPORT),
+            Triple("com.muzudre.workout","Street Workout",SmartCategory.SPORT),
+            Triple("com.hihonor.android.clone","Device Clone",SmartCategory.TOOLS),
+            Triple("com.block.juggle","Block Blast!",SmartCategory.GAMES),
+            Triple("com.fiftytwo.kensho_android","Kensho",SmartCategory.GAMES),
+            Triple("ru.mygame.skysurvivor","Sky Survivor: Neon Tap",SmartCategory.GAMES),
+            Triple("com.hihonor.update.demo","Обновление ПО",SmartCategory.TOOLS),
+            Triple("com.hihonor.tips.demo","Советы",SmartCategory.TOOLS),
+            Triple("com.hihonor.mirror.demo","Зеркало",SmartCategory.TOOLS),
+            Triple("local.test.rec","Диктофон",SmartCategory.TOOLS),
+            Triple("local.test.video","Видеоплеер",SmartCategory.VIDEO),
+            Triple("local.test.study","FRM Exam Practice",SmartCategory.LEARNING),
+            Triple("local.test.news","Дзен",SmartCategory.NEWS)
+        )
+        mappings.forEach{(id,title,category)->assertEquals(title,category,AppClassifier.classify(app(id,title)))}
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("unknown.app.mobile","Мобайл")))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("unknown.app.start","START")))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("unknown.app.max","MAX")))
+        assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("unknown.app.mirror","Зеркало")))
+        val apps=mappings.map{app(it.first,it.second)}+app("some.unknown","Мобайл")
+        val ids=apps.map{it.id}.toSet()
+        val w=Workspace().apply{reconcile(ids.sorted(),emptyList(),null)}
+        val plan=requireNotNull(SmartSorter.plan(w,apps))
+        val sorted=requireNotNull(SmartSorter.apply(plan,w,ids))
+        assertEquals(ids,SmartSorter.allIds(sorted).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(sorted).size)
+        sorted.pages.forEach{row->assertEquals(row.count{it!=null},row.takeWhile{it!=null}.size)}
+        val titles=sorted.pages.flatten().filterIsInstance<Item.Folder>().map{it.title}
+        assertEquals(titles.size,titles.toSet().size)
+    }
+    @Test fun automaticPagePruneIsNotAnIntentionalStandaloneCorrection(){
+        val old=Workspace();old.pages[0][0]=Item.App("removed.unknown")
+        old.pages.add(old.blank());old.pages[1][3]=Item.App("com.google.android.only")
+        val previous=old.json()
+        val afterRemoval=Workspace().apply{reconcile(setOf("com.google.android.only"),emptyList(),previous)}
+        val apps=listOf(app("com.google.android.only","Google Old"),app("com.google.android.new","Google New"))
+        val ids=apps.map{it.id}.toSet()
+        val changed=Workspace().apply{reconcile(ids,emptyList(),afterRemoval.json())}
+        assertEquals(Slot(0,3),changed.locate("com.google.android.only"))
+        val plan=requireNotNull(SmartSorter.plan(changed,apps,previous))
+        val sorted=requireNotNull(SmartSorter.apply(plan,changed,ids))
+        assertNull(plan.manualOverrides["com.google.android.only"])
+        val folder=sorted.pages.flatten().filterIsInstance<Item.Folder>().single()
+        assertEquals("Google",folder.title);assertEquals(ids,folder.apps.toSet())
+    }
+    @Test fun explicitManualMoveSurvivesFreshAutomaticLayoutAndRepeatedSort(){
+        val apps=listOf(app("com.google.android.a","Google A"),app("com.google.android.b","Google B"),
+            app("com.google.android.c","Google C"),app("unknown","Unknown"))
+        val ids=apps.map{it.id}.toSet()
+        val w=Workspace().apply{reconcile(ids,emptyList(),null)}
+        val first=requireNotNull(SmartSorter.plan(w,apps))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(first,w,ids)))
+        val moved="com.google.android.a"
+        assertTrue(w.move(w.locate(moved)!!,Slot(0,15)))
+        val tracked=SmartSorter.recordManualEdit(w,first.manualOverrides,setOf(moved),emptySet())
+        assertEquals("STANDALONE",tracked[moved])
+        val second=requireNotNull(SmartSorter.plan(w,apps,first.after,tracked,manualTracking=true))
+        val sorted=requireNotNull(SmartSorter.apply(second,w,ids))
+        assertEquals(Item.App(moved),sorted.pages[0][15])
+        assertEquals(ids,SmartSorter.allIds(sorted).toSet())
+        val repeat=requireNotNull(SmartSorter.plan(sorted,apps,second.after,second.manualOverrides,manualTracking=true))
+        assertEquals(sorted.json(),repeat.after)
+        val another=Workspace().also{SmartSorter.replace(it,sorted)}
+        another.active=0;assertTrue(SmartSorter.samePlacement(sorted,another))
+    }
+    @Test fun flattenAllDesktopFoldersKeepsDockAndExactUndoAndFreshSort(){
+        for(n in listOf(202,800)){
+            val apps=(0 until n).map{app("com.google.android.test$it","Google $it")}
+            val ids=apps.map{it.id}.toSet()
+            val w=Workspace()
+            w.dock[0]=Item.App(apps[0].id);w.dock[3]=Item.Folder("dockFolder","Док",apps.subList(1,3).map{it.id}.toMutableList())
+            w.pages[0][7]=Item.Folder("custom","Ручная",apps.subList(3,80).map{it.id}.toMutableList())
+            w.pages.add(w.blank())
+            w.pages[1][19]=Item.Folder("smart_google","Google",apps.subList(80,n).map{it.id}.toMutableList())
+            w.active=1;w.nextFolder=25
+            val original=w.json()
+            val plan=requireNotNull(SmartSorter.flatten(w,ids))
+            val flattened=requireNotNull(SmartSorter.apply(plan,w,ids))
+            assertEquals(original,w.json())
+            assertEquals(w.dock,flattened.dock);assertNotSame(w.dock[3],flattened.dock[3])
+            assertTrue(flattened.pages.flatten().none{it is Item.Folder})
+            assertEquals(apps.subList(3,n).map{it.id},flattened.pages.flatten().filterIsInstance<Item.App>().map{it.id})
+            val counts=flattened.pages.map{it.count{cell->cell!=null}}
+            assertEquals((n-3+PAGE_SIZE-1)/PAGE_SIZE,counts.size)
+            assertTrue(counts.maxOrNull()!!-counts.minOrNull()!!<=1)
+            flattened.pages.forEach{row->assertEquals(row.count{it!=null},row.takeWhile{it!=null}.size)}
+            assertEquals(ids.size,SmartSorter.allIds(flattened).size)
+            assertEquals(ids,SmartSorter.allIds(flattened).toSet())
+            assertEquals(original,requireNotNull(SmartSorter.undo(plan.before,ids)).json())
+            // Clear/rebase state for a fresh sort; flatten is never learned as manual edits.
+            val regroup=requireNotNull(SmartSorter.plan(flattened,apps))
+            val sorted=requireNotNull(SmartSorter.apply(regroup,flattened,ids))
+            val group=sorted.pages.flatten().filterIsInstance<Item.Folder>().single()
+            assertEquals("Google",group.title);assertEquals(n-3,group.apps.size)
+            assertEquals(flattened.json(),requireNotNull(SmartSorter.undo(regroup.before,ids)).json())
+            val tampered=JSONObject(plan.after).apply{getJSONArray("pages").getJSONObject(0).getJSONArray("apps").put(0,JSONObject.NULL)}
+            assertNull(SmartSorter.apply(plan.copy(after=tampered.toString()),w,ids))
+        }
     }
 
 }

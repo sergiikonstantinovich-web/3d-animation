@@ -31,7 +31,7 @@ internal object PublisherClassifier {
         return when{
             pkg=="com.android.chrome" || pkg.startsWith("com.google.android.") ||
                 pkg.startsWith("com.google.ar.") -> SmartCategory.GOOGLE
-            pkg.startsWith("ru.yandex.") || pkg.startsWith("com.yandex.") -> SmartCategory.YANDEX
+            pkg.startsWith("ru.yandex.") || pkg.startsWith("com.yandex.") || pkg=="ru.plus.bookmate" -> SmartCategory.YANDEX
             pkg.startsWith("com.microsoft.") -> SmartCategory.MICROSOFT
             else -> null
         }
@@ -60,6 +60,23 @@ internal object AppClassifier {
         fun has(exact:String,stems:String="")=matches(tokens,exact,stems)
         fun packageIs(vararg names:String)=names.any{pkg==it||pkg.startsWith("$it.")}
         fun phrase(vararg names:String)=names.any{label.contains(it)}
+        // Official store IDs for renamed/acquired products and labels with no useful category tokens.
+        // Source examples: Play ru.plus.bookmate, RuStore ru.sberbank.investor, ru.oneme.app,
+        // ru.lewis.dbo, ru.start.androidmobile, ru.mts.mtstv, ru.tele2.mytele2.
+        when(pkg){
+            "ru.sberbank.investor","ru.lewis.dbo","ru.domclick.mortgage"->return SmartCategory.FINANCE
+            "com.linkedin.android","ru.iiec.pydroid3","com.ganin.ccode","com.sebbia.youdo","ru.gosuslugi.goskey"->return SmartCategory.WORK
+            "ru.oneme.app"->return SmartCategory.COMMUNICATION
+            "com.onnex.mesgen","com.pinterest"->return SmartCategory.PHOTO
+            "ru.start.androidmobile","ru.mts.mtstv","ru.ivi.client"->return SmartCategory.VIDEO
+            "ctrip.english"->return SmartCategory.TRANSPORT
+            "com.hihonor.health","com.muzudre.workout","su.workout"->return SmartCategory.SPORT
+            "com.hihonor.android.clone","ru.tele2.mytele2"->return SmartCategory.TOOLS
+            "com.block.juggle","com.fiftytwo.kensho_android","ru.mygame.skysurvivor"->return SmartCategory.GAMES
+        }
+        if((pkg.startsWith("com.huawei.")||pkg.startsWith("com.hihonor.")||pkg.startsWith("com.honor.")||pkg.startsWith("com.android."))&&
+            label.trim() in setOf("обновление по","советы","темы","диспетчер системы","зеркало","компас","конвертер","мой honor","мой хонор","my honor","device clone"))return SmartCategory.TOOLS
+        if(phrase("exam practice","exam prep","подготовка к экзамену"))return SmartCategory.LEARNING
         // Explicit utility/product identities precede any coarse GAME hint.
         if(packageIs("com.google.android.play.games","com.samsung.android.game.gamehome","com.samsung.android.game.gametools","com.huawei.gameassistant","com.hihonor.gameassistant","com.miui.gamebooster","com.oplus.games","com.oneplus.gamespace")
             ||phrase("gaming center","game center","game launcher","game booster","game space","gaming hub","google play games","google play игры","центр игр","игровой центр","ускоритель игр"))return SmartCategory.TOOLS
@@ -72,7 +89,7 @@ internal object AppClassifier {
         if(packageIs("com.openai.chatgpt","com.anthropic.claude","com.google.android.apps.bard","ai.perplexity.app.android","com.microsoft.copilot","com.deepseek.chat","ai.x.grok","com.chatgpt")
             ||has("ai|ии|chatgpt|openai|claude|gemini|grok|perplexity|copilot|deepseek|gigachat|qwen|midjourney|mistral|kandinsky","нейросет|нейроассист")||phrase("искусственный интеллект","artificial intelligence","giga chat","deep seek","chat gpt"))return SmartCategory.AI
         if(packageIs("ru.sberbankmobile","com.idamob.tinkoff.android","ru.alfabank.mobile.android","ru.vtb24.mobilebanking.android","ru.gazprombank.android.mobilebank","ru.raiffeisennews","ru.rosbank.android","com.bcs","ru.sberinvestments","ru.tinkoff.investing","com.revolut.revolut","com.paypal.android.p2pmobile","com.skrill","com.wise.transferwise","ru.sovcombank.halva","ru.sovcombank","ru.finuslugi","com.finuslugi")
-            ||has("bank|banking|finance|financial|investment|investments|invest|broker|trading|fintech|sber|sberbank|tinkoff|tbank|alfabank|vtb|gazprombank|raiffeisen|rosbank|sovcombank|revolut|paypal|skrill|налог|сбер|тинькофф|втб|альфабанк|газпромбанк|росбанк|совкомбанк|финуслуги|finuslugi|банк","банков|финанс|инвест|брокер|страхован|сбербанк|кредит|ипотек")||phrase("т-банк","мтс банк","альфа банк","альфа-банк","мой налог","онлайн банк","банк онлайн","биржа акций","финансовые услуги","финуслуги","халва-совкомбанк","халва совкомбанк"))return SmartCategory.FINANCE
+            ||has("bank|banking|finance|financial|investment|investments|invest|investor|broker|trading|fintech|sber|sberbank|tinkoff|tbank|alfabank|vtb|gazprombank|raiffeisen|rosbank|sovcombank|revolut|paypal|skrill|налог|сбер|тинькофф|втб|альфабанк|газпромбанк|росбанк|совкомбанк|финуслуги|finuslugi|банк","банков|финанс|инвест|сберинвест|брокер|страхован|сбербанк|кредит|ипотек")||phrase("т-банк","мтс деньги","мтс банк","альфа банк","альфа-банк","мой налог","онлайн банк","банк онлайн","биржа акций","финансовые услуги","финуслуги","халва-совкомбанк","халва совкомбанк"))return SmartCategory.FINANCE
         if(packageIs("com.strava","com.nike.plusgps","com.nike.ntc","com.fitbit.FitbitMobile".lowercase(Locale.ROOT),"com.myfitnesspal.android","com.google.android.apps.fitness","com.samsung.android.health","com.huawei.health","com.garmin.android.apps.connectmobile","com.xiaomi.hm.health","com.huami.watch.hmwatchmanager","com.zepp.app","com.runtastic.android","com.adidas.running")
             ||has("fitness|fitbit|strava|workout|gym|running|cycling|training|sport|sports|garmin|runtastic|zepp|фитнес|спорт","трениров|фитнес|спорт|шагомер|бегов")||phrase("google fit","samsung health","huawei health","honor health","здоровье honor","здоровье huawei","nike run","nike training","mi fitness","тренировка дома"))return SmartCategory.SPORT
         if(packageIs("org.telegram.messenger","com.whatsapp","com.viber.voip","com.discord","com.vkontakte.android","com.facebook.orca","com.google.android.gm","com.microsoft.office.outlook","com.skype.raider","com.instagram.android","com.snapchat.android","com.twitter.android","com.facebook.katana","com.zhiliaoapp.musically","com.tencent.mm")
@@ -92,12 +109,12 @@ internal object AppClassifier {
         if(packageIs("com.spotify.music","ru.yandex.music","com.apple.android.music","com.soundcloud.android","com.google.android.apps.youtube.music","com.shazam.android")
             ||has("music|audio|podcast|radio|spotify|shazam|soundcloud|музыка|радио","подкаст|аудио|музык"))return SmartCategory.MUSIC
         if(packageIs("com.google.android.youtube","com.netflix.mediaclient","ru.kinopoisk","com.ivi.client","com.mxtech.videoplayer.ad","com.rutube","com.disney.disneyplus","com.amazon.avod.thirdpartyclient")
-            ||has("video|movie|movies|youtube|netflix|rutube|cinema|kinopoisk|streaming|кино|видео","кино|телевиден|фильм"))return SmartCategory.VIDEO
+            ||has("video|movie|movies|youtube|netflix|rutube|cinema|kinopoisk|streaming|кино|видео|иви|кион|видеоплеер","кино|телевиден|фильм|видеоплеер"))return SmartCategory.VIDEO
         if(has("news|rss|newspaper|новости","новост|газет")||label.trim() in setOf("dzen","дзен"))return SmartCategory.NEWS
         if(packageIs("com.duolingo","org.khanacademy.android","org.coursera.android","com.udemy.android")
             ||has("learning|education|study|duolingo|coursera|udemy|school|dictionary|обучение|учеба","образован|словар|учебн|обучен"))return SmartCategory.LEARNING
         if(has("health|medical|medicine|pharmacy|doctor|clinic|meditation|здоровье|аптека","медицин|аптек|клиник|здоров|медитац"))return SmartCategory.HEALTH
-        if(packageIs("com.example.flip3dlauncher")||label.trim() in setOf("rustore","рустор")||has("settings|calculator|clock|files|filemanager|browser|security|vpn|flashlight|accessibility|tools|utility|utilities|launcher|настройки|часы|браузер|файлы|лаунчер","калькулятор|фонарик|безопасност|инструмент|доступност"))return SmartCategory.TOOLS
+        if(packageIs("com.example.flip3dlauncher")||label.trim() in setOf("rustore","рустор")||has("settings|calculator|clock|files|filemanager|browser|security|vpn|flashlight|accessibility|tools|utility|utilities|launcher|weather|погода|диктофон|компас|byebyedpi|настройки|часы|браузер|файлы|лаунчер","калькулятор|фонарик|безопасност|инструмент|доступност"))return SmartCategory.TOOLS
         // A label explicitly describing a game is weaker than the service/design overrides.
         if(matches(labelTokens,"game|games|gaming|игра|игры","игров"))return SmartCategory.GAMES
         // Android appCategory is coarse and may be absent. Match only documented values.
@@ -146,6 +163,23 @@ internal object SmartSorter{
     private fun validated(snapshot:String,catalogIds:Set<String>,exact:Boolean):Workspace?=runCatching{
         val json=JSONObject(snapshot)
         if(json.optInt("version")!=1||json.optJSONArray("pages")==null||json.optJSONArray("dock")==null)return@runCatching null
+        if(exact){
+            val rawIds=mutableListOf<String>()
+            fun collect(raw:JSONObject?){
+                if(raw==null)return
+                if(raw.optString("type")!="folder"){rawIds+=raw.getString("packageName");return}
+                val members=raw.getJSONArray("apps")
+                for(i in 0 until members.length())rawIds+=members.getJSONObject(i).getString("packageName")
+            }
+            val dock=json.getJSONArray("dock")
+            for(i in 0 until dock.length())collect(dock.optJSONObject(i))
+            val pages=json.getJSONArray("pages")
+            for(p in 0 until pages.length()){
+                val row=pages.getJSONObject(p).getJSONArray("apps")
+                for(i in 0 until row.length())collect(row.optJSONObject(i))
+            }
+            if(rawIds.size!=catalogIds.size||rawIds.toSet()!=catalogIds)return@runCatching null
+        }
         val result=Workspace().apply{reconcile(catalogIds.sorted(),emptyList(),snapshot)}
         val ids=allIds(result)
         if(ids.size!=catalogIds.size||ids.toSet()!=catalogIds)return@runCatching null
@@ -159,6 +193,38 @@ internal object SmartSorter{
             category!=SmartCategory.OTHER&&(item.title==category.title||
                 item.title.startsWith(category.title+" ")&&item.title.substringAfterLast(' ').toIntOrNull()!=null)
         }
+    }
+    /** Track only genuine UI edits, never the side effects of automatic packing/pruning. */
+    fun recordManualEdit(workspace:Workspace,prior:Map<String,String>,appIds:Set<String>,folderIds:Set<String>,renamedFolderIds:Set<String> = emptySet()):Map<String,String>{
+        val result=prior.toMutableMap()
+        for(id in appIds){
+            val slot=workspace.locate(id)
+            if(slot==null||slot.page<0){result.remove(id);continue}
+            if(slot.child<0)result[id]="STANDALONE"
+            else {
+                val f=workspace.get(Slot(slot.page,slot.index)) as? Item.Folder
+                val category=f?.let(::autoCategory)
+                if(f!=null&&category!=null&&result["folder-owner:${f.id}"]!="MANUAL")result[id]=category.name
+                else result.remove(id)
+            }
+        }
+        val desktopFolders=workspace.pages.flatten().filterIsInstance<Item.Folder>().associateBy{it.id}
+        for(id in folderIds){
+            if(desktopFolders[id]?.let(::autoCategory)!=null)result["folder-pin:$id"]="PIN"
+            else result.remove("folder-pin:$id")
+        }
+        for(id in renamedFolderIds)if(id.startsWith("smart_"))result["folder-owner:$id"]="MANUAL"
+        return result
+    }
+    fun samePlacement(before:Workspace,after:Workspace)=before.pages==after.pages&&before.dock==after.dock
+    fun sameSnapshotPlacement(a:String,b:String):Boolean=runCatching{
+        val first=JSONObject(a);val second=JSONObject(b)
+        first.getJSONArray("pages").toString()==second.getJSONArray("pages").toString()&&
+            first.getJSONArray("dock").toString()==second.getJSONArray("dock").toString()
+    }.getOrDefault(false)
+    fun hasExactInventory(workspace:Workspace,catalogIds:Set<String>):Boolean{
+        val ids=allIds(workspace)
+        return ids.size==catalogIds.size&&ids.toSet()==catalogIds
     }
     private data class Placement(val folderId:String?,val page:Int,val slot:Int,val child:Int)
     private fun placements(workspace:Workspace):Map<String,Placement>{
@@ -174,7 +240,7 @@ internal object SmartSorter{
         workspace.pages.forEachIndexed{page,row->row.forEachIndexed{slot,item->collect(page,slot,item)}}
         return result
     }
-    fun plan(current:Workspace,apps:Collection<SmartApp>,previousAutomaticLayout:String?=null,previousOverrides:Map<String,String> = emptyMap()):SmartPlan?{
+    fun plan(current:Workspace,apps:Collection<SmartApp>,previousAutomaticLayout:String?=null,previousOverrides:Map<String,String> = emptyMap(),manualTracking:Boolean=false):SmartPlan?{
         val available=apps.associateBy{it.id}
         if(available.isEmpty()||available.size!=apps.size||available.keys.any{it.isBlank()})return null
         val before=current.json()
@@ -205,6 +271,20 @@ internal object SmartSorter{
             validated(raw,ids.toSet(),true)
         }.getOrNull()}
         val previousPlaces=previous?.let(::placements).orEmpty()
+        val previousFolders=previous?.let{(it.dock+it.pages.flatten()).filterIsInstance<Item.Folder>().associateBy{f->f.id}}.orEmpty()
+        // Legacy snapshots had no precise edit tracking. A deleted empty page
+        // can renumber every following page without the user's involvement.
+        // Accept either the original page number or its surviving-page index as
+        // unchanged, and never infer an intentional extraction from a folder
+        // which became a singleton by app removal.
+        val survivingPageMap=previous?.let{old->old.pages.indices.filter{p->old.pages[p].flatMap(::ids).any{it in available}}
+            .mapIndexed{new,oldPage->oldPage to new}.toMap()}.orEmpty()
+        fun legacyPositionChanged(old:Placement,page:Int,slot:Int)=old.slot!=slot||
+            (old.page!=page&&survivingPageMap[old.page]!=page)
+        fun legacyExtraction(old:Placement):Boolean{
+            val folderId=old.folderId?:return false
+            return (previousFolders[folderId]?.apps?.count{it in available}?:2)>=2
+        }
         val previousFolderTitles=previous?.pages?.flatten()?.filterIsInstance<Item.Folder>()
             ?.associate{it.id to it.title}.orEmpty()
         // A user can rename an old generated folder to another known category name;
@@ -249,7 +329,7 @@ internal object SmartSorter{
                     }else{
                         val oldSlot=item.apps.asSequence().mapNotNull{previousPlaces[it]}.firstOrNull{it.folderId==item.id}
                         val pinned=previousOverrides[folderPinKey(item.id)]=="PIN"||
-                            oldSlot?.let{it.page!=page||it.slot!=index}==true
+                            (!manualTracking&&oldSlot?.let{legacyPositionChanged(it,page,index)}==true)
                         if(pinned)overrides[folderPinKey(item.id)]="PIN"
                         val priorAnchor=anchors[category]
                         if(priorAnchor==null||(!priorAnchor.manual&&!priorAnchor.pinned&&pinned))
@@ -258,7 +338,7 @@ internal object SmartSorter{
                             val old=previousPlaces[id]
                             // A changed container is a user correction, not a reason to
                             // re-apply the heuristic and undo their work.
-                            val corrected=old!=null&&old.folderId!=item.id
+                            val corrected=!manualTracking&&old!=null&&old.folderId!=item.id
                             val kept=previousOverrides[id]?.let{value->SmartCategory.entries.firstOrNull{it.name==value}}
                             val assigned=if(corrected)category else kept?:AppClassifier.classify(available.getValue(id))
                             if(corrected||kept!=null)overrides[id]=assigned.name
@@ -269,7 +349,7 @@ internal object SmartSorter{
                 is Item.App->{
                     val old=previousPlaces[item.id]
                     val category=AppClassifier.classify(available.getValue(item.id))
-                    val manualMove=old!=null&&(old.folderId!=null||old.page!=page||old.slot!=index)
+                    val manualMove=!manualTracking&&old!=null&&(if(old.folderId!=null)legacyExtraction(old) else legacyPositionChanged(old,page,index))
                     val keepLoose=manualMove||previousOverrides[item.id]=="STANDALONE"
                     if(keepLoose){
                         overrides[item.id]="STANDALONE"
@@ -358,6 +438,28 @@ internal object SmartSorter{
         val after=target.json()
         if(validated(after,available.keys,true)==null)return null
         return SmartPlan(before,after,available.keys.toSet(),groups,dockIds.size,target.pages.size,remaining.size,overrides)
+    }
+    /** Explicit destructive-to-layout operation, never invoked by ordinary sorting.
+     * Preserve exact traversal order, every dock item (including dock folders),
+     * and the undo snapshot. Only desktop folders are dissolved. */
+    fun flatten(current:Workspace,catalogIds:Set<String>):SmartPlan?{
+        if(!hasExactInventory(current,catalogIds))return null
+        val desktop=current.pages.flatten().flatMap(::ids)
+        val count=maxOf(1,(desktop.size+PAGE_SIZE-1)/PAGE_SIZE)
+        if(count>MAX_PAGES)return null
+        val target=Workspace().apply{
+            pages.clear();repeat(count){pages.add(blank())}
+            dock.indices.forEach{i->dock[i]=copyItem(current.dock[i])}
+            active=current.active.coerceIn(0,count-1);nextFolder=current.nextFolder
+        }
+        var at=0
+        for(page in 0 until count){
+            val occupied=desktop.size/count+if(page<desktop.size%count)1 else 0
+            repeat(occupied){index->target.pages[page][index]=Item.App(desktop[at++])}
+        }
+        val after=target.json()
+        if(validated(after,catalogIds,true)==null)return null
+        return SmartPlan(current.json(),after,catalogIds,emptyList(),current.dock.flatMap(::ids).size,count,desktop.size)
     }
     /** Stale previews never overwrite a manual move or a changed app list. */
     fun apply(plan:SmartPlan,current:Workspace,catalogIds:Set<String>):Workspace?{
