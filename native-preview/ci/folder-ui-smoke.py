@@ -238,46 +238,53 @@ time.sleep(5)
 assert layout(read_prefs())["pages"][0]["apps"][:2]==[folder_b,folder_a]
 print("Actual desktop folder swap preserved exact identities, titles, contents; both vertical swipes left drawer closed, header opened drawer, restart verified.")
 
-# Optional clean, synthetic-fixture screenshots for the separate promotional task.
-# Core gesture assertions above are independent of this extra capture.
-try:
-    root=read_prefs()
-    promo=layout(root)
-    all_current=set(x for p in promo["pages"] for item in p["apps"] for x in all_ids(item))
-    all_current |= set(x for item in promo["dock"] for x in all_ids(item))
-    dock_ids=set(x for item in promo["dock"] for x in all_ids(item))
-    fixture_items=[{"packageName":id} for id in FIXTURES]
-    other_items=[{"packageName":id} for id in sorted(all_current-dock_ids-set(FIXTURES))]
-    promo_pages=[{"name":"Экран 1","apps":fixture_items+[None]*(24-len(fixture_items))}]
-    for i in range(0,len(other_items),24):
-        batch=other_items[i:i+24]
-        promo_pages.append({"name":f"Экран {i//24+2}","apps":batch+[None]*(24-len(batch))})
-    promo.update({"active":0,"pages":promo_pages})
-    root.find("string[@name='workspace_layout_v1']").text=json.dumps(promo,ensure_ascii=False,separators=(",",":"))
-    adb("shell","am","force-stop",PKG)
-    adb("shell",f"run-as {PKG} sh -c 'cat > {PREFS}'",input=ET.tostring(root,encoding="utf-8",xml_declaration=True))
-    adb("shell","am","start","-n",ACTIVITY)
-    time.sleep(5)
-    capture("promo-before-sort")
-    def click_label(label):
-        adb("shell","uiautomator","dump","--compressed","/sdcard/promo.xml")
-        root=ET.fromstring(adb("exec-out","cat","/sdcard/promo.xml"))
-        node=next(n for n in root.iter("node") if label in (n.get("text",""),n.get("content-desc","")))
-        a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
-        tap((a+c)/2,(b+d)/2)
-    click_label("Умная сортировка")
-    time.sleep(.6)
-    click_label("Сортировать приложения")
-    time.sleep(3)
-    capture("promo-after-sort")
-    grouped=[item for p in layout(read_prefs())["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
-    fixture_groups={item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
-    assert set(FIXTURES[:6])<=fixture_groups.get("Финансы",set())
-    assert set(FIXTURES[6:12])<=fixture_groups.get("AI",set())
-    assert set(FIXTURES[12:])<=fixture_groups.get("Спорт",set())
-    print("Synthetic clean before/after screenshots and smart-sort entry point verified.")
-except Exception as exc:
-    print("Optional promo capture skipped:",type(exc).__name__,str(exc)[:200])
+# Required sparse-layout sorting smoke: actually use the sort button, inspect
+# persisted output and compare the exact catalog/dock before and after.
+root=read_prefs()
+promo=layout(root)
+all_current=set(x for p in promo["pages"] for item in p["apps"] for x in all_ids(item))
+all_current |= set(x for item in promo["dock"] for x in all_ids(item))
+dock_ids=set(x for item in promo["dock"] for x in all_ids(item))
+original_dock=promo["dock"]
+entries=[{"packageName":id} for id in sorted(all_current-dock_ids)]
+count=min(10,len(entries))
+promo_pages=[{"name":f"Экран {p+1}","apps":[None]*24} for p in range(count)]
+for i,item in enumerate(entries):
+    promo_pages[i%count]["apps"][i//count]=item
+promo.update({"active":0,"pages":promo_pages})
+root.find("string[@name='workspace_layout_v1']").text=json.dumps(promo,ensure_ascii=False,separators=(",",":"))
+for preference in list(root):
+    if preference.get("name","").startswith("smart_sort_"):root.remove(preference)
+adb("shell","am","force-stop",PKG)
+adb("shell",f"run-as {PKG} sh -c 'cat > {PREFS}'",input=ET.tostring(root,encoding="utf-8",xml_declaration=True))
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(5)
+capture("promo-before-sort")
+def click_label(label):
+    adb("shell","uiautomator","dump","--compressed","/sdcard/promo.xml")
+    root=ET.fromstring(adb("exec-out","cat","/sdcard/promo.xml"))
+    node=next(n for n in root.iter("node") if label in (n.get("text",""),n.get("content-desc","")))
+    a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+    tap((a+c)/2,(b+d)/2)
+click_label("Умная сортировка")
+time.sleep(.6)
+click_label("Сортировать приложения")
+time.sleep(4)
+capture("promo-after-sort")
+sorted_layout=layout(read_prefs())
+grouped=[item for p in sorted_layout["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
+fixture_groups={item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
+assert set(FIXTURES[:6])<=fixture_groups.get("Финансы",set())
+assert set(FIXTURES[6:12])<=fixture_groups.get("AI",set())
+assert set(FIXTURES[12:])<=fixture_groups.get("Спорт",set())
+occupied=[sum(item is not None for item in p["apps"]) for p in sorted_layout["pages"]]
+assert len(occupied)==max(1,(sum(occupied)+23)//24), occupied
+assert max(occupied)-min(occupied)<=1, occupied
+assert sorted_layout["dock"]==original_dock
+after_ids=[x for p in sorted_layout["pages"] for item in p["apps"] for x in all_ids(item)]
+after_ids.extend(x for item in sorted_layout["dock"] for x in all_ids(item))
+assert len(after_ids)==len(all_current) and set(after_ids)==all_current
+print(f"Actual sparse sorting entry point: {count} old pages -> {len(occupied)} balanced pages {occupied}, all apps/dock preserved.")
 
 
 # Required new-gallery smoke: actual header entry, four categories, explicit

@@ -61,21 +61,22 @@ internal class TiltFilter {
         return abs(x-oldX)+abs(y-oldY)>.002f
     }
 }
-internal class WallpaperMotion(private val context:Context,private val changed:(Float,Float)->Unit):SensorEventListener{
+internal class WallpaperMotion(private val context:Context,private val changed:(Float,Float,Float)->Unit):SensorEventListener{
     private val manager=context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val sensor=manager.getDefaultSensor(Sensor.TYPE_GRAVITY)?:manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val filter=TiltFilter()
     private val angular=AngularTiltFilter()
     private var useAngular=false
+    private var trackMoon=false
     private var lastRotation:Int?=null
     private var active=false
     /** Switching a fantasy scene establishes a fresh neutral pose. Legacy paths are unchanged. */
-    fun configureAngular(enabled:Boolean,neutral:FloatArray?=null){
+    fun configureAngular(enabled:Boolean,neutral:FloatArray?=null,moonEnabled:Boolean=false){
         if(useAngular==enabled&&!enabled)return
-        useAngular=enabled;filter.reset();angular.reset();if(enabled&&neutral!=null)angular.seed(neutral);lastRotation=null;changed(0f,0f)
+        useAngular=enabled;trackMoon=moonEnabled;filter.reset();angular.reset();if(enabled&&neutral!=null)angular.seed(neutral);lastRotation=null;changed(0f,0f,0f)
     }
     fun neutralPose():FloatArray?=if(useAngular)angular.neutralPose() else null
-    fun start(){if(active||sensor==null)return;filter.reset();if(!useAngular){angular.reset();lastRotation=null;changed(0f,0f)};active=manager.registerListener(this,sensor,33000)}
+    fun start(){if(active||sensor==null)return;filter.reset();if(!useAngular){angular.reset();lastRotation=null;changed(0f,0f,0f)};active=manager.registerListener(this,sensor,33000)}
     fun stop(){if(active)manager.unregisterListener(this);active=false}
     override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int){}
     @Suppress("DEPRECATION")
@@ -86,10 +87,10 @@ internal class WallpaperMotion(private val context:Context,private val changed:(
         val (gx,gy)=when(rotation){Surface.ROTATION_90->-y to x;Surface.ROTATION_180->-x to -y;Surface.ROTATION_270->y to -x;else->x to y}
         if(useAngular){
             if(event.values.size<3)return
-            if(lastRotation!=null&&lastRotation!=rotation){angular.reset();changed(0f,0f)}
+            if(lastRotation!=null&&lastRotation!=rotation){angular.reset();changed(0f,0f,0f)}
             lastRotation=rotation
-            if(angular.sample(gx,gy,event.values[2]))changed(angular.x,angular.y)
-        }else if(filter.sample(gx,gy))changed(filter.x,filter.y)
+            if(angular.sample(gx,gy,event.values[2],trackMoon))changed(angular.x,angular.y,angular.moon)
+        }else if(filter.sample(gx,gy))changed(filter.x,filter.y,0f)
     }
 }
 
@@ -370,7 +371,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
         }
         paint.shader=null
     }
-    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f,mode:WallMotionMode=WallMotionMode.defaultFor(wall),animationTime:Long=0L){
+    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f,mode:WallMotionMode=WallMotionMode.defaultFor(wall),animationTime:Long=0L,moonTilt:Float=0f){
         if(w<=0||h<=0||wall==Wall.NONE)return
         build()
         layers.forEachIndexed{i,b->
@@ -413,7 +414,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             c.drawBitmap(b,null,target,paint)
             if(angle!=0f)c.restore()
             fantasyEffects?.let{fx->
-                if(i==0)fx.drawBackground(c,target,x,y,animationTime)
+                if(i==0)fx.drawBackground(c,target,x,y,animationTime,moonTilt)
                 else if(i==1)fx.drawHero(c,target,x,y,animationTime)
             }
             paint.isFilterBitmap=true

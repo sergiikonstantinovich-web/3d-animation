@@ -26,14 +26,14 @@ internal class WallpaperGallery(
     private lateinit var applyButton:TextView
     private fun emptyCollection()=collection.walls().isEmpty()
     private val chips=linkedMapOf<Wall,TextView>()
-    private val motion=WallpaperMotion(host){x,y->if(::preview.isInitialized&&mode==WallMotionMode.TILT){preview.xTilt=x;preview.yTilt=y;preview.postInvalidateOnAnimation()}}
+    private val motion=WallpaperMotion(host){x,y,moon->if(::preview.isInitialized&&mode==WallMotionMode.TILT){preview.xTilt=x;preview.yTilt=y;preview.moonTilt=moon;preview.postInvalidateOnAnimation()}}
     private fun dp(v:Float)=(v*host.resources.displayMetrics.density).roundToInt()
     private fun shape(color:Int,rad:Float=18f,stroke:Int=0)=GradientDrawable().apply{setColor(color);cornerRadius=dp(rad).toFloat();if(stroke!=0)setStroke(dp(1f),stroke)}
     private fun text(s:String,size:Float=14f,color:Int=Color.WHITE)=TextView(host).apply{text=s;textSize=size;setTextColor(color);gravity=Gravity.CENTER;includeFontPadding=false}
     private fun action(s:String,run:()->Unit)=text(s,14f).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);background=shape(0xff26344d.toInt());setPadding(dp(10f),dp(10f),dp(10f),dp(10f));onPress{run()}}
     private inner class Preview:View(host){
         var art:WallArt?=null
-        var xTilt=0f;var yTilt=0f
+        var xTilt=0f;var yTilt=0f;var moonTilt=0f
         private var pan=0f;private var touchX=0f
         init{contentDescription="Живой предпросмотр обоев";background=shape(0xff15263a.toInt(),22f);clipToOutline=true}
         override fun onDraw(canvas:Canvas){
@@ -43,8 +43,8 @@ internal class WallpaperGallery(
                 // Preserve phone-shaped framing in the shorter gallery preview.
                 val w=minOf(width.toFloat(),height*.56f)
                 canvas.save();canvas.translate((width-w)/2f,0f);canvas.clipRect(0f,0f,w,height.toFloat())
-                art?.draw(canvas,w,height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode,animationTime=effectTime());canvas.restore()
-            }else art?.draw(canvas,width.toFloat(),height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode,animationTime=effectTime())
+                art?.draw(canvas,w,height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode,animationTime=effectTime(),moonTilt=if(reduced)0f else moonTilt);canvas.restore()
+            }else art?.draw(canvas,width.toFloat(),height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode,animationTime=effectTime(),moonTilt=if(reduced)0f else moonTilt)
             if(selected.liveFantasyEffects&&!reduced&&isShown&&hasWindowFocus())postInvalidateDelayed(66L)
         }
         private fun effectTime()=if(selected.liveFantasyEffects&&!reduced&&isShown&&hasWindowFocus())android.os.SystemClock.uptimeMillis() else 0L
@@ -58,8 +58,8 @@ internal class WallpaperGallery(
             return true
         }
         override fun performClick():Boolean{super.performClick();return true}
-        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;motion.configureAngular(w.angularArt);art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
-        fun resetMotion(){pan=0f;xTilt=0f;yTilt=0f;invalidate()}
+        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;moonTilt=0f;motion.configureAngular(w.angularArt,moonEnabled=w==Wall.EMBER_SOVEREIGN);art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        fun resetMotion(){pan=0f;xTilt=0f;yTilt=0f;moonTilt=0f;invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){
         super.onCreate(state)

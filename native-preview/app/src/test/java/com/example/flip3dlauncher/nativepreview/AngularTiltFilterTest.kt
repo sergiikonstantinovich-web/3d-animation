@@ -23,6 +23,22 @@ class AngularTiltFilterTest {
         pose(home,28f);assertTrue(home.y>.98f)
         pose(home,10f);assertEquals(0f,home.y,.002f)
     }
+    @Test fun eclipseHasIndependentMonotonicSignedFortyFiveDegreeSweep(){
+        val f=AngularTiltFilter();pose(f,0f,4)
+        var previous=0f
+        for(degrees in listOf(-45f,-30f,-10f,0f,10f,20f,30f,45f)){
+            pose(f,degrees)
+            assertTrue(f.moon+.001f>=previous)
+            if(degrees<=0f)assertEquals(0f,f.moon,.002f)
+            if(degrees==20f){assertTrue(f.moon in .40f..0.46f);assertTrue(f.y>.98f)}
+            previous=f.moon
+        }
+        assertTrue(f.moon>.998f)
+        for(degrees in listOf(30f,20f,10f,0f,-10f,-45f)){
+            pose(f,degrees);assertTrue(f.moon<=previous+.001f);previous=f.moon
+        }
+        assertEquals(0f,f.moon,.002f)
+    }
     @Test fun calibratesAtActualComfortablePoseAndRejectsNoise(){
         val f=AngularTiltFilter();pose(f,25f,4);assertEquals(0f,f.y,0f)
         pose(f,26f);assertEquals(0f,f.y,.001f)

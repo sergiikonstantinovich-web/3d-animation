@@ -9,7 +9,10 @@ internal object FantasyMotion {
     private fun finite(v:Float)=if(v.isFinite())v.coerceIn(-1f,1f) else 0f
     private fun smooth(v:Float):Float{val t=v.coerceIn(0f,1f);return t*t*(3f-2f*t)}
     private fun magnitude(x:Float,y:Float)=sqrt(finite(x)*finite(x)+finite(y)*finite(y)).coerceAtMost(1f)
-    fun moonRed(y:Float)=smooth(abs(finite(y)))
+    fun moonRed(pitch45:Float)=smooth(finite(pitch45))
+    const val MOON_FEATHER=.35f
+    fun moonFront(phase:Float)=1f-(1f+MOON_FEATHER)*phase.coerceIn(0f,1f)
+    fun moonWipeAlpha(phase:Float,horizontal:Float)=((horizontal-moonFront(phase))/MOON_FEATHER).coerceIn(0f,1f)
     fun spearGlow(x:Float,y:Float)=smooth(magnitude(x,y)*1.4f)
     fun capeSheen(x:Float,y:Float)=spearGlow(x,y)
     fun capePhase(x:Float,y:Float):Float{val value=.5f+finite(x)*.34f+finite(y)*.22f;return (value-floor(value)).coerceIn(0f,.999f)}
@@ -32,6 +35,11 @@ internal class FantasyEffects(private val resources:Resources,private val wall:W
     private val dst=RectF();private val src=Rect()
     private val additive=PorterDuffXfermode(PorterDuff.Mode.ADD)
     private val flamePath=Path()
+    // The cached gradient is shifted over the small eclipse crop; no new bitmap,
+    // shader, or full-screen buffer is allocated on motion frames.
+    private val moonGradient=LinearGradient(0f,0f,1f,0f,Color.TRANSPARENT,Color.WHITE,Shader.TileMode.CLAMP)
+    private val moonMatrix=Matrix()
+    private val moonMaskPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=moonGradient;xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN)}
     // Same portrait cover/registration as WallArt's 480×900 raster canvas.
     private fun px(target:RectF,x:Float)=target.left+x/941f*target.width()
     private fun py(target:RectF,y:Float)=target.top+y/1672f*target.height()
@@ -55,9 +63,23 @@ internal class FantasyEffects(private val resources:Resources,private val wall:W
         }
         paint.xfermode=additive;render(a,(1-fraction)*strength);render((a+1)%4,fraction*strength);paint.xfermode=null;paint.alpha=255
     }
-    fun drawBackground(c:Canvas,target:RectF,x:Float,y:Float,time:Long){
+    private fun drawMoon(c:Canvas,target:RectF,moonTilt:Float){
+        val bitmap=moon?:return
+        val phase=FantasyMotion.moonRed(moonTilt)
+        if(phase<=.001f)return
+        if(phase>=.999f){overlay(c,bitmap,target,605f,20f,875f,300f,1f);return}
+        region(target,605f,20f,875f,300f)
+        val width=dst.width();val left=dst.left;val top=dst.top
+        val start=left+width*FantasyMotion.moonFront(phase)
+        moonMatrix.reset();moonMatrix.setScale(width*FantasyMotion.MOON_FEATHER,1f);moonMatrix.postTranslate(start,top)
+        moonGradient.setLocalMatrix(moonMatrix)
+        val layer=c.saveLayer(dst,null)
+        paint.shader=null;paint.xfermode=null;paint.alpha=255;c.drawBitmap(bitmap,null,dst,paint)
+        c.drawRect(dst,moonMaskPaint);c.restoreToCount(layer)
+    }
+    fun drawBackground(c:Canvas,target:RectF,x:Float,y:Float,time:Long,moonTilt:Float){
         if(wall!=Wall.EMBER_SOVEREIGN)return
-        overlay(c,moon,target,605f,20f,875f,300f,FantasyMotion.moonRed(y))
+        drawMoon(c,target,moonTilt)
         if(time!=0L||abs(x)+abs(y)>.001f)
             atlas(c,lava,target,570f,350f,941f,1480f,FantasyMotion.flowPhase(time,x,y,960L),FantasyMotion.flowStrength(x,y))
     }

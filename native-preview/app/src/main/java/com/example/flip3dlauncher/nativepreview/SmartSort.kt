@@ -74,7 +74,7 @@ internal object AppClassifier {
         if(packageIs("ru.sberbankmobile","com.idamob.tinkoff.android","ru.alfabank.mobile.android","ru.vtb24.mobilebanking.android","ru.gazprombank.android.mobilebank","ru.raiffeisennews","ru.rosbank.android","com.bcs","ru.sberinvestments","ru.tinkoff.investing","com.revolut.revolut","com.paypal.android.p2pmobile","com.skrill","com.wise.transferwise","ru.sovcombank.halva","ru.sovcombank","ru.finuslugi","com.finuslugi")
             ||has("bank|banking|finance|financial|investment|investments|invest|broker|trading|fintech|sber|sberbank|tinkoff|tbank|alfabank|vtb|gazprombank|raiffeisen|rosbank|sovcombank|revolut|paypal|skrill|налог|сбер|тинькофф|втб|альфабанк|газпромбанк|росбанк|совкомбанк|финуслуги|finuslugi|банк","банков|финанс|инвест|брокер|страхован|сбербанк|кредит|ипотек")||phrase("т-банк","мтс банк","альфа банк","альфа-банк","мой налог","онлайн банк","банк онлайн","биржа акций","финансовые услуги","финуслуги","халва-совкомбанк","халва совкомбанк"))return SmartCategory.FINANCE
         if(packageIs("com.strava","com.nike.plusgps","com.nike.ntc","com.fitbit.FitbitMobile".lowercase(Locale.ROOT),"com.myfitnesspal.android","com.google.android.apps.fitness","com.samsung.android.health","com.huawei.health","com.garmin.android.apps.connectmobile","com.xiaomi.hm.health","com.huami.watch.hmwatchmanager","com.zepp.app","com.runtastic.android","com.adidas.running")
-            ||has("fitness|fitbit|strava|workout|gym|running|cycling|training|sport|sports|garmin|runtastic|zepp|фитнес|спорт","трениров|фитнес|спорт|шагомер|бегов")||phrase("google fit","samsung health","huawei health","здоровье huawei","nike run","nike training","mi fitness","тренировка дома"))return SmartCategory.SPORT
+            ||has("fitness|fitbit|strava|workout|gym|running|cycling|training|sport|sports|garmin|runtastic|zepp|фитнес|спорт","трениров|фитнес|спорт|шагомер|бегов")||phrase("google fit","samsung health","huawei health","honor health","здоровье honor","здоровье huawei","nike run","nike training","mi fitness","тренировка дома"))return SmartCategory.SPORT
         if(packageIs("org.telegram.messenger","com.whatsapp","com.viber.voip","com.discord","com.vkontakte.android","com.facebook.orca","com.google.android.gm","com.microsoft.office.outlook","com.skype.raider","com.instagram.android","com.snapchat.android","com.twitter.android","com.facebook.katana","com.zhiliaoapp.musically","com.tencent.mm")
             ||app.id==PHONE||has("telegram|whatsapp|viber|discord|instagram|facebook|messenger|chat|wechat|signal|snapchat|skype|mail|email|vk|tiktok|телефон|контакты|сообщения|почта|чаты|вконтакте|одноклассники|телеграм","мессендж|соцсет|сообщен"))return SmartCategory.COMMUNICATION
         // Food and delivery are more specific than the generic Uber/market rules.
@@ -86,18 +86,18 @@ internal object AppClassifier {
         if(packageIs("com.google.android.apps.maps","ru.yandex.yandexmaps","ru.yandex.yandexnavi","ru.yandex.taxi","ru.dublgis.dgismobile","com.ubercab","com.citymobil","ru.rzd.passenger","com.booking","com.trivago","ru.aviasales")
             ||has("maps|map|navigation|navigator|taxi|uber|transport|travel|booking|flight|metro|2gis|aviasales|такси|метро|ржд|2гис","навигац|навигатор|транспорт|путешеств|авиабилет|каршеринг")||phrase("яндекс карты","яндекс.карты","google maps"))return SmartCategory.TRANSPORT
         if(packageIs("com.microsoft.office","com.google.android.apps.docs","com.google.android.apps.docs.editors","com.google.android.calendar","com.notion.id","com.todoist","com.dropbox.android","com.slack","com.microsoft.teams","us.zoom.videomeetings","com.google.android.apps.drive","com.google.android.keep")
-            ||has("office|docs|document|documents|calendar|notion|todoist|notes|note|spreadsheet|pdf|word|excel|powerpoint|slack|teams|zoom|drive|dropbox|productivity|календарь|заметки","документ|офис|таблиц|презентац|ежедневник"))return SmartCategory.WORK
+            ||has("office|docs|document|documents|calendar|notion|todoist|notes|note|spreadsheet|pdf|word|excel|powerpoint|slack|teams|zoom|drive|dropbox|productivity|календарь|заметки|ide|программирование","документ|офис|таблиц|презентац|ежедневник")||phrase("code editor","редактор кода","coding editor","programming ide"))return SmartCategory.WORK
         if(packageIs("com.adobe","com.canva.editor","com.picsart.studio","com.google.android.apps.photos","com.niksoftware.snapseed","com.vsco.cam")
             ||has("photo|photos|camera|gallery|image|design|editor|photoshop|canva|picsart|snapseed|камера|галерея|фото","фото|дизайн|графическ|рисован"))return SmartCategory.PHOTO
         if(packageIs("com.spotify.music","ru.yandex.music","com.apple.android.music","com.soundcloud.android","com.google.android.apps.youtube.music","com.shazam.android")
             ||has("music|audio|podcast|radio|spotify|shazam|soundcloud|музыка|радио","подкаст|аудио|музык"))return SmartCategory.MUSIC
         if(packageIs("com.google.android.youtube","com.netflix.mediaclient","ru.kinopoisk","com.ivi.client","com.mxtech.videoplayer.ad","com.rutube","com.disney.disneyplus","com.amazon.avod.thirdpartyclient")
             ||has("video|movie|movies|youtube|netflix|rutube|cinema|kinopoisk|streaming|кино|видео","кино|телевиден|фильм"))return SmartCategory.VIDEO
-        if(has("news|rss|newspaper|новости","новост|газет"))return SmartCategory.NEWS
+        if(has("news|rss|newspaper|новости","новост|газет")||label.trim() in setOf("dzen","дзен"))return SmartCategory.NEWS
         if(packageIs("com.duolingo","org.khanacademy.android","org.coursera.android","com.udemy.android")
             ||has("learning|education|study|duolingo|coursera|udemy|school|dictionary|обучение|учеба","образован|словар|учебн|обучен"))return SmartCategory.LEARNING
         if(has("health|medical|medicine|pharmacy|doctor|clinic|meditation|здоровье|аптека","медицин|аптек|клиник|здоров|медитац"))return SmartCategory.HEALTH
-        if(has("settings|calculator|clock|files|filemanager|browser|security|vpn|flashlight|accessibility|tools|utility|utilities|настройки|часы|браузер|файлы","калькулятор|фонарик|безопасност|инструмент|доступност"))return SmartCategory.TOOLS
+        if(packageIs("com.example.flip3dlauncher")||label.trim() in setOf("rustore","рустор")||has("settings|calculator|clock|files|filemanager|browser|security|vpn|flashlight|accessibility|tools|utility|utilities|launcher|настройки|часы|браузер|файлы|лаунчер","калькулятор|фонарик|безопасност|инструмент|доступност"))return SmartCategory.TOOLS
         // A label explicitly describing a game is weaker than the service/design overrides.
         if(matches(labelTokens,"game|games|gaming|игра|игры","игров"))return SmartCategory.GAMES
         // Android appCategory is coarse and may be absent. Match only documented values.
@@ -210,6 +210,7 @@ internal object SmartSorter{
         // A user can rename an old generated folder to another known category name;
         // retain that manual ownership across every subsequent automatic sort.
         fun manualFolderKey(id:String)="folder-owner:$id"
+        fun folderPinKey(id:String)="folder-pin:$id"
         fun automatic(item:Item.Folder):SmartCategory?{
             val renamed=previousFolderTitles[item.id]?.let{it!=item.title}==true
             return if(renamed||previousOverrides[manualFolderKey(item.id)]=="MANUAL")null else autoCategory(item)
@@ -220,7 +221,7 @@ internal object SmartSorter{
             active=current.active;nextFolder=current.nextFolder
         }
         val reserved=mutableSetOf<String>()
-        data class Anchor(val slot:Slot,val folder:Item.Folder,val manual:Boolean)
+        data class Anchor(val slot:Slot,val folder:Item.Folder,val manual:Boolean,val pinned:Boolean=false)
         val anchors=linkedMapOf<SmartCategory,Anchor>()
         val assignments=linkedMapOf<String,SmartCategory>()
         val overrides=linkedMapOf<String,String>()
@@ -246,7 +247,13 @@ internal object SmartSorter{
                                 ?.let{cat->if(anchors[cat]?.manual!=true)anchors[cat]=Anchor(slot,item,true)}
                         }
                     }else{
-                        if(category !in anchors)anchors[category]=Anchor(slot,item,false)
+                        val oldSlot=item.apps.asSequence().mapNotNull{previousPlaces[it]}.firstOrNull{it.folderId==item.id}
+                        val pinned=previousOverrides[folderPinKey(item.id)]=="PIN"||
+                            oldSlot?.let{it.page!=page||it.slot!=index}==true
+                        if(pinned)overrides[folderPinKey(item.id)]="PIN"
+                        val priorAnchor=anchors[category]
+                        if(priorAnchor==null||(!priorAnchor.manual&&!priorAnchor.pinned&&pinned))
+                            anchors[category]=Anchor(slot,item,false,pinned)
                         for(id in item.apps){
                             val old=previousPlaces[id]
                             // A changed container is a user correction, not a reason to
@@ -264,8 +271,8 @@ internal object SmartSorter{
                     val category=AppClassifier.classify(available.getValue(item.id))
                     val manualMove=old!=null&&(old.folderId!=null||old.page!=page||old.slot!=index)
                     val keepLoose=manualMove||previousOverrides[item.id]=="STANDALONE"
-                    if(category==SmartCategory.OTHER||keepLoose){
-                        if(keepLoose)overrides[item.id]="STANDALONE"
+                    if(keepLoose){
+                        overrides[item.id]="STANDALONE"
                         target.pages[page][index]=item;reserved+=item.id
                     }else assignments[item.id]=category
                 }
@@ -276,8 +283,8 @@ internal object SmartSorter{
             if(app.id !in reserved&&app.id !in assignments)assignments[app.id]=AppClassifier.classify(app)
         }
         val usedFolderIds=(target.dock+target.pages.flatten()).filterIsInstance<Item.Folder>().map{it.id}.toHashSet()
-        // Allocate category anchors before filling holes so an unrelated category
-        // cannot steal the position of an existing category folder.
+        // A user-owned or deliberately moved folder keeps its position. All other
+        // generated folders and standalone results can be repacked.
         val groups=mutableListOf<SmartGroup>()
         val loose=mutableListOf<SmartApp>()
         val pending=mutableListOf<Pair<SmartCategory,Item>>()
@@ -306,21 +313,46 @@ internal object SmartSorter{
                 while(!usedFolderIds.add(id))id=generated()
                 Item.Folder(id,category.title,order.toMutableList())
             }
-            if(anchor!=null&&target.get(anchor.slot)==null){
+            if(anchor?.pinned==true&&target.get(anchor.slot)==null){
                 target.pages[anchor.slot.page][anchor.slot.index]=item
                 groups+=SmartGroup(category,category.title,order.map{available.getValue(it)},anchor.slot.page)
             }else pending+=category to item
             reserved+=order
         }
-        for((category,item) in pending){
-            val slot=target.firstFree(0)?:return null
-            target.pages[slot.page][slot.index]=item
-            groups+=SmartGroup(category,category.title,ids(item).map{available.getValue(it)},slot.page)
+        // Any unclassified results remain individual visible desktop apps.
+        // No original-position reservation unless they were explicitly moved.
+        val items=pending.map{it.first to it.second}+
+            loose.sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id}))
+                .map{SmartCategory.OTHER to Item.App(it.id)}
+        val pinnedCells=target.pages.sumOf{row->row.count{it!=null}}
+        val slots=mutableListOf<Slot>()
+        if(pinnedCells==0){
+            // Restore the original balanced minimum-page layout, based on visible
+            // cells (one folder = one cell), rather than total folder members.
+            val count=maxOf(1,(items.size+PAGE_SIZE-1)/PAGE_SIZE)
+            if(count>MAX_PAGES)return null
+            target.pages.clear();repeat(count){target.pages.add(target.blank())}
+            for(page in 0 until count){
+                val occupied=items.size/count+if(page<items.size%count)1 else 0
+                repeat(occupied){index->slots+=Slot(page,index)}
+            }
+        }else{
+            // Fixed cells are never overwritten. Fill the earliest remaining
+            // vacancies rather than leaving automatic results on distant pages.
+            for(page in target.pages.indices)for(index in 0 until PAGE_SIZE){
+                if(target.pages[page][index]==null&&slots.size<items.size)slots+=Slot(page,index)
+            }
+            while(slots.size<items.size){
+                if(target.pages.size>=MAX_PAGES)return null
+                target.pages.add(target.blank())
+                repeat(minOf(PAGE_SIZE,items.size-slots.size)){index->slots+=Slot(target.pages.lastIndex,index)}
+            }
         }
-        // Unknowns remain individual visible desktop apps, never buried in a catch-all.
-        for(app in loose.sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id}))){
-            val slot=target.firstFree(0)?:return null
-            target.pages[slot.page][slot.index]=Item.App(app.id);reserved+=app.id
+        for((index,pair) in items.withIndex()){
+            val (category,item)=pair
+            val slot=slots[index]
+            target.pages[slot.page][slot.index]=item
+            if(category!=SmartCategory.OTHER)groups+=SmartGroup(category,category.title,ids(item).map{available.getValue(it)},slot.page)
         }
         target.prune()
         val after=target.json()

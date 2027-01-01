@@ -11,7 +11,9 @@ internal class AngularTiltFilter {
     private var ready=false
     var x=0f;private set
     var y=0f;private set
-    fun reset(){samples=0;sumX=0f;sumY=0f;sumZ=0f;baseRoll=0f;basePitch=0f;ready=false;x=0f;y=0f}
+    /** Separate signed pitch response for the eclipse only; full red at +45 degrees. */
+    var moon=0f;private set
+    fun reset(){samples=0;sumX=0f;sumY=0f;sumZ=0f;baseRoll=0f;basePitch=0f;ready=false;x=0f;y=0f;moon=0f}
     /** Copy the calibrated orientation between gallery and applied desktop. */
     fun neutralPose():FloatArray?=if(samples>0)floatArrayOf(sumX,sumY,sumZ) else null
     fun seed(pose:FloatArray){
@@ -27,7 +29,7 @@ internal class AngularTiltFilter {
         val degrees=radians*180f/PI.toFloat()
         return sign(degrees)*((abs(degrees)-1.5f)/(16f-1.5f)).coerceIn(0f,1f)
     }
-    fun sample(gx:Float,gy:Float,gz:Float):Boolean{
+    fun sample(gx:Float,gy:Float,gz:Float,trackMoon:Boolean=true):Boolean{
         if(!gx.isFinite()||!gy.isFinite()||!gz.isFinite())return false
         val norm=sqrt(gx*gx+gy*gy+gz*gz)
         if(!norm.isFinite()||norm<.5f)return false
@@ -38,11 +40,16 @@ internal class AngularTiltFilter {
             return false
         }
         val dx=response(roll(nx,ny,nz)-baseRoll)
-        val dy=response(pitch(ny,nz)-basePitch)
-        val oldX=x;val oldY=y
+        val pitchDelta=pitch(ny,nz)-basePitch
+        val dy=response(pitchDelta)
+        val oldX=x;val oldY=y;val oldMoon=moon
+        val pitchDegrees=atan2(sin(pitchDelta),cos(pitchDelta))*180f/PI.toFloat()
+        val moonTarget=if(trackMoon)((pitchDegrees-1.5f)/(45f-1.5f)).coerceIn(0f,1f) else 0f
         x+=(dx-x)*.26f;y+=(dy-y)*.26f
+        moon+=(moonTarget-moon)*.26f
+        if(moon<.001f&&moonTarget==0f)moon=0f
         if(abs(x)<.001f&&dx==0f)x=0f
         if(abs(y)<.001f&&dy==0f)y=0f
-        return abs(x-oldX)+abs(y-oldY)>.001f
+        return abs(x-oldX)+abs(y-oldY)+(if(trackMoon)abs(moon-oldMoon) else 0f)>.001f
     }
 }
