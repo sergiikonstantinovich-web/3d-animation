@@ -7,11 +7,35 @@ import java.util.UUID
 /** Entirely local heuristic; no app names or packages leave the device. */
 internal data class SmartApp(val id:String,val label:String,val platformCategory:Int=-1)
 internal enum class SmartCategory(val title:String){
+    GOOGLE("Google"), YANDEX("Яндекс"), MICROSOFT("Microsoft"),
     FINANCE("Финансы"), CRYPTO("Крипто"), AI("AI"), SPORT("Спорт"),
     COMMUNICATION("Общение"), SHOPPING("Покупки"), TRANSPORT("Транспорт"),
     WORK("Работа"), PHOTO("Фото и дизайн"), MUSIC("Музыка"), VIDEO("Видео"),
     GAMES("Игры"), NEWS("Новости"), LEARNING("Обучение"), FOOD("Еда"),
     HEALTH("Здоровье"), TOOLS("Инструменты"), OTHER("Прочее")
+}
+
+/**
+ * Offline ecosystem hints, never a label/developer-name guess or signing attestation.
+ * These boundary-delimited namespaces cover first-party Android app listings.
+ * The exceptional Chromium package is included by its exact ID; arbitrary
+ * com.google.*, com.android.*, look-alike brands, and acquired products outside
+ * these namespaces are NOT attributed to an ecosystem.
+ * Verified package examples: Google Photos (com.google.android.apps.photos),
+ * Google Chrome (com.android.chrome), Yandex Maps (ru.yandex.yandexmaps),
+ * Yandex Browser (com.yandex.browser), Microsoft Outlook (com.microsoft.office.outlook).
+ */
+internal object PublisherClassifier {
+    fun classify(id:String):SmartCategory?{
+        val pkg=id.lowercase(Locale.ROOT)
+        return when{
+            pkg=="com.android.chrome" || pkg.startsWith("com.google.android.") ||
+                pkg.startsWith("com.google.ar.") -> SmartCategory.GOOGLE
+            pkg.startsWith("ru.yandex.") || pkg.startsWith("com.yandex.") -> SmartCategory.YANDEX
+            pkg.startsWith("com.microsoft.") -> SmartCategory.MICROSOFT
+            else -> null
+        }
+    }
 }
 
 internal object AppClassifier {
@@ -24,6 +48,8 @@ internal object AppClassifier {
         return tokens.any{token->prefixes.any{prefix->token.startsWith(prefix)}}
     }
     fun classify(app:SmartApp):SmartCategory{
+        // Publisher grouping precedes purpose, after the planner reserves user-owned items.
+        PublisherClassifier.classify(app.id)?.let{return it}
         val label=app.label.lowercase(Locale.ROOT).replace('ё','е')
         val pkg=app.id.lowercase(Locale.ROOT)
         // Reverse-DNS publisher components (e.g. ai.acme, com.amazon) are not
@@ -179,6 +205,15 @@ internal object SmartSorter{
             validated(raw,ids.toSet(),true)
         }.getOrNull()}
         val previousPlaces=previous?.let(::placements).orEmpty()
+        val previousFolderTitles=previous?.pages?.flatten()?.filterIsInstance<Item.Folder>()
+            ?.associate{it.id to it.title}.orEmpty()
+        // A user can rename an old generated folder to another known category name;
+        // retain that manual ownership across every subsequent automatic sort.
+        fun manualFolderKey(id:String)="folder-owner:$id"
+        fun automatic(item:Item.Folder):SmartCategory?{
+            val renamed=previousFolderTitles[item.id]?.let{it!=item.title}==true
+            return if(renamed||previousOverrides[manualFolderKey(item.id)]=="MANUAL")null else autoCategory(item)
+        }
         val target=Workspace().apply{
             pages.clear();repeat(current.pages.size){pages.add(blank())}
             dock.indices.forEach{i->dock[i]=copyItem(current.dock[i])}
@@ -196,15 +231,18 @@ internal object SmartSorter{
             val slot=Slot(page,index)
             when(item){
                 is Item.Folder->{
-                    val category=autoCategory(item)
+                    val category=automatic(item)
                     if(category==null){
                         // Legacy automatic "Прочее" was a catch-all, not a useful user folder.
-                        val legacyOther=item.id.startsWith("smart_")&&(item.title=="Прочее"||
+                        val userOwned=previousOverrides[manualFolderKey(item.id)]=="MANUAL"||
+                            previousFolderTitles[item.id]?.let{it!=item.title}==true
+                        if(userOwned)overrides[manualFolderKey(item.id)]="MANUAL"
+                        val legacyOther=!userOwned&&item.id.startsWith("smart_")&&(item.title=="Прочее"||
                             item.title.startsWith("Прочее ")&&item.title.substringAfterLast(' ').toIntOrNull()!=null)
                         if(!legacyOther){
                             target.pages[page][index]=copyItem(item)
                             reserved+=item.apps
-                            SmartCategory.entries.firstOrNull{it!=SmartCategory.OTHER&&it.title==item.title}
+                            if(!userOwned)SmartCategory.entries.firstOrNull{it!=SmartCategory.OTHER&&it.title==item.title}
                                 ?.let{cat->if(anchors[cat]?.manual!=true)anchors[cat]=Anchor(slot,item,true)}
                         }
                     }else{
@@ -251,7 +289,7 @@ internal object SmartSorter{
             // Preserve current in-folder ordering of retained members; append new matches
             // alphabetically, regardless of the old numbered folder split.
             val previousOrder=current.pages.flatten().filterIsInstance<Item.Folder>()
-                .filter{autoCategory(it)==category}.flatMap{it.apps}.filter{it in orderedIds}.distinct()
+                .filter{automatic(it)==category}.flatMap{it.apps}.filter{it in orderedIds}.distinct()
             val previousSet=previousOrder.toHashSet()
             val order=previousOrder+members.filter{it.id !in previousSet}.sortedWith(compareBy<SmartApp>({it.label.lowercase(Locale.ROOT)},{it.id})).map{it.id}
             if(anchor?.manual==true){
@@ -262,8 +300,10 @@ internal object SmartSorter{
             }
             if(order.isEmpty())continue
             val item=if(order.size==1)Item.App(order.single()) else{
-                var id=anchor?.folder?.id?:"smart_"+UUID.randomUUID()
-                while(!usedFolderIds.add(id))id="smart_"+UUID.randomUUID()
+                var suffix=0
+                fun generated()="smart_"+UUID.nameUUIDFromBytes(("ecosystem-or-purpose:"+category.name+":"+suffix++).toByteArray(Charsets.UTF_8))
+                var id=anchor?.folder?.id?:generated()
+                while(!usedFolderIds.add(id))id=generated()
                 Item.Folder(id,category.title,order.toMutableList())
             }
             if(anchor!=null&&target.get(anchor.slot)==null){
@@ -294,4 +334,46 @@ internal object SmartSorter{
     }
     /** Restore the old layout; newly installed apps remain available, removed apps are omitted. */
     fun undo(snapshot:String,catalogIds:Set<String>):Workspace? = validated(snapshot,catalogIds,false)
+}
+
+/** A presentation-only plan: the actual workspace and undo are already committed.
+ * Paths begin only at visible icons of the old desktop and end at a visible
+ * destination. A folder member without a visible miniature never gets a fake
+ * source position. Different-page moves are represented by local fade/reveal.
+ */
+internal data class SortFlight(val id:String,val from:Int,val fromChild:Int,val to:Int,val intoFolder:Boolean)
+internal data class SortVisualPlan(val stationary:Set<Int>,val departures:List<Int>,val arrivals:List<Int>,val flights:List<SortFlight>)
+internal object SortVisualPlanner{
+    fun plan(before:Workspace,after:Workspace):SortVisualPlan{
+        val oldPage=before.active.coerceIn(0,before.pages.lastIndex)
+        val newPage=after.active.coerceIn(0,after.pages.lastIndex)
+        val old=before.pages[oldPage]
+        val fresh=after.pages[newPage]
+        val stationary=(0 until PAGE_SIZE).filterTo(linkedSetOf()){old[it]==fresh[it]}
+        val flights=mutableListOf<SortFlight>()
+        if(oldPage==newPage){
+            // Only these icons were actually on screen before the operation.
+            for(i in old.indices){
+                if(i in stationary)continue
+                val item=old[i]?:continue
+                val visible=when(item){
+                    is Item.App->listOf(item.id to -1)
+                    is Item.Folder->item.apps.take(if(item.apps.size<=4)4 else 9).mapIndexed{index,id->id to index}
+                }
+                for((id,child) in visible){
+                    val dst=after.locate(id)?:continue
+                    if(dst.page!=newPage)continue
+                    val destination=fresh[dst.index]
+                    if(item is Item.Folder && destination is Item.Folder && item.id==destination.id)continue
+                    if(child<0&&dst.child<0&&i==dst.index)continue
+                    flights+=SortFlight(id,i,child,dst.index,dst.child>=0)
+                }
+            }
+        }
+        val departedApps=flights.filter{it.fromChild<0}.mapTo(hashSetOf()){it.from}
+        val arrivedApps=flights.filter{!it.intoFolder}.mapTo(hashSetOf()){it.to}
+        return SortVisualPlan(stationary,
+            old.indices.filter{old[it]!=null&&it !in stationary&&it !in departedApps},
+            fresh.indices.filter{fresh[it]!=null&&it !in stationary&&it !in arrivedApps},flights)
+    }
 }

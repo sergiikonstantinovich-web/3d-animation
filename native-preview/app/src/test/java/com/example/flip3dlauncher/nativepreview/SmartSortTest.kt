@@ -17,10 +17,10 @@ class SmartSortTest {
         assertEquals(SmartCategory.SPORT,AppClassifier.classify(app("com.acme.fitness","Фитнес дома")))
         assertEquals(SmartCategory.COMMUNICATION,AppClassifier.classify(app("org.telegram.messenger","Telegram",4)))
         assertEquals(SmartCategory.SHOPPING,AppClassifier.classify(app("ru.ozon.app.android","Ozon")))
-        assertEquals(SmartCategory.TRANSPORT,AppClassifier.classify(app("ru.yandex.taxi","Go",6)))
+        assertEquals(SmartCategory.YANDEX,AppClassifier.classify(app("ru.yandex.taxi","Go",6)))
         assertEquals(SmartCategory.FOOD,AppClassifier.classify(app("com.ubercab.eats","Uber Eats",6)))
         assertEquals(SmartCategory.VIDEO,AppClassifier.classify(app("com.amazon.avod.thirdpartyclient","Prime Video")))
-        assertEquals(SmartCategory.WORK,AppClassifier.classify(app("com.google.android.calendar","Google Calendar",7)))
+        assertEquals(SmartCategory.GOOGLE,AppClassifier.classify(app("com.google.android.calendar","Google Calendar",7)))
         assertEquals(SmartCategory.GAMES,AppClassifier.classify(app("com.unknown.arcade","Puzzle",0)))
         assertEquals(SmartCategory.MUSIC,AppClassifier.classify(app("com.acme.musicplayer","Player",1)))
         assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("org.acme.air","Air")))
@@ -28,7 +28,7 @@ class SmartSortTest {
         assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.random.product","Финуслуги",7)))
         assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.random.product","Халва-Совкомбанк")))
         assertEquals(SmartCategory.FINANCE,AppClassifier.classify(app("ru.random.product","Народный банк")))
-        assertEquals(SmartCategory.TOOLS,AppClassifier.classify(app("com.google.android.play.games","Google Play Игры",0)))
+        assertEquals(SmartCategory.GOOGLE,AppClassifier.classify(app("com.google.android.play.games","Google Play Игры",0)))
         assertEquals(SmartCategory.TOOLS,AppClassifier.classify(app("com.random.service","Gaming Center",0)))
         assertEquals(SmartCategory.PHOTO,AppClassifier.classify(app("com.random.creative","3D моделирование",0)))
         assertEquals(SmartCategory.OTHER,AppClassifier.classify(app("ai.unknown.notesapp","Unknown")))
@@ -295,8 +295,9 @@ class SmartSortTest {
         assertEquals(listOf("a2","a1","a3"),a.apps)
         assertEquals(listOf("b1","b2"),b.apps)
         assertEquals("Первая",a.title);assertEquals("Вторая",b.title)
-        assertFalse(w.move(Slot(0,0),Slot(1,5))) // folder onto individual: unchanged
-        assertEquals(Item.App("pinned"),w.get(Slot(1,5)))
+        assertTrue(w.move(Slot(0,0),Slot(1,5))) // complete folder and ordinary app swap
+        assertEquals(Item.App("pinned"),w.get(Slot(0,0)))
+        assertSame(a,w.get(Slot(1,5)))
         assertEquals(Item.App("dock"),w.dock[3])
         assertEquals(ids,SmartSorter.allIds(w).toSet())
         assertEquals(ids.size,SmartSorter.allIds(w).size)
@@ -304,8 +305,9 @@ class SmartSortTest {
         val restored=Workspace().apply{reconcile(ids,emptyList(),saved)}
         assertEquals(saved,restored.json())
         // The separate app-to-folder path still appends as before.
-        assertTrue(restored.move(Slot(1,5),Slot(0,0)))
-        assertEquals(listOf("a2","a1","a3","pinned"),(restored.get(Slot(0,0)) as Item.Folder).apps)
+        assertTrue(restored.move(Slot(0,0),Slot(1,5)))
+        val receiving=restored.locate("pinned")!!
+        assertEquals(listOf("a2","a1","a3","pinned"),(restored.get(Slot(receiving.page,receiving.index)) as Item.Folder).apps)
     }
     @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
         val apps=sample();val w=setup(apps);val before=w.json()
@@ -315,4 +317,95 @@ class SmartSortTest {
         assertNull(SmartSorter.undo("bogus",apps.map{it.id}.toSet()))
         assertEquals(before,w.json())
     }
+    @Test fun publisherFirstAcrossPurposesWithoutLabelOrNamespaceLookalikes(){
+        val apps=listOf(
+            app("com.android.chrome","Chrome",8),app("com.google.android.gm","Gmail",4),
+            app("com.google.android.apps.photos","Фото",3),app("com.google.android.youtube","YouTube",2),
+            app("com.google.android.apps.bard","Gemini"),app("com.google.android.calendar","Календарь"),
+            app("ru.yandex.yandexmaps","Карты",6),app("ru.yandex.music","Музыка",1),
+            app("com.yandex.browser","Браузер",8),app("ru.yandex.mail","Почта"),
+            app("com.microsoft.office.outlook","Outlook",4),app("com.microsoft.skydrive","OneDrive",7),
+            app("com.microsoft.teams","Teams",4),app("com.microsoft.copilot","Copilot"),
+            app("ru.sberbankmobile","Сбербанк"),app("org.telegram.messenger","Telegram"),
+            app("org.unknown.gmap","Google Maps"),app("com.google.androidish.fake","Unknown"),
+            app("ru.yandexish.fake","Unknown"),app("com.microsofted.fake","Unknown"),
+            app("com.android.settings","Настройки"),app("org.acme.google","Google")
+        )
+        val ids=apps.map{it.id}.toSet()
+        assertEquals(SmartCategory.TRANSPORT,AppClassifier.classify(apps[16])) // purpose, never identity
+        for(index in listOf(17,18,19,21))assertNull(PublisherClassifier.classify(apps[index].id))
+        assertNull(PublisherClassifier.classify("com.android.settings"))
+        val w=Workspace().apply{reconcile(ids.sorted(), emptyList(),null)}
+        val before=w.json()
+        val first=requireNotNull(SmartSorter.plan(w,apps))
+        val target=requireNotNull(SmartSorter.apply(first,w,ids))
+        val folders=target.pages.flatten().filterIsInstance<Item.Folder>().associateBy{it.title}
+        assertEquals(apps.take(6).map{it.id}.toSet(),folders.getValue("Google").apps.toSet())
+        assertEquals(apps.subList(6,10).map{it.id}.toSet(),folders.getValue("Яндекс").apps.toSet())
+        assertEquals(apps.subList(10,14).map{it.id}.toSet(),folders.getValue("Microsoft").apps.toSet())
+        assertEquals(before,w.json())
+        assertEquals(first.after,requireNotNull(SmartSorter.plan(w,apps.reversed())).after)
+        assertEquals(ids,SmartSorter.allIds(target).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(target).size)
+        assertEquals(before,requireNotNull(SmartSorter.undo(first.before,ids)).json())
+    }
+    @Test fun publisherGroupingRetainsManualFoldersCorrectionsAndDock(){
+        val apps=listOf(app("com.google.android.gm","Gmail"),app("com.google.android.youtube","YouTube"),
+            app("com.google.android.apps.photos","Фото"),app("com.google.android.calendar","Календарь"),
+            app("com.android.chrome","Chrome"),app("ru.yandex.music","Яндекс Музыка"),
+            app("ru.yandex.yandexmaps","Яндекс Карты"),app("com.microsoft.teams","Teams"),
+            app("com.microsoft.office.outlook","Outlook"),app("private.app","Private"))
+        val ids=apps.map{it.id}.toSet()
+        val w=Workspace()
+        val custom=Item.Folder("manual_abc","Личное",mutableListOf("com.google.android.gm","private.app"))
+        w.pages[0][9]=custom
+        w.dock[2]=Item.App("com.android.chrome")
+        apps.filter{it.id !in custom.apps&&it.id!="com.android.chrome"}.forEachIndexed{i,app->w.pages[0][i]=Item.App(app.id)}
+        val first=requireNotNull(SmartSorter.plan(w,apps))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(first,w,ids)))
+        val photo=w.locate("com.google.android.apps.photos")!!
+        val yandex=w.locate("ru.yandex.music")!!
+        assertTrue(w.move(photo,Slot(yandex.page,yandex.index))) // a deliberate override
+        val loose=w.locate("com.google.android.youtube")!!
+        assertTrue(w.move(loose,Slot(0,20))) // separate app, not a publisher folder
+        val second=requireNotNull(SmartSorter.plan(w,apps,first.after,first.manualOverrides))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(second,w,ids)))
+        assertEquals("YANDEX",second.manualOverrides["com.google.android.apps.photos"])
+        assertEquals("STANDALONE",second.manualOverrides["com.google.android.youtube"])
+        assertEquals(custom,w.pages[0][9]);assertEquals(Item.App("com.android.chrome"),w.dock[2])
+        val office=w.locate("com.microsoft.teams")!!
+        assertTrue(w.rename(Slot(office.page,office.index),"Google"))
+        val renamed=requireNotNull(SmartSorter.plan(w,apps,second.after,second.manualOverrides))
+        SmartSorter.replace(w,requireNotNull(SmartSorter.apply(renamed,w,ids)))
+        val repeated=requireNotNull(SmartSorter.plan(w,apps,renamed.after,renamed.manualOverrides))
+        val final=requireNotNull(SmartSorter.apply(repeated,w,ids))
+        assertEquals("Google",(final.get(Slot(office.page,office.index)) as Item.Folder).title)
+        assertEquals(setOf("com.microsoft.teams","com.microsoft.office.outlook"),(final.get(Slot(office.page,office.index)) as Item.Folder).apps.toSet())
+        assertEquals(ids,SmartSorter.allIds(final).toSet());assertEquals(ids.size,SmartSorter.allIds(final).size)
+    }
+    @Test fun visualPlanUsesOnlyRealVisibleSourcesAndDestinations(){
+        val before=Workspace()
+        before.pages[0][0]=Item.App("a")
+        before.pages[0][1]=Item.Folder("old","Old",(1..12).map{"member$it"}.toMutableList())
+        before.pages[0][2]=Item.App("across")
+        before.pages[0][5]=Item.App("fixed")
+        before.pages.add(before.blank());before.pages[1][0]=Item.App("incoming")
+        val after=Workspace()
+        after.pages[0][3]=Item.Folder("new","New",(listOf("a","incoming")+(1..12).map{"member$it"}).toMutableList())
+        after.pages[0][5]=Item.App("fixed")
+        after.pages.add(after.blank());after.pages[1][0]=Item.App("across")
+        val original=before.json()
+        val model=SortVisualPlanner.plan(before,after)
+        assertEquals(10,model.flights.size) // old lone app and the nine actual miniatures
+        assertEquals(SortFlight("a",0,-1,3,true),model.flights.first())
+        assertTrue(model.flights.none{it.id in listOf("across","incoming","member10","member11","member12")})
+        assertEquals(listOf(1,2),model.departures)
+        assertEquals(listOf(3),model.arrivals)
+        assertTrue(5 in model.stationary)
+        assertEquals(original,before.json())
+        assertEquals(SmartSorter.allIds(before).toSet(),SmartSorter.allIds(after).toSet())
+        after.active=1
+        assertTrue(SortVisualPlanner.plan(before,after).flights.isEmpty())
+    }
+
 }

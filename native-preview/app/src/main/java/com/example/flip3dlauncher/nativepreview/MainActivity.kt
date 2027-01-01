@@ -106,7 +106,8 @@ class MainActivity:Activity(){
         val sortButton=ImageView(this).apply{
             background=glass(18f);setImageDrawable(SortGlyph());scaleType=ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(11f),dp(8f),dp(11f),dp(8f));contentDescription="Умная сортировка"
-            isClickable=true;isFocusable=true;setOnClickListener{showSmartActions()}
+            isClickable=true;isFocusable=true
+            if(reduced)setOnClickListener{showSmartActions()} else onPress{showSmartActions()}
         }
         val labels=listOf(button("▦ Приложения"){showDrawer()},button("◐ Темы"){showThemes()},button("◇ Обои"){showWallpapers()})
         val nominalSizes=labels.map{it.textSize}
@@ -487,6 +488,7 @@ class MainActivity:Activity(){
         drawer.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     private fun smartSortReady():Boolean{
+        if(::deck.isInitialized&&deck.isSmartSorting())return false
         if(!ready||refreshPending||lastCatalogRefresh==0L){
             if(!refreshPending)refreshApps()
             toast("Дождитесь обновления списка приложений");return false
@@ -554,7 +556,7 @@ class MainActivity:Activity(){
             background=cardSurface(if(primary)0xff405d78.toInt() else 0xff303d51.toInt(),14f)
             setPadding(dp(8f),dp(12f),dp(8f),dp(12f));minHeight=dp(46f)
             isEnabled=available;isFocusable=available
-            if(available)setOnClickListener{action()}else{
+            if(available){if(reduced)setOnClickListener{action()} else onPress{action()}}else{
                 setTextColor(0xff8895a8.toInt());alpha=.70f;contentDescription="$label. Нет сохранённой раскладки"
             }
         }
@@ -563,7 +565,7 @@ class MainActivity:Activity(){
     private fun showSmartActions(){
         if(!smartSortReady())return
         val canUndo=prefs.contains(sortUndoKey)
-        showLauncherCard("Умная сортировка","Приложения будут сгруппированы по категориям. Ваши папки, ручные исправления и док сохранятся. Неопределённые приложения останутся на столе."){card,box->
+        showLauncherCard("Умная сортировка","Приложения Google, Яндекса и Microsoft объединятся в свои папки, остальные — по назначению. Ваши папки, ручные исправления и док сохранятся. Неопределённые приложения останутся на столе."){card,box->
             cardAction(box,"Сортировать приложения",primary=true){card.dismiss();openSmartSort()}
             cardAction(box,"Отменить последнюю сортировку",available=canUndo){card.dismiss();openSmartUndo()}
             if(!canUndo)box.addView(cardText("Нет сохранённой раскладки",11f,0xffa4b0c2.toInt()),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7f)})
@@ -596,7 +598,7 @@ class MainActivity:Activity(){
                 if(target==null){progress.dismiss();toast("Раскладка изменилась. Откройте сортировку снова");return@post}
                 val nextState=JSONObject().put("layout",plan.after).put("overrides",JSONObject(plan.manualOverrides)).toString()
                 if(installSmartLayout(target,plan.before,nextState)){
-                    progress.dismiss();toast("Готово. Отменить можно кнопкой сортировки")
+                    progress.dismiss();deck.animateSmartSort(snapshot,target);toast("Готово. Отменить можно кнопкой сортировки")
                 }else progress.dismiss()
             }
         }

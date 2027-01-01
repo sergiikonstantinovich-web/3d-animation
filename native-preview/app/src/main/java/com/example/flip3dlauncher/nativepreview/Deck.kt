@@ -57,7 +57,7 @@ internal class Deck(context:Context):View(context){
     private val prewarm=object:Runnable{
         override fun run(){
             if(!isAttachedToWindow || !::model.isInitialized || width<=0 || height<=0 ||
-                gestureActive || drag!=null || folder!=null || anim?.isRunning==true) return
+                gestureActive || drag!=null || folder!=null || anim?.isRunning==true || sortFrame!=null) return
             geometry()
             val nearest=model.pages.indices.sortedBy{abs(it-current)}.take(min(3,cacheLimit()))
             val next=nearest.firstOrNull{!cache.containsKey(it)||(effects[effect].id=="stack"&&cache[it]?.soft==null)}?:return
@@ -69,6 +69,18 @@ internal class Deck(context:Context):View(context){
     private fun schedulePrewarm(){handler.removeCallbacks(prewarm);handler.postDelayed(prewarm,180)}
 
     private var anim:ValueAnimator?=null
+    // Sorting uses a short, separate presentation-only compositor. It never modifies
+    // the persisted workspace, page transition effects, folder reveal, or undo.
+    private data class SortSprite(val pixels:Bitmap,val bounds:RectF)
+    private data class SortPath(val sprite:SortSprite,val toX:Float,val toY:Float,val endScale:Float,val intoFolder:Boolean,val order:Int)
+    private class SortFrame(val still:List<SortSprite>,val leaving:List<SortSprite>,val arriving:List<SortSprite>,val paths:List<SortPath>){
+        var time=0f
+    }
+    private var sortFrame:SortFrame?=null
+    private var sortAnimator:ValueAnimator?=null
+    private val sortPaint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val sortDest=RectF()
+    fun isSmartSorting()=sortFrame!=null
     private var downX=0f;private var downY=0f;private var lastX=0f;private var lastY=0f
     private var startProgress=0f
     private var drag:Slot?=null;private var pending:Slot?=null
@@ -145,7 +157,7 @@ internal class Deck(context:Context):View(context){
         override fun run(){
             catalogUpdateScheduled=false
             if(pendingCatalog==null||!isAttachedToWindow)return
-            if(gestureActive||drag!=null||dragTurn.inFlight||anim?.isRunning==true||folderAnim?.isRunning==true||revealAnim?.isRunning==true){catalogUpdateScheduled=true;handler.postDelayed(this,100);return}
+            if(gestureActive||drag!=null||dragTurn.inFlight||anim?.isRunning==true||folderAnim?.isRunning==true||revealAnim?.isRunning==true||sortFrame!=null){catalogUpdateScheduled=true;handler.postDelayed(this,100);return}
             val apps=pendingCatalog?:return;pendingCatalog=null
             val changed=apps.keys.filterTo(hashSetOf()){id->
                 val old=catalog[id];val fresh=apps[id]
@@ -167,10 +179,10 @@ internal class Deck(context:Context):View(context){
         if(!catalogUpdateScheduled){catalogUpdateScheduled=true;handler.postDelayed(catalogUpdate,70)}
     }
     fun replaceCatalog(apps:Map<String,AppInfo>){handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog=null;catalog=apps}
-    fun resetData(){handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog?.let{catalog=it};pendingCatalog=null;if(drag!=null||dragTurn.inFlight)cancelDrag();anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
-    fun setAppearance(e:Int,p:Int,r:Boolean){effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate();schedulePrewarm()}
+    fun resetData(){stopSmartSortMotion();handler.removeCallbacks(catalogUpdate);catalogUpdateScheduled=false;pendingCatalog?.let{catalog=it};pendingCatalog=null;if(drag!=null||dragTurn.inFlight)cancelDrag();anim?.cancel();cache.clear();dockLayer=null;if(::model.isInitialized)progress=model.active.toFloat();invalidate();schedulePrewarm()}
+    fun setAppearance(e:Int,p:Int,r:Boolean){stopSmartSortMotion();effect=e.coerceIn(effects.indices);palette=p.coerceIn(palettes.indices);reduced=r;updateGradient();invalidate();schedulePrewarm()}
     private fun updateGradient(){if(width>0&&height>0)gradient=LinearGradient(0f,0f,width.toFloat(),height.toFloat(),palettes[palette]?:effects[effect].colors,null,Shader.TileMode.CLAMP)}
-    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);cache.clear();dockLayer=null;dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
+    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);stopSmartSortMotion();cache.clear();dockLayer=null;dockWidth=0f;dockTarget=0f;updateGradient();schedulePrewarm()}
     private fun geometry(){
         val top=if(previewMode)dp(14f) else HomeGridMetrics.top(density)
         val bottom=if(previewMode)dp(24f) else HomeGridMetrics.bottomPadding(height.toFloat(),density)
@@ -196,7 +208,7 @@ internal class Deck(context:Context):View(context){
     private fun label(item:Item)=when(item){is Item.App->catalog[item.id]?.label?:item.id;is Item.Folder->item.title}
     private fun fill(c:Canvas,r:RectF,rad:Float,color:Int){paint.shader=null;paint.color=color;paint.style=Paint.Style.FILL;c.drawRoundRect(r,rad,rad,paint)}
     private fun glyph(c:Canvas,s:String,x:Float,y:Float,size:Float){textPaint.textSize=size;textPaint.color=Color.WHITE;c.drawText(s,x,y-(textPaint.ascent()+textPaint.descent())/2,textPaint)}
-    private fun icon(c:Canvas,item:Item,iconRect:RectF,miniScale:Float=.9f){
+    private fun icon(c:Canvas,item:Item,iconRect:RectF,miniScale:Float=.9f,hiddenMembers:Set<String> = emptySet()){
         fill(c,iconRect,iconRect.width()*.27f,0x32FFFFFF)
         when(item){
             is Item.App->{val info=catalog[item.id];val bmp=info?.icon;if(bmp!=null){paint.alpha=255;paint.shader=null;c.drawBitmap(bmp,null,iconRect,paint)}else if(info?.loadingIcon==true)glyph(c,"···",iconRect.centerX(),iconRect.centerY(),iconRect.width()*.32f) else glyph(c,info?.glyph?:label(item).take(1),iconRect.centerX(),iconRect.centerY(),iconRect.width()*.48f)}
@@ -207,6 +219,7 @@ internal class Deck(context:Context):View(context){
                 val span=columns*n+(columns-1)*gap
                 val x=iconRect.left+(iconRect.width()-span)/2;val y=iconRect.top+(iconRect.height()-span)/2
                 for(i in 0 until min(columns*columns,item.apps.size)){
+                    if(item.apps[i] in hiddenMembers)continue
                     val left=x+(i%columns)*(n+gap);val top=y+(i/columns)*(n+gap)
                     val rr=RectF(left,top,left+n,top+n)
                     val info=catalog[item.apps[i]]
@@ -228,10 +241,10 @@ internal class Deck(context:Context):View(context){
         val x=cell.centerX();val y=cell.top+max(0f,(cell.height()-size-caption-dp(3f))/2)
         return RectF(x-size/2,y,x+size/2,y+size)
     }
-    private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false,desktop:Boolean=true){
+    private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false,desktop:Boolean=true,hiddenMembers:Set<String> = emptySet()){
         val iconBounds=cellIconBounds(cell,small,desktop);val x=iconBounds.centerX();val y=iconBounds.top;val size=iconBounds.width()
         // Desktop shells shrink 20%, but their miniature artwork shrinks only 10% in absolute size.
-        icon(c,item,iconBounds,if(desktop&&!previewMode) .81f/.8f else .81f)
+        icon(c,item,iconBounds,if(desktop&&!previewMode) .81f/.8f else .81f,hiddenMembers)
         textPaint.textSize=dp(if(small||previewMode)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
         val maxW=cell.width()-dp(3f)
         val s=label(item);val n=textPaint.breakText(s,true,maxW,null)
@@ -311,6 +324,113 @@ internal class Deck(context:Context):View(context){
         }
         paint.alpha=255;paint.shader=null;c.drawBitmap(layer,null,dockRect,paint)
     }
+    private fun rasterSort(bounds:RectF,render:(Canvas)->Unit):SortSprite{
+        val scale=min(1f,220f/max(bounds.width(),bounds.height()).coerceAtLeast(1f))
+        val pixels=Bitmap.createBitmap(ceil(bounds.width()*scale).toInt().coerceAtLeast(1),
+            ceil(bounds.height()*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+        val c=Canvas(pixels);c.scale(scale,scale);c.translate(-bounds.left,-bounds.top)
+        render(c);pixels.prepareToDraw()
+        return SortSprite(pixels,RectF(bounds))
+    }
+    private fun sortCell(item:Item,index:Int,hidden:Set<String> = emptySet()):SortSprite{
+        val b=cell(index);return rasterSort(b){drawCell(it,item,b,hiddenMembers=hidden)}
+    }
+    private fun sortMiniBounds(folder:Item.Folder,slot:Int,child:Int):RectF{
+        // Same closed-folder miniature geometry as icon(); only real visible members fly.
+        val icon=cellIconBounds(cell(slot))
+        val columns=if(folder.apps.size<=4)2 else 3
+        val gap=icon.width()*(if(columns==2).065f else .055f)
+        val n=icon.width()*(if(columns==2).324f else .207f)*(.81f/.8f)
+        val span=columns*n+(columns-1)*gap
+        val x=icon.left+(icon.width()-span)/2+(child%columns)*(n+gap)
+        val y=icon.top+(icon.height()-span)/2+(child/columns)*(n+gap)
+        return RectF(x,y,x+n,y+n)
+    }
+    private fun sortMini(id:String,bounds:RectF):SortSprite=rasterSort(bounds){c->
+        val info=catalog[id];val pixels=info?.icon
+        if(pixels!=null){paint.alpha=255;paint.shader=null;c.drawBitmap(pixels,null,bounds,paint)}
+        else if(info?.loadingIcon==true)fill(c,bounds,bounds.width()*.22f,0x38FFFFFF)
+        else glyph(c,info?.glyph?:"✦",bounds.centerX(),bounds.centerY(),bounds.width()*.7f)
+    }
+    fun animateSmartSort(before:Workspace,after:Workspace){
+        stopSmartSortMotion()
+        if(reduced||previewMode||width<=0||height<=0||!isAttachedToWindow||before.json()==after.json())return
+        if(android.os.Build.VERSION.SDK_INT>=26&&!ValueAnimator.areAnimatorsEnabled())return
+        geometry()
+        val frame=runCatching{
+            val visual=SortVisualPlanner.plan(before,after)
+            val old=before.pages[before.active.coerceIn(0,before.pages.lastIndex)]
+            val fresh=after.pages[after.active.coerceIn(0,after.pages.lastIndex)]
+            val hidden=visual.flights.filter{it.fromChild>=0}.groupBy{it.from}
+                .mapValues{entry->entry.value.mapTo(hashSetOf()){it.id}}
+            val still=visual.stationary.mapNotNull{i->old[i]?.let{sortCell(it,i)}}
+            val leaving=visual.departures.mapNotNull{i->old[i]?.let{sortCell(it,i,hidden[i].orEmpty())}}
+            val arriving=visual.arrivals.mapNotNull{i->fresh[i]?.let{sortCell(it,i)}}
+            val paths=visual.flights.mapIndexedNotNull{index,flight->
+                val start=old[flight.from]?:return@mapIndexedNotNull null
+                val sprite=if(flight.fromChild<0)sortCell(start,flight.from) else{
+                    val f=start as? Item.Folder?:return@mapIndexedNotNull null
+                    sortMini(flight.id,sortMiniBounds(f,flight.from,flight.fromChild))
+                }
+                val destCell=cell(flight.to)
+                val destIcon=cellIconBounds(destCell)
+                val end=if(flight.intoFolder)destIcon else if(flight.fromChild<0)destCell else destIcon
+                val endScale=if(flight.intoFolder)(destIcon.width()*.23f/sprite.bounds.width().coerceAtLeast(1f)).coerceIn(.08f,1f)
+                    else if(flight.fromChild>=0)(destIcon.width()/sprite.bounds.width().coerceAtLeast(1f)).coerceAtLeast(1f) else 1f
+                SortPath(sprite,end.centerX(),end.centerY(),endScale,flight.intoFolder,index)
+            }
+            if(leaving.isEmpty()&&arriving.isEmpty()&&paths.isEmpty())null else SortFrame(still,leaving,arriving,paths)
+        }.getOrNull()?:return
+        handler.removeCallbacks(prewarm)
+        sortFrame=frame
+        sortAnimator=ValueAnimator.ofFloat(0f,1f).apply{
+            duration=720L;interpolator=android.view.animation.LinearInterpolator()
+            addUpdateListener{frame.time=it.animatedValue as Float;invalidate()}
+            addListener(object:AnimatorListenerAdapter(){
+                override fun onAnimationEnd(animation:Animator){
+                    if(sortFrame===frame){sortFrame=null;sortAnimator=null;invalidate();schedulePrewarm()}
+                }
+            })
+            start()
+        }
+        invalidate()
+    }
+    private fun stopSmartSortMotion(){
+        val active=sortFrame!=null
+        sortFrame=null;sortAnimator?.cancel();sortAnimator=null
+        if(active)invalidate()
+    }
+    private fun drawSortSprite(c:Canvas,sprite:SortSprite,x:Float,y:Float,scale:Float=1f,alpha:Float=1f){
+        if(alpha<=.001f)return
+        val w=sprite.bounds.width()*scale/2;val h=sprite.bounds.height()*scale/2
+        sortDest.set(x-w,y-h,x+w,y+h)
+        sortPaint.alpha=(alpha.coerceIn(0f,1f)*255).roundToInt()
+        c.drawBitmap(sprite.pixels,null,sortDest,sortPaint)
+    }
+    private fun drawSortFrame(c:Canvas,frame:SortFrame){
+        val t=frame.time
+        c.save();c.clipRect(grid)
+        for(sprite in frame.still)drawSortSprite(c,sprite,sprite.bounds.centerX(),sprite.bounds.centerY())
+        // Cross-page departures stay at their real source; no fabricated trajectory
+        // from an off-screen page to the current one.
+        val leave=(t/.36f).coerceIn(0f,1f)
+        for(sprite in frame.leaving)drawSortSprite(c,sprite,sprite.bounds.centerX(),sprite.bounds.centerY(),1f-.14f*leave,1f-leave)
+        val arrive=((t-.32f)/.44f).coerceIn(0f,1f)
+        val eased=arrive*arrive*(3f-2f*arrive)
+        for(sprite in frame.arriving)drawSortSprite(c,sprite,sprite.bounds.centerX(),sprite.bounds.centerY(),.78f+.22f*eased,eased)
+        for(path in frame.paths){
+            val start=(path.order%8)*.014f
+            val raw=((t-start)/(.86f-start)).coerceIn(0f,1f)
+            val e=raw*raw*(3f-2f*raw)
+            val sprite=path.sprite
+            val x=sprite.bounds.centerX()+(path.toX-sprite.bounds.centerX())*e
+            val y=sprite.bounds.centerY()+(path.toY-sprite.bounds.centerY())*e
+            val scale=1f+(path.endScale-1f)*e
+            val alpha=if(path.intoFolder)1f-((raw-.70f)/.30f).coerceIn(0f,1f) else 1f
+            drawSortSprite(c,sprite,x,y,scale,alpha)
+        }
+        c.restore()
+    }
     override fun onDraw(c:Canvas){
         super.onDraw(c)
         if(!::model.isInitialized || width<=0 || height<=0)return
@@ -319,6 +439,8 @@ internal class Deck(context:Context):View(context){
         wallArt?.draw(c,width.toFloat(),height.toFloat(),if(reduced)0f else wallTiltX,if(reduced)0f else wallTiltY,true,swipe=if(reduced)0f else swipeParallax(progress,model.pages.size),mode=if(reduced)WallMotionMode.TILT else wallMode,animationTime=if(liveWallEffects&&!reduced&&isShown&&hasWindowFocus())android.os.SystemClock.uptimeMillis() else 0L)
         if(liveWallEffects&&!reduced&&isShown&&hasWindowFocus())postInvalidateDelayed(66L)
         val a=current
+        val sorting=sortFrame
+        if(sorting!=null)drawSortFrame(c,sorting) else{
         // Only nearest 5 surfaces are sampled; no layout or icon decoding on animation frames.
         val id=effects[effect].id
         val radius=when(id){"stack"->1.55f;"fan"->1.6f;"arc"->1.5f;"depth","platforms"->1.45f;"cube","flip","zoom"->1.35f;else->1.25f}
@@ -364,6 +486,7 @@ internal class Deck(context:Context):View(context){
             c.restore()
         }
         c.restore();paint.alpha=255
+        }
         if(!previewMode){
             drawDockLayer(c)
         }
@@ -563,9 +686,9 @@ internal class Deck(context:Context):View(context){
         (model.get(s) as? Item.Folder)?.let{stopFolderSlide(it.apps.size)}
         folderAnchor.set(sourceBounds(s));folderClosing=true;animateReveal(0f);return true
     }
-    fun home(){closeFolder();cancelDrag();goTo(0)}
+    fun home(){stopSmartSortMotion();closeFolder();cancelDrag();goTo(0)}
     fun settle(){
-        ignoreTouchUntilUp=false;gestureActive=false
+        stopSmartSortMotion();ignoreTouchUntilUp=false;gestureActive=false
         if(folderClosing)clearFolder() else{revealAnim?.cancel();revealAnim=null;folderReveal=1f}
         gestureAxis=GestureAxis.UNDECIDED;folderInterrupted=false
         (folder?.let{model.get(it)} as? Item.Folder)?.let{stopFolderSlide(it.apps.size)};folderSwiping=false
@@ -615,6 +738,11 @@ internal class Deck(context:Context):View(context){
     }
     override fun onTouchEvent(ev:MotionEvent):Boolean{
         if(!inputEnabled||!::model.isInitialized)return true
+        if(sortFrame!=null){
+            if(ev.actionMasked==MotionEvent.ACTION_DOWN)ignoreTouchUntilUp=true
+            if(ev.actionMasked==MotionEvent.ACTION_UP||ev.actionMasked==MotionEvent.ACTION_CANCEL)ignoreTouchUntilUp=false
+            return true
+        }
         val x=ev.x;val y=ev.y
         // A second touch during a deferred drop cannot interrupt the original gesture.
         if((dragTurn.pendingDrop!=null||folderDragTurn.pendingDrop!=null||revealAnim?.isRunning==true)&&ev.actionMasked==MotionEvent.ACTION_DOWN)ignoreTouchUntilUp=true
@@ -687,5 +815,5 @@ internal class Deck(context:Context):View(context){
         };return true
     }
     override fun performClick():Boolean{super.performClick();return true}
-    override fun onDetachedFromWindow(){handler.removeCallbacksAndMessages(null);anim?.cancel();folderAnim?.cancel();revealAnim?.cancel();cache.clear();super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){stopSmartSortMotion();handler.removeCallbacksAndMessages(null);anim?.cancel();folderAnim?.cancel();revealAnim?.cancel();cache.clear();super.onDetachedFromWindow()}
 }
