@@ -27,6 +27,7 @@ jobs:
           set -euo pipefail
           apk=native-preview/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$apk" | grep -F "package: name='com.example.flip3dlauncher.testnext' versionCode='335' versionName='3.2.14-TEST-NEXT'"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$apk" | grep -F "application-label:'3D Flip Launcher TEST NEXT'"
       - uses: actions/upload-artifact@v4
         with:
           name: 3D-Flip-Launcher-TEST-NEXT-UnsignedForResigning
