@@ -289,11 +289,27 @@ print(f"Actual sparse sorting entry point: {count} old pages -> {len(occupied)} 
 
 # Explicit flatten action: cancellation leaves layout intact; confirmation
 # creates compact standalone rows with the same inventory and unchanged dock.
+def has_label(label):
+    root=ui_tree()
+    return any(label in (n.get("text",""),n.get("content-desc","")) for n in root.iter("node"))
 def action(name):
-    click_label("Умная сортировка")
-    time.sleep(.4)
-    click_label(name)
-    time.sleep(.5)
+    # Catalog refresh can intentionally defer a rapid re-open after
+    # returning focus. Never click the next action blindly.
+    title={"Разобрать папки":"Разобрать папки?", "Отменить сортировку":"Отменить сортировку?"}.get(name)
+    for _ in range(5):
+        if not has_label(name):
+            click_label("Умная сортировка")
+            time.sleep(1)
+        if not has_label(name):
+            time.sleep(2)
+            continue
+        click_label(name)
+        time.sleep(1)
+        if title is None or has_label(title):
+            return
+        time.sleep(2)
+    capture("smart-action-not-ready")
+    raise AssertionError("Cannot open action: "+name)
 action("Разобрать папки")
 click_label("Отмена")
 time.sleep(.4)
