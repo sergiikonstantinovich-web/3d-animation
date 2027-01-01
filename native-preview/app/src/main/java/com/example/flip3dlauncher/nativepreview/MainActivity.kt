@@ -100,7 +100,7 @@ class MainActivity:Activity(){
         root=FrameLayout(this);setContentView(root)
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
-        wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}.apply{configureAngular(wallpaper.layeredFantasy)}
+        wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}.apply{configureAngular(wallpaper.angularArt)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
         val sortButton=ImageView(this).apply{
@@ -755,11 +755,11 @@ class MainActivity:Activity(){
         if(!::wallpaperMotion.isInitialized)return
         if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
-    private fun applyWallpaper(wall:Wall){
+    private fun applyWallpaper(wall:Wall,neutral:FloatArray?=null){
         val mode=WallMotionMode.defaultFor(wall)
         wallpaper=wall;wallMode=mode
         prefs.edit().putString("native_wallpaper",wall.name).putBoolean("native_system_wallpaper_sync",true).apply()
-        wallpaperMotion.configureAngular(wall.layeredFantasy)
+        wallpaperMotion.configureAngular(wall.angularArt,neutral)
         deck.setWallpaper(wall,mode);updateWallpaperMotion()
         syncSystemWallpaper(wall,includeLock=true)
     }
@@ -784,7 +784,7 @@ class MainActivity:Activity(){
     }
     private fun showWallpapers(){
         finishFolderRename(false);dialog?.dismiss()
-        dialog=WallpaperGallery(this,wallpaper,reduced,applyWall={applyWallpaper(it)})
+        dialog=WallpaperGallery(this,wallpaper,reduced,applyWall={wall,neutral->applyWallpaper(wall,neutral)})
         dialog?.show()
     }
     override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}

@@ -12,7 +12,7 @@ internal class WallpaperGallery(
     private val host:Activity,
     initial:Wall,
     private val reduced:Boolean,
-    private val applyWall:(Wall)->Unit
+    private val applyWall:(Wall,FloatArray?)->Unit
 ):Dialog(host,android.R.style.Theme_Material_NoActionBar){
     private var selected=initial
     private var mode=WallMotionMode.defaultFor(initial)
@@ -39,7 +39,7 @@ internal class WallpaperGallery(
         override fun onDraw(canvas:Canvas){
             super.onDraw(canvas)
             if(emptyCollection())return
-            if(selected.fantasyArt){
+            if(selected.fantasyArt||selected.photorealArt){
                 // Preserve phone-shaped framing in the shorter gallery preview.
                 val w=minOf(width.toFloat(),height*.56f)
                 canvas.save();canvas.translate((width-w)/2f,0f);canvas.clipRect(0f,0f,w,height.toFloat())
@@ -58,7 +58,7 @@ internal class WallpaperGallery(
             return true
         }
         override fun performClick():Boolean{super.performClick();return true}
-        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;motion.configureAngular(w.layeredFantasy);art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;motion.configureAngular(w.angularArt);art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
         fun resetMotion(){pan=0f;xTilt=0f;yTilt=0f;invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){
@@ -145,7 +145,7 @@ internal class WallpaperGallery(
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
         applyButton=action("Применить на рабочий стол и блокировку"){
-            if(!emptyCollection()){applyWall(selected);dismiss()}
+            if(!emptyCollection()){applyWall(selected,motion.neutralPose());dismiss()}
         }.apply{background=shape(0xff3d637e.toInt())}
         root.addView(applyButton,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})
         setContentView(root)

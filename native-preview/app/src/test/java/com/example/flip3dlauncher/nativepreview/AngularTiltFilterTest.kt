@@ -17,6 +17,12 @@ class AngularTiltFilterTest {
         pose(f,0f);assertEquals(0f,f.y,.002f)
         pose(f,-16f);assertTrue(f.y<-.98f)
     }
+    @Test fun galleryNeutralTransfersToHomeBeforeFirstSensorEvent(){
+        val preview=AngularTiltFilter();pose(preview,10f,4);pose(preview,28f)
+        val home=AngularTiltFilter();home.seed(preview.neutralPose()!!)
+        pose(home,28f);assertTrue(home.y>.98f)
+        pose(home,10f);assertEquals(0f,home.y,.002f)
+    }
     @Test fun calibratesAtActualComfortablePoseAndRejectsNoise(){
         val f=AngularTiltFilter();pose(f,25f,4);assertEquals(0f,f.y,0f)
         pose(f,26f);assertEquals(0f,f.y,.001f)

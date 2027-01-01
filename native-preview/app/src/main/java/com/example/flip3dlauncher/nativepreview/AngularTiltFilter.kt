@@ -12,6 +12,14 @@ internal class AngularTiltFilter {
     var x=0f;private set
     var y=0f;private set
     fun reset(){samples=0;sumX=0f;sumY=0f;sumZ=0f;baseRoll=0f;basePitch=0f;ready=false;x=0f;y=0f}
+    /** Copy the calibrated orientation between gallery and applied desktop. */
+    fun neutralPose():FloatArray?=if(samples>0)floatArrayOf(sumX,sumY,sumZ) else null
+    fun seed(pose:FloatArray){
+        if(pose.size!=3||pose.any{!it.isFinite()})return
+        val norm=sqrt(pose[0]*pose[0]+pose[1]*pose[1]+pose[2]*pose[2]);if(norm<.5f||!norm.isFinite())return
+        reset();sumX=pose[0]/norm;sumY=pose[1]/norm;sumZ=pose[2]/norm;samples=4
+        baseRoll=roll(sumX,sumY,sumZ);basePitch=pitch(sumY,sumZ);ready=true
+    }
     private fun roll(x:Float,y:Float,z:Float)=atan2(x,sqrt(y*y+z*z))
     private fun pitch(y:Float,z:Float)=atan2(z,y)
     private fun response(delta:Float):Float{

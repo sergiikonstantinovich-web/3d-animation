@@ -299,9 +299,9 @@ time.sleep(5)
 assert node_click("Обои",True), "Wallpaper header missing"
 assert node_click("Фотореализм"), "Fourth collection missing"
 empty=ui_tree()
-assert any(n.get("text","")=="Пока здесь нет обоев" for n in empty.iter("node"))
-assert any(n.get("text","")=="Применить на рабочий стол и блокировку" and n.get("enabled")=="false" for n in empty.iter("node"))
-capture("10-photorealism-empty")
+assert any(n.get("text","")=="Между станциями" for n in empty.iter("node"))
+assert any(n.get("text","")=="Применить на рабочий стол и блокировку" and n.get("enabled")=="true" for n in empty.iter("node"))
+capture("10-photorealism-subway")
 assert node_click("Фэнтези"), "Fantasy collection missing"
 capture("11-moon-heroine-retained")
 def select_wall(name):
@@ -325,4 +325,4 @@ except Exception as exc:
     print("Sensor injection unsupported:",type(exc).__name__)
 assert select_wall("Вестница рассвета"), "Angel missing"
 capture("15-dawn-herald")
-print("Actual gallery smoke: four categories, disabled empty photo apply, old Moon retained, all three new art previews opened.")
+print("Actual gallery smoke: four categories, photo portrait and enabled Apply, old Moon retained, all three new art previews opened.")
