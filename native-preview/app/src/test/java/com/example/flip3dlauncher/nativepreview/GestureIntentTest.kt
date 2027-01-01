@@ -4,14 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GestureIntentTest {
-    @Test fun horizontalGestureCannotBecomeDrawerOnDiagonalRelease(){
+    @Test fun horizontalAndVerticalGestureAxesRemainLocked(){
         val axis=GestureIntent.choose(GestureAxis.UNDECIDED,40f,8f,10f)
         assertEquals(GestureAxis.HORIZONTAL,axis)
         assertEquals(axis,GestureIntent.choose(axis,35f,120f,10f))
-        assertFalse(GestureIntent.opensDrawer(axis,35f,120f,45f))
         val vertical=GestureIntent.choose(GestureAxis.UNDECIDED,5f,50f,10f)
-        assertTrue(GestureIntent.opensDrawer(vertical,8f,120f,45f))
-        assertFalse(GestureIntent.opensDrawer(vertical,110f,100f,45f))
+        assertEquals(GestureAxis.VERTICAL,vertical)
+        assertEquals(vertical,GestureIntent.choose(vertical,110f,5f,10f))
         assertEquals(GestureAxis.UNDECIDED,GestureIntent.choose(GestureAxis.UNDECIDED,20f,22f,10f))
     }
     @Test fun edgeBandsEnterAndLeaveWithHysteresisOnBothSides(){

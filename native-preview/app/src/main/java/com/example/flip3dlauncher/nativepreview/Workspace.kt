@@ -79,6 +79,10 @@ internal class Workspace {
         if(src==dst || (src.page==dst.page && src.index==dst.index))return false
         if(dst.page==-1 && dst.index !in dock.indices || dst.page>=0 && (dst.page !in pages.indices || dst.index !in 0 until PAGE_SIZE) || dst.page < -1)return false
         val other=get(dst)
+        // Two complete desktop folders exchange slots, never merge or rebuild contents.
+        if(src.page>=0&&dst.page>=0&&src.child<0&&item is Item.Folder&&other is Item.Folder){
+            set(src,other);set(dst,item);prune();return true
+        }
         if(item is Item.Folder && dst.page>=0 && other!=null)return false
         if(dst.page==-1 && other!=null && other !is Item.Folder && src.child>=0 && pages.size>=MAX_PAGES && pages.none{it.contains(null)})return false
         take(src)

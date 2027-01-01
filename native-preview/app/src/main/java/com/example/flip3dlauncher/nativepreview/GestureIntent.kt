@@ -3,7 +3,7 @@ package com.example.flip3dlauncher.nativepreview
 import kotlin.math.abs
 import kotlin.math.min
 
-/** One gesture has one axis; a diagonal or reversal cannot open the drawer accidentally. */
+/** One gesture has one axis; diagonal motion or reversal cannot steal page gestures. */
 internal enum class GestureAxis { UNDECIDED, HORIZONTAL, VERTICAL }
 internal object GestureIntent {
     fun choose(current:GestureAxis,dx:Float,dy:Float,slop:Float):GestureAxis {
@@ -12,9 +12,6 @@ internal object GestureIntent {
         if(abs(dy)>slop&&abs(dy)>abs(dx)*1.45f)return GestureAxis.VERTICAL
         return GestureAxis.UNDECIDED
     }
-    fun opensDrawer(axis:GestureAxis,dx:Float,dy:Float,minimum:Float)=
-        axis==GestureAxis.VERTICAL&&abs(dy)>minimum&&abs(dy)>abs(dx)*1.45f
-
     /** Hysteresis: enter on a wider band, leave only farther inside. Dwell is owned by Deck. */
     fun edge(x:Float,left:Float,right:Float,previous:Int,enter:Float,leave:Float):Int {
         val maxBand=(right-left)/3f

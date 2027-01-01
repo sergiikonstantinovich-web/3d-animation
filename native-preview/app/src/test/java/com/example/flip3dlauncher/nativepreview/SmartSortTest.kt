@@ -279,6 +279,34 @@ class SmartSortTest {
             assertFalse(FolderPaging.ownsDrag(total,false,false))
         }
     }
+    @Test fun wholeDesktopFoldersSwapWithoutMergingOrLosingMetadata(){
+        val w=Workspace()
+        val a=Item.Folder("alpha","Первая",mutableListOf("a2","a1","a3"))
+        val b=Item.Folder("beta","Вторая",mutableListOf("b1","b2"))
+        w.pages[0][0]=a;w.pages[0][1]=b
+        w.pages.add(w.blank());w.pages[1][5]=Item.App("pinned")
+        w.dock[3]=Item.App("dock")
+        val ids=SmartSorter.allIds(w).toSet()
+        assertTrue(w.move(Slot(0,0),Slot(0,1)))
+        assertSame(b,w.get(Slot(0,0)));assertSame(a,w.get(Slot(0,1)))
+        assertTrue(w.move(Slot(0,1),Slot(1,0))) // move into blank
+        assertTrue(w.move(Slot(0,0),Slot(1,0))) // swap across pages
+        assertSame(a,w.get(Slot(0,0)));assertSame(b,w.get(Slot(1,0)))
+        assertEquals(listOf("a2","a1","a3"),a.apps)
+        assertEquals(listOf("b1","b2"),b.apps)
+        assertEquals("Первая",a.title);assertEquals("Вторая",b.title)
+        assertFalse(w.move(Slot(0,0),Slot(1,5))) // folder onto individual: unchanged
+        assertEquals(Item.App("pinned"),w.get(Slot(1,5)))
+        assertEquals(Item.App("dock"),w.dock[3])
+        assertEquals(ids,SmartSorter.allIds(w).toSet())
+        assertEquals(ids.size,SmartSorter.allIds(w).size)
+        val saved=w.json()
+        val restored=Workspace().apply{reconcile(ids,emptyList(),saved)}
+        assertEquals(saved,restored.json())
+        // The separate app-to-folder path still appends as before.
+        assertTrue(restored.move(Slot(1,5),Slot(0,0)))
+        assertEquals(listOf("a2","a1","a3","pinned"),(restored.get(Slot(0,0)) as Item.Folder).apps)
+    }
     @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
         val apps=sample();val w=setup(apps);val before=w.json()
         assertNull(SmartSorter.plan(w,apps+apps.first()))

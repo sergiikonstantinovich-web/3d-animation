@@ -21,7 +21,6 @@ internal class Deck(context:Context):View(context){
     var onOpen:(String)->Unit={}
     var onChanged:()->Unit={}
     var onLayoutChanged:()->Unit={}
-    var onDrawer:()->Unit={}
     var onRename:(Slot)->Unit={}
     var onAdd:(Slot)->Unit={}
     var inputEnabled=true
@@ -679,7 +678,6 @@ internal class Deck(context:Context):View(context){
                     pending=null;return true
                 }
                 if(swiping){val dx=x-downX;goTo(if(abs(dx)>width*.18f)startProgress.roundToInt()+if(dx<0)1 else -1 else current)}
-                else if(!previewMode&&moved&&GestureIntent.opensDrawer(gestureAxis,x-downX,y-downY,dp(45f)))onDrawer()
                 else if(!moved&&!previewMode){if(abs(y-desktopDotsY())<min(dp(10f),(dockRect.top-grid.bottom).coerceAtLeast(1f)*.45f)){val step=min(dp(13f),(width-dp(20f))/max(1,count));goTo(((x-width/2)/step+(count-1)/2f).roundToInt())}
                     else hit(x,y)?.let{s->when(val v=model.get(s)){is Item.App->onOpen(v.id);is Item.Folder->{openFolder(s)};else->{}}}}
                 pending=null;performClick();return true}

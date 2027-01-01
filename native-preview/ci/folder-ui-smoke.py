@@ -177,6 +177,67 @@ assert folder_members(layout(read_prefs()))==expected
 print("Actual touch path: both outward side releases retained folder; right/left page turns, exact order after restart, vertical exit and return verified.")
 
 
+# Verify the new top-level folder swap via actual desktop DND, plus both
+# vertical swipe directions and the sole header entry point for the drawer.
+root=read_prefs()
+swap_layout=layout(root)
+all_current=set(x for p in swap_layout["pages"] for item in p["apps"] for x in all_ids(item))
+all_current |= set(x for item in swap_layout["dock"] for x in all_ids(item))
+dock_ids=set(x for item in swap_layout["dock"] for x in all_ids(item))
+folder_a={"type":"folder","id":"ci_swap_a","title":"Первая","apps":[{"packageName":id} for id in FIXTURES[:9]]}
+folder_b={"type":"folder","id":"ci_swap_b","title":"Вторая","apps":[{"packageName":id} for id in FIXTURES[9:]]}
+swap_items=[folder_a,folder_b]+[{"packageName":id} for id in sorted(all_current-dock_ids-set(FIXTURES))]
+swap_pages=[]
+for p in range(0,len(swap_items),24):
+    batch=swap_items[p:p+24]
+    swap_pages.append({"name":f"Экран {p//24+1}","apps":batch+[None]*(24-len(batch))})
+swap_layout.update({"active":0,"pages":swap_pages})
+root.find("string[@name='workspace_layout_v1']").text=json.dumps(swap_layout,ensure_ascii=False,separators=(",",":"))
+adb("shell","am","force-stop",PKG)
+adb("shell",f"run-as {PKG} sh -c 'cat > {PREFS}'",input=ET.tostring(root,encoding="utf-8",xml_declaration=True))
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(5)
+assert layout(read_prefs())["pages"][0]["apps"][:2]==[folder_a,folder_b]
+desktop_x1=x1+15*DENSITY+cell_width/2
+desktop_x2=desktop_x1+cell_width
+desktop_y=y1+grid_top+cell_height/2
+capture("07-swap-before")
+motion("DOWN",desktop_x1,desktop_y)
+time.sleep(.45)
+motion("MOVE",desktop_x2,desktop_y)
+time.sleep(.12)
+motion("UP",desktop_x2,desktop_y)
+time.sleep(.7)
+assert layout(read_prefs())["pages"][0]["apps"][:2]==[folder_b,folder_a]
+capture("08-swap-after")
+def ui_tree():
+    adb("shell","uiautomator","dump","--compressed","/sdcard/check.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/check.xml"))
+def drawer_open():
+    return any(n.get("text","")=="Приложения" for n in ui_tree().iter("node"))
+# Both gestures are genuine vertical movements inside the grid, not the header/dock.
+middle_x=x1+w/2
+top_y=y1+grid_top+cell_height
+bottom_y=y1+grid_bottom-cell_height
+for first,last in [(bottom_y,top_y),(top_y,bottom_y)]:
+    adb("shell","input","swipe",str(round(middle_x)),str(round(first)),str(round(middle_x)),str(round(last)),"240")
+    time.sleep(.35)
+    assert not drawer_open(), "Vertical swipe opened the drawer"
+    assert layout(read_prefs())["pages"][0]["apps"][:2]==[folder_b,folder_a]
+header=next(n for n in ui_tree().iter("node") if "Приложения" in n.get("text","") and n.get("text","")!="Приложения")
+a,b,c,d=map(int,re.findall(r"\d+",header.get("bounds","")))
+tap((a+c)/2,(b+d)/2)
+time.sleep(.6)
+assert drawer_open(), "Header no longer opens the drawer"
+capture("09-header-drawer")
+adb("shell","input","keyevent","4")
+time.sleep(.4)
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(5)
+assert layout(read_prefs())["pages"][0]["apps"][:2]==[folder_b,folder_a]
+print("Actual desktop folder swap preserved exact identities, titles, contents; both vertical swipes left drawer closed, header opened drawer, restart verified.")
+
 # Optional clean, synthetic-fixture screenshots for the separate promotional task.
 # Core gesture assertions above are independent of this extra capture.
 try:
