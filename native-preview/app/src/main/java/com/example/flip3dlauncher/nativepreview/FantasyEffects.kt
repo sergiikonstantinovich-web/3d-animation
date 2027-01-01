@@ -9,9 +9,11 @@ internal object FantasyMotion {
     private fun finite(v:Float)=if(v.isFinite())v.coerceIn(-1f,1f) else 0f
     private fun smooth(v:Float):Float{val t=v.coerceIn(0f,1f);return t*t*(3f-2f*t)}
     private fun magnitude(x:Float,y:Float)=sqrt(finite(x)*finite(x)+finite(y)*finite(y)).coerceAtMost(1f)
-    fun moonRed(y:Float)=smooth(finite(y))
-    fun spearGlow(x:Float,y:Float)=smooth(magnitude(x,y))
-    fun flowStrength(x:Float,y:Float)=.46f+.54f*smooth(magnitude(x,y))
+    fun moonRed(y:Float)=smooth(abs(finite(y)))
+    fun spearGlow(x:Float,y:Float)=smooth(magnitude(x,y)*1.4f)
+    fun capeSheen(x:Float,y:Float)=spearGlow(x,y)
+    fun capePhase(x:Float,y:Float):Float{val value=.5f+finite(x)*.34f+finite(y)*.22f;return (value-floor(value)).coerceIn(0f,.999f)}
+    fun flowStrength(x:Float,y:Float)=.72f+.28f*smooth(magnitude(x,y)*1.25f)
     fun flowPhase(timeMs:Long,x:Float,y:Float,period:Long):Float{
         val value=(timeMs%period).toFloat()/period+finite(y)*.42f+finite(x)*.14f
         return value-floor(value)
@@ -22,26 +24,22 @@ internal object FantasyMotion {
 internal class FantasyEffects(private val resources:Resources,private val wall:Wall){
     private fun bitmap(id:Int)=BitmapFactory.decodeResource(resources,id)?.also{it.prepareToDraw()}
     private val spear=if(wall==Wall.ASTRAL_SENTINEL)bitmap(R.drawable.fantasy_knight_spear) else null
+    private val cape=if(wall==Wall.ASTRAL_SENTINEL)bitmap(R.drawable.fantasy_knight_cape) else null
     private val moon=if(wall==Wall.EMBER_SOVEREIGN)bitmap(R.drawable.fantasy_demon_moon) else null
     private val lava=if(wall==Wall.EMBER_SOVEREIGN)bitmap(R.drawable.fantasy_demon_lava) else null
     private val blade=if(wall==Wall.EMBER_SOVEREIGN)bitmap(R.drawable.fantasy_demon_blade) else null
-    private val occlusion=when(wall){
-        Wall.ASTRAL_SENTINEL->bitmap(R.drawable.fantasy_knight_occlusion)
-        Wall.EMBER_SOVEREIGN->bitmap(R.drawable.fantasy_demon_occlusion)
-        else->null
-    }
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst=RectF();private val src=Rect()
+    private val additive=PorterDuffXfermode(PorterDuff.Mode.ADD)
+    private val flamePath=Path()
     // Same portrait cover/registration as WallArt's 480×900 raster canvas.
-    private val cover=900f*941f/1672f/480f
-    private val offset=(1f-cover)/2f
-    private fun px(target:RectF,x:Float)=target.left+(offset+x/941f*cover)*target.width()
+    private fun px(target:RectF,x:Float)=target.left+x/941f*target.width()
     private fun py(target:RectF,y:Float)=target.top+y/1672f*target.height()
     private fun region(target:RectF,l:Float,t:Float,r:Float,b:Float){dst.set(px(target,l),py(target,t),px(target,r),py(target,b))}
-    private fun overlay(c:Canvas,b:Bitmap?,target:RectF,l:Float,t:Float,r:Float,bot:Float,alpha:Float){
+    private fun overlay(c:Canvas,b:Bitmap?,target:RectF,l:Float,t:Float,r:Float,bot:Float,alpha:Float,light:Boolean=false){
         if(b==null||alpha<=.001f)return
         region(target,l,t,r,bot);paint.shader=null;paint.alpha=(alpha.coerceIn(0f,1f)*255).roundToInt()
-        c.drawBitmap(b,null,dst,paint);paint.alpha=255
+        paint.xfermode=if(light)additive else null;c.drawBitmap(b,null,dst,paint);paint.xfermode=null;paint.alpha=255
     }
     /** Four pre-masked frames, cross-faded without per-frame bitmap creation or blur. */
     private fun atlas(c:Canvas,b:Bitmap?,target:RectF,l:Float,t:Float,r:Float,bot:Float,phase:Float,strength:Float){
@@ -55,41 +53,46 @@ internal class FantasyEffects(private val resources:Resources,private val wall:W
             paint.shader=null;paint.alpha=(alpha.coerceIn(0f,1f)*255).roundToInt()
             c.drawBitmap(b,src,dst,paint)
         }
-        render(a,(1-fraction)*strength);render((a+1)%4,fraction*strength);paint.alpha=255
+        paint.xfermode=additive;render(a,(1-fraction)*strength);render((a+1)%4,fraction*strength);paint.xfermode=null;paint.alpha=255
     }
     fun drawBackground(c:Canvas,target:RectF,x:Float,y:Float,time:Long){
         if(wall!=Wall.EMBER_SOVEREIGN)return
         overlay(c,moon,target,605f,20f,875f,300f,FantasyMotion.moonRed(y))
         if(time!=0L||abs(x)+abs(y)>.001f)
-            atlas(c,lava,target,570f,350f,941f,1480f,FantasyMotion.flowPhase(time,x,y,1600L),FantasyMotion.flowStrength(x,y))
+            atlas(c,lava,target,570f,350f,941f,1480f,FantasyMotion.flowPhase(time,x,y,960L),FantasyMotion.flowStrength(x,y))
     }
     fun drawHero(c:Canvas,target:RectF,x:Float,y:Float,time:Long){
         when(wall){
-            Wall.ASTRAL_SENTINEL->overlay(c,spear,target,0f,0f,941f,1672f,FantasyMotion.spearGlow(x,y))
+            Wall.ASTRAL_SENTINEL->{
+                overlay(c,spear,target,0f,0f,941f,1672f,FantasyMotion.spearGlow(x,y),light=true)
+                // Localized blue/silver fabric sheen, swept by tilt; the cape geometry,
+                // armor, spear, feet and ground remain one stationary silhouette.
+                atlas(c,cape,target,0f,470f,420f,1260f,FantasyMotion.capePhase(x,y),FantasyMotion.capeSheen(x,y))
+            }
             Wall.EMBER_SOVEREIGN->if(time!=0L||abs(x)+abs(y)>.001f){
-                val phase=FantasyMotion.flowPhase(time,x,y,1070L);val power=FantasyMotion.flowStrength(x,y)
+                val phase=FantasyMotion.flowPhase(time,x,y,740L);val power=FantasyMotion.flowStrength(x,y)
                 atlas(c,blade,target,720f,910f,941f,1672f,phase,power)
-                for(i in 0 until 8){
+                paint.xfermode=additive
+                for(i in 0 until 10){
                     val timePart=(phase+i*.173f)%1f
                     val ex=810f+i*5f+sin(timePart*6.28f+i)*11f+x*12f
                     val ey=1500f-i*53f-timePart*68f
-                    val alpha=((1f-timePart)*power*175).roundToInt().coerceIn(0,255)
+                    val alpha=((1f-timePart)*power*225).roundToInt().coerceIn(0,255)
                     paint.color=Color.argb(alpha,255,105+(i%3)*35,24)
-                    c.drawCircle(px(target,ex),py(target,ey),target.width()*(.0017f+(i%3)*.0007f),paint)
+                    c.drawCircle(px(target,ex),py(target,ey),target.width()*(.0025f+(i%3)*.001f),paint)
                     paint.color=Color.argb(alpha/2,255,220,105)
                     c.drawCircle(px(target,ex),py(target,ey),target.width()*.0008f,paint)
                 }
-                paint.alpha=255
+                // Short flame tongues rise directly from the glowing blade, not from a screen-fixed overlay.
+                for(i in 0 until 8){
+                    val t=(phase+i*.137f)%1f;val sy=1050f+i*72f;val sx=810f+(sy-950f)*.043f
+                    val bx=px(target,sx);val by=py(target,sy);val ww=target.width()*(.004f+t*.004f);val hh=target.height()*(.012f+t*.015f)
+                    flamePath.reset();flamePath.moveTo(bx-ww,by);flamePath.cubicTo(bx-ww*1.6f,by-hh*.42f,bx+ww*sin(t*6.28f+i),by-hh*.7f,bx+ww*.3f,by-hh);flamePath.cubicTo(bx+ww*1.8f,by-hh*.45f,bx+ww,by-hh*.1f,bx+ww,by);flamePath.close()
+                    paint.color=Color.argb((150*power*(1-t*.45f)).roundToInt(),255,78,10);c.drawPath(flamePath,paint)
+                    paint.color=Color.argb((130*power).roundToInt(),255,190,42);c.drawCircle(bx,by-hh*.22f,ww*.55f,paint)
+                }
+                paint.xfermode=null;paint.alpha=255
             }
-            else->Unit
-        }
-    }
-    fun drawOcclusion(c:Canvas,backgroundTarget:RectF){
-        // Architecture stays on the background transform, covering the hero
-        // correctly without two separately moving copies of the same rock.
-        when(wall){
-            Wall.ASTRAL_SENTINEL->overlay(c,occlusion,backgroundTarget,0f,1060f,941f,1672f,1f)
-            Wall.EMBER_SOVEREIGN->overlay(c,occlusion,backgroundTarget,0f,1250f,941f,1672f,1f)
             else->Unit
         }
     }

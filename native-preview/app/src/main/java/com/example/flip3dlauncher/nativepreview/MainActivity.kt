@@ -100,7 +100,7 @@ class MainActivity:Activity(){
         root=FrameLayout(this);setContentView(root)
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(effect,palette,reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
-        wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}
+        wallpaperMotion=WallpaperMotion(this){x,y->deck.setWallpaperTilt(x,y)}.apply{configureAngular(wallpaper.layeredFantasy)}
         if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
         val sortButton=ImageView(this).apply{
@@ -757,6 +757,7 @@ class MainActivity:Activity(){
         val mode=WallMotionMode.defaultFor(wall)
         wallpaper=wall;wallMode=mode
         prefs.edit().putString("native_wallpaper",wall.name).putBoolean("native_system_wallpaper_sync",true).apply()
+        wallpaperMotion.configureAngular(wall.layeredFantasy)
         deck.setWallpaper(wall,mode);updateWallpaperMotion()
         syncSystemWallpaper(wall,includeLock=true)
     }

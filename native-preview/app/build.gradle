@@ -9,8 +9,8 @@ android {
         applicationId 'com.example.flip3dlauncher'
         minSdk 24
         targetSdk 34
-        versionCode 334
-        versionName '3.2.13'
+        versionCode 335
+        versionName '3.2.14'
     }
     buildTypes {
         debug {

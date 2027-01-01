@@ -58,7 +58,7 @@ internal class WallpaperGallery(
             return true
         }
         override fun performClick():Boolean{super.performClick();return true}
-        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;motion.configureAngular(w.layeredFantasy);art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
         fun resetMotion(){pan=0f;xTilt=0f;yTilt=0f;invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){

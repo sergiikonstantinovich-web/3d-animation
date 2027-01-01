@@ -62,8 +62,16 @@ internal class WallpaperMotion(private val context:Context,private val changed:(
     private val manager=context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val sensor=manager.getDefaultSensor(Sensor.TYPE_GRAVITY)?:manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val filter=TiltFilter()
+    private val angular=AngularTiltFilter()
+    private var useAngular=false
+    private var lastRotation:Int?=null
     private var active=false
-    fun start(){if(active||sensor==null)return;filter.reset();changed(0f,0f);active=manager.registerListener(this,sensor,33000)}
+    /** Switching a fantasy scene establishes a fresh neutral pose. Legacy paths are unchanged. */
+    fun configureAngular(enabled:Boolean){
+        if(useAngular==enabled&&!enabled)return
+        useAngular=enabled;filter.reset();angular.reset();lastRotation=null;changed(0f,0f)
+    }
+    fun start(){if(active||sensor==null)return;filter.reset();angular.reset();lastRotation=null;changed(0f,0f);active=manager.registerListener(this,sensor,33000)}
     fun stop(){if(active)manager.unregisterListener(this);active=false}
     override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int){}
     @Suppress("DEPRECATION")
@@ -72,7 +80,12 @@ internal class WallpaperMotion(private val context:Context,private val changed:(
         val x=event.values[0];val y=event.values[1]
         val rotation=(context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
         val (gx,gy)=when(rotation){Surface.ROTATION_90->-y to x;Surface.ROTATION_180->-x to -y;Surface.ROTATION_270->y to -x;else->x to y}
-        if(filter.sample(gx,gy))changed(filter.x,filter.y)
+        if(useAngular){
+            if(event.values.size<3)return
+            if(lastRotation!=null&&lastRotation!=rotation){angular.reset();changed(0f,0f)}
+            lastRotation=rotation
+            if(angular.sample(gx,gy,event.values[2]))changed(angular.x,angular.y)
+        }else if(filter.sample(gx,gy))changed(filter.x,filter.y)
     }
 }
 
@@ -81,10 +94,13 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private val layers=ArrayList<Bitmap>(3)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val target=RectF()
-    private val fantasyBackgroundTarget=RectF()
     private var fantasyEffects:FantasyEffects?=null
-    private val depths=floatArrayOf(.012f,.033f,.061f)
-    private val width=if(wall.swipeOnly&&wall!=Wall.LIGHT_ELEVATOR&&wall!=Wall.ASTRAL_DISC)960f else 480f;private val height=if(wall==Wall.LIGHT_ELEVATOR)1800f else 900f
+    private val depths=when(wall){
+        Wall.ASTRAL_SENTINEL,Wall.EMBER_SOVEREIGN->floatArrayOf(.012f,0f,.006f) // far scenery only; grounded near plane stays fixed
+        Wall.DAWN_HERALD->floatArrayOf(.006f,.018f,.010f)
+        else->floatArrayOf(.012f,.033f,.061f)
+    }
+    private val width=if(wall.swipeOnly&&wall!=Wall.LIGHT_ELEVATOR&&wall!=Wall.ASTRAL_DISC)960f else 480f;private val height=when{wall.layeredFantasy->480f*1672f/941f;wall==Wall.LIGHT_ELEVATOR->1800f;else->900f}
     private fun color(s:String)=Color.parseColor(s)
     private fun solid(s:String){paint.shader=null;paint.color=color(s);paint.style=Paint.Style.FILL}
     private fun grad(x:Float,y:Float,x2:Float,y2:Float,vararg s:String){paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.shader=LinearGradient(x,y,x2,y2,s.map(::color).toIntArray(),null,Shader.TileMode.CLAMP)}
@@ -142,8 +158,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     }
     private fun fantasyArtwork(background:Int,hero:Int){
         // All approved portraits share their registered full canvas; cover without distortion.
-        val artWidth=height*941f/1672f
-        val art=RectF((width-artWidth)/2f,0f,(width+artWidth)/2f,height)
+        val art=RectF(0f,0f,width,height)
         layer{c->illustration(c,background,art)}
         layer{c->illustration(c,hero,art)}
         layer{c->FantasyEffects.foreground(c,wall,width,height)}
@@ -351,7 +366,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             val maxAngle=abs(layerRotation(mode,1f,i))*PI/180
             val coverW=if(mode==WallMotionMode.ROTATE)(w*cos(maxAngle)+h*sin(maxAngle)).toFloat() else w
             val coverH=if(mode==WallMotionMode.ROTATE)(h*cos(maxAngle)+w*sin(maxAngle)).toFloat() else h
-            val scale=max(coverW/b.width,coverH/b.height)*(if(wall.layeredFantasy)1.14f else 1.20f)*layerZoom(mode,swipe,i)
+            val scale=max(coverW/b.width,coverH/b.height)*(if(wall.layeredFantasy)1.05f else 1.20f)*layerZoom(mode,swipe,i)
             val bw=b.width*scale;val bh=b.height*scale
             val depth=depths[i]
             val dx=when(mode){
@@ -365,15 +380,29 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
                 WallMotionMode.DIAGONAL->layerPan(-swipe,bh-h,i)
                 else->0f
             }
-            val framing=if(wall==Wall.EMBER_SOVEREIGN)h*.04f else 0f // keep the eclipse visible near the top
-            target.set((w-bw)/2+dx,(h-bh)/2+dy+framing,(w+bw)/2+dx,(h+bh)/2+dy+framing)
+            // New portrait framing is source-ratio, with only 5% overscan. Bias
+            // demon slightly toward the right-hand eclipse/sword when there is safe slack.
+            val frameX=if(wall==Wall.EMBER_SOVEREIGN)-min(w*.055f,max(0f,(bw-w)/2f-w*.013f)) else 0f
+            val frameY=if(wall==Wall.EMBER_SOVEREIGN)min(h*.018f,max(0f,(bh-h)/2f-h*.013f)) else 0f
+            target.set((w-bw)/2+dx+frameX,(h-bh)/2+dy+frameY,(w+bw)/2+dx+frameX,(h+bh)/2+dy+frameY)
+            if(i==1&&wall==Wall.DAWN_HERALD){
+                // An angel may float; her figure is another 9% farther away.
+                val cx=target.centerX();val cy=target.centerY();val halfW=target.width()*.455f;val halfH=target.height()*.455f
+                target.set(cx-halfW,cy-halfH,cx+halfW,cy+halfH)
+            }else if(i==1&&wall==Wall.EMBER_SOVEREIGN){
+                // Retreat the entire connected character + ground as one bottom-
+                // anchored plane, only as far as it still covers the viewport width.
+                val factor=max(.9f,((w+2*abs(frameX))/bw).coerceAtMost(1f))
+                val cx=target.centerX();val bottom=target.bottom;val half=target.width()*factor/2f
+                target.set(cx-half,bottom-target.height()*factor,cx+half,bottom)
+            }
             paint.shader=null;paint.alpha=255;paint.isFilterBitmap=!wall.pixelPanorama
             if(angle!=0f){c.save();c.rotate(angle,w/2f,h/2f)}
             c.drawBitmap(b,null,target,paint)
             if(angle!=0f)c.restore()
             fantasyEffects?.let{fx->
-                if(i==0){fantasyBackgroundTarget.set(target);fx.drawBackground(c,target,x,y,animationTime)}
-                else if(i==1){fx.drawHero(c,target,x,y,animationTime);fx.drawOcclusion(c,fantasyBackgroundTarget)}
+                if(i==0)fx.drawBackground(c,target,x,y,animationTime)
+                else if(i==1)fx.drawHero(c,target,x,y,animationTime)
             }
             paint.isFilterBitmap=true
         }
