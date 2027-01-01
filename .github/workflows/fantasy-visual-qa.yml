@@ -1,0 +1,64 @@
+name: Fantasy 3.2.14 visual QA
+on:
+  push:
+    branches: [wallpaper-qa-3.2.14-photo]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gallery:
+    if: github.ref == 'refs/heads/wallpaper-qa-3.2.14-photo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact already built TEST APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 30); do
+            if gh run download 53175230899 --repo "${{ github.repository }}" --name 3D-Flip-Smart-Sort-TEST --dir /tmp/launcher-apk; then break; fi
+            sleep 10
+          done
+          test -s /tmp/launcher-apk/app-debug.apk
+      - name: Start emulator
+        run: |
+          set -e
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64" "platform-tools" "emulator"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n fantasy-qa --package "system-images;android-34;google_apis;x86_64" --device pixel_2 --force --path "$ANDROID_AVD_HOME/fantasy-qa.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd fantasy-qa -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 2048 -cores 2 >/tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device || { cat /tmp/emulator.log; exit 1; }
+          for i in $(seq 1 150); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell settings put global device_provisioned 1
+          adb shell settings put secure user_setup_complete 1
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 1
+          adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          adb install /tmp/launcher-apk/app-debug.apk
+          adb shell am start -n com.example.flip3dlauncher.dragpreview/com.example.flip3dlauncher.MainActivity
+          sleep 10
+      - name: Verify actual selection, gravity response and applied home
+        run: python3 native-preview/ci/fantasy-visual-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fantasy-visual-qa
+          path: fantasy-qa/*.png
+          if-no-files-found: warn
+          retention-days: 7
