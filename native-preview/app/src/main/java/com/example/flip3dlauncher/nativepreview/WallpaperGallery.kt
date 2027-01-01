@@ -58,7 +58,7 @@ internal class WallpaperGallery(
             return true
         }
         override fun performClick():Boolean{super.performClick();return true}
-        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;moonTilt=0f;motion.configureAngular(w.angularArt,moonEnabled=w==Wall.EMBER_SOVEREIGN);art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
+        fun select(w:Wall){pan=0f;xTilt=0f;yTilt=0f;moonTilt=0f;motion.configureAngular(w.angularArt,moonEnabled=w==Wall.EMBER_SOVEREIGN);if(isShowing&&!reduced){if(w.photorealArt)motion.stop() else motion.start()};art=if(w==Wall.NONE)null else WallArt(resources,w,480);invalidate()}
         fun resetMotion(){pan=0f;xTilt=0f;yTilt=0f;moonTilt=0f;invalidate()}
     }
     override fun onCreate(state:android.os.Bundle?){
@@ -154,7 +154,7 @@ internal class WallpaperGallery(
     }
     private fun update(){
         val empty=emptyCollection()
-        subtitle.text=if(empty)"КОЛЛЕКЦИЯ ПОКА ПУСТА" else if(mode!=WallMotionMode.TILT)"СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ  ·  "+mode.title.uppercase() else "НАКЛОНИТЕ ТЕЛЕФОН  ·  ЖИВЫЕ ОБОИ"
+        subtitle.text=if(empty)"КОЛЛЕКЦИЯ ПОКА ПУСТА" else if(selected.photorealArt)"СТАТИЧНЫЕ ОБОИ" else if(mode!=WallMotionMode.TILT)"СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ  ·  "+mode.title.uppercase() else "НАКЛОНИТЕ ТЕЛЕФОН  ·  ЖИВЫЕ ОБОИ"
         tabs.forEach{(group,tab)->
             tab.background=shape(if(group==collection)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(group==collection)0xff91b7d9.toInt() else 0)
             tab.isSelected=group==collection
@@ -165,7 +165,7 @@ internal class WallpaperGallery(
         preview.contentDescription=if(empty)"В этой коллекции пока нет обоев" else "Живой предпросмотр обоев"
         chips.forEach{(w,t)->t.background=shape(if(w==selected)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(w==selected)0xff91b7d9.toInt() else 0)}
     }
-    override fun onStart(){super.onStart();if(!reduced)motion.start()}
+    override fun onStart(){super.onStart();if(!reduced&&!selected.photorealArt)motion.start()}
     override fun onStop(){motion.stop();super.onStop()}
     override fun dismiss(){motion.stop();super.dismiss()}
 }

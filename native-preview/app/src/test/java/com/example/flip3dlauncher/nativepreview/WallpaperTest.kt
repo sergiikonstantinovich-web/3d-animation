@@ -5,13 +5,14 @@ import org.junit.Test
 
 class WallpaperTest{
     @Test fun allLiveWallsAndThemeRoundTrip(){
-        assertEquals(12,Wall.entries.count{it!=Wall.NONE&&!it.swipeOnly})
-        assertEquals(19,Wall.entries.count{it!=Wall.NONE})
+        assertEquals(13,Wall.entries.count{it!=Wall.NONE&&!it.swipeOnly})
+        assertEquals(20,Wall.entries.count{it!=Wall.NONE})
         assertEquals(7,Wall.entries.count{it.swipeOnly})
         for(w in Wall.entries)assertEquals(w,Wall.from(w.name))
         assertEquals(Wall.NONE,Wall.from("unknown"))
         assertEquals(Wall.ORBIT,Wall.from("ORBIT"))
         assertEquals(Wall.BETWEEN_STATIONS,Wall.from("BETWEEN_STATIONS"))
+        assertEquals(Wall.CITY_HURRIES,Wall.from("CITY_HURRIES"))
     }
     @Test fun swipePanIsBoundedContinuousAndNeutralForOnePage(){
         assertEquals(0f,swipeParallax(0f,1),0f)

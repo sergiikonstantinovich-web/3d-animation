@@ -11,9 +11,11 @@ class WallpaperCollectionTest {
         assertEquals(listOf(Wall.MOON_MAIDEN,Wall.ASTRAL_SENTINEL,Wall.EMBER_SOVEREIGN,Wall.DAWN_HERALD),WallpaperCollection.ART.walls())
         assertEquals("Фэнтези",WallpaperCollection.ART.title)
         assertEquals("Фотореализм",WallpaperCollection.PHOTOREALISM.title)
-        assertEquals(listOf(Wall.BETWEEN_STATIONS),WallpaperCollection.PHOTOREALISM.walls())
-        assertTrue(Wall.BETWEEN_STATIONS.angularArt)
-        assertFalse(Wall.BETWEEN_STATIONS.fantasyArt)
+        assertEquals(listOf(Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES),WallpaperCollection.PHOTOREALISM.walls())
+        for(photo in WallpaperCollection.PHOTOREALISM.walls()){
+            assertFalse(photo.angularArt);assertFalse(photo.fantasyArt);assertFalse(photo.liveFantasyEffects)
+            assertTrue(photo.photorealArt)
+        }
         assertEquals(7,WallpaperCollection.GRAPHICS.walls().count{it!=Wall.NONE})
         assertTrue(WallpaperCollection.GRAPHICS.walls().contains(Wall.NONE))
         assertEquals(listOf(Wall.SKY_ISLANDS,Wall.CRYSTAL_CAVERN,Wall.NEON_RODS,Wall.NEON_RODS_OUT,Wall.LIGHT_ELEVATOR,Wall.HOLO_RIBBONS,Wall.ASTRAL_DISC),WallpaperCollection.SWIPE.walls())

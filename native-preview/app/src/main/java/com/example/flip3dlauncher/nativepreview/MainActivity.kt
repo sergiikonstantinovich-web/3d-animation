@@ -753,7 +753,7 @@ class MainActivity:Activity(){
     }
     private fun updateWallpaperMotion(){
         if(!::wallpaperMotion.isInitialized)return
-        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
+        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!wallpaper.photorealArt&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
     private fun applyWallpaper(wall:Wall,neutral:FloatArray?=null){
         val mode=WallMotionMode.defaultFor(wall)

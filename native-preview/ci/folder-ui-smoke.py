@@ -309,6 +309,12 @@ empty=ui_tree()
 assert any(n.get("text","")=="Между станциями" for n in empty.iter("node"))
 assert any(n.get("text","")=="Применить на рабочий стол и блокировку" and n.get("enabled")=="true" for n in empty.iter("node"))
 capture("10-photorealism-subway")
+for _ in range(4):
+    if node_click("Пока город спешит") and any(n.get("text","")=="Пока город спешит" and n.get("clickable")=="false" for n in ui_tree().iter("node")):break
+    assert node_click("Следующие обои")
+assert any(n.get("text","")=="Пока город спешит" and n.get("clickable")=="false" for n in ui_tree().iter("node"))
+assert any(n.get("text","")=="СТАТИЧНЫЕ ОБОИ" for n in ui_tree().iter("node"))
+capture("10b-photorealism-musician")
 assert node_click("Фэнтези"), "Fantasy collection missing"
 capture("11-moon-heroine-retained")
 def select_wall(name):
