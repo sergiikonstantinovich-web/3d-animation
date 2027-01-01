@@ -16,5 +16,11 @@ internal object FolderPaging {
         val index=page*SIZE+cell
         return if(index<total)Target(index,false) else Target(total-1,true)
     }
+    /**
+     * In a multipage folder, horizontal motion belongs to its pager even outside
+     * the card's side edges. Only crossing a vertical edge exports the child.
+     * A one-page folder retains its original all-sides export behavior.
+     */
+    fun ownsDrag(total:Int,insideX:Boolean,insideY:Boolean)=insideY&&(insideX||count(total)>1)
     fun rows(total:Int)=((total.coerceIn(1,SIZE)+2)/3).coerceIn(1,5)
 }

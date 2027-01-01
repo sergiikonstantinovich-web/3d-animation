@@ -80,9 +80,11 @@ jobs:
           mkdir -p /tmp/fixtures
           keytool -genkeypair -keystore /tmp/fixtures/ephemeral.jks -storepass android -keypass android -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI fixture"
           for i in $(seq -w 0 17); do
+            n=$((10#$i))
+            if [ "$n" -lt 6 ]; then label="Demo Bank $i"; elif [ "$n" -lt 12 ]; then label="Demo AI $i"; else label="Demo Fitness $i"; fi
             cat > /tmp/fixtures/AndroidManifest.xml <<EOF
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.flip.testfixture.app$i">
-            <application android:label="Fixture $i" android:hasCode="false">
+            <application android:label="$label" android:hasCode="false">
               <activity android:name="android.app.Activity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>

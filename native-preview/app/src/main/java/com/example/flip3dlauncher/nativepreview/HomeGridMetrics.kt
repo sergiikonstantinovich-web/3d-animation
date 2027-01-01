@@ -10,6 +10,9 @@ internal object HomeGridMetrics {
     fun baseIconSize(cellWidth:Float,cellHeight:Float,density:Float)=
         min(58f*density,min(cellWidth-6f*density,cellHeight-28f*density)).coerceAtLeast(1f)
     fun iconSize(cellWidth:Float,cellHeight:Float,density:Float)=baseIconSize(cellWidth,cellHeight,density)*.8f
+    /** Dock follows the actual desktop rendering size, not a separate dp constant. */
+    fun dockIconSize(gridCellWidth:Float,gridCellHeight:Float,dockCellWidth:Float,dockCellHeight:Float,density:Float)=
+        min(iconSize(gridCellWidth,gridCellHeight,density),min(dockCellWidth-6f*density,dockCellHeight-18f*density)).coerceAtLeast(.8f)
     fun headerInset(width:Int,height:Int,density:Float):Int{
         val side=side(density)
         val top=top(density)

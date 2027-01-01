@@ -219,14 +219,19 @@ internal class Deck(context:Context):View(context){
     }
     private fun cellIconBounds(cell:RectF,small:Boolean=false,desktop:Boolean=true):RectF{
         val caption=dp(if(small)13f else if(previewMode)20f else 23f)
-        val size=if(!small&&!previewMode)if(desktop)HomeGridMetrics.iconSize(cell.width(),cell.height(),density) else HomeGridMetrics.baseIconSize(cell.width(),cell.height(),density) else min(dp(if(small)51f else 41f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
+        val size=when{
+            small->HomeGridMetrics.dockIconSize(grid.width()/4f,grid.height()/6f,cell.width(),cell.height(),density)
+            previewMode->min(dp(41f),min(cell.width()-dp(6f),cell.height()-caption-dp(5f))).coerceAtLeast(1f)
+            desktop->HomeGridMetrics.iconSize(cell.width(),cell.height(),density)
+            else->HomeGridMetrics.baseIconSize(cell.width(),cell.height(),density)
+        }
         val x=cell.centerX();val y=cell.top+max(0f,(cell.height()-size-caption-dp(3f))/2)
         return RectF(x-size/2,y,x+size/2,y+size)
     }
     private fun drawCell(c:Canvas,item:Item,cell:RectF,small:Boolean=false,desktop:Boolean=true){
         val iconBounds=cellIconBounds(cell,small,desktop);val x=iconBounds.centerX();val y=iconBounds.top;val size=iconBounds.width()
         // Desktop shells shrink 20%, but their miniature artwork shrinks only 10% in absolute size.
-        icon(c,item,iconBounds,if(desktop&&!small&&!previewMode) .9f/.8f else .9f)
+        icon(c,item,iconBounds,if(desktop&&!previewMode) .9f/.8f else .9f)
         textPaint.textSize=dp(if(small||previewMode)9.5f else 11f);textPaint.color=Color.WHITE; textPaint.setShadowLayer(dp(1f),0f,dp(1f),Color.BLACK)
         val maxW=cell.width()-dp(3f)
         val s=label(item);val n=textPaint.breakText(s,true,maxW,null)
@@ -364,7 +369,7 @@ internal class Deck(context:Context):View(context){
         val dotStep=min(dp(13f),(width-dp(20f))/max(1,model.pages.size));val y=if(previewMode)height-dp(6f) else desktopDotsY()
         for(i in model.pages.indices){val x=width/2f+(i-(model.pages.size-1)/2f)*dotStep; val r=if(i==a)min(dp(5f),dotStep*.45f) else min(dp(2.5f),dotStep*.31f);paint.color=if(i==a)Color.WHITE else 0x59FFFFFF;if(i==a)c.drawRoundRect(x-r*1.35f,y-dp(3f),x+r*1.35f,y+dp(3f),dp(5f),dp(5f),paint)else c.drawCircle(x,y,r,paint)}
         if(!previewMode){folder?.let{drawFolder(c,it)};drag?.let{s->model.get(s)?.let{item->
-            val dest=if(dragTurn.inFlight||folderDragTurn.inFlight||folder!=null&&folderRect.contains(lastX,lastY))null else hit(lastX,lastY,false)
+            val dest=if(dragTurn.inFlight||folderDragTurn.inFlight||folderOwnsDrag(lastX,lastY))null else hit(lastX,lastY,false)
             if(dest!=null && dest.page>=0&&dest.child<0)drawTargetOutline(c,cellIconBounds(cell(dest.index)))
             val sz=dp(62f);icon(c,item,RectF(lastX-sz/2,lastY-sz/2,lastX+sz/2,lastY+sz/2))
         }}}
@@ -501,6 +506,11 @@ internal class Deck(context:Context):View(context){
         }
         c.restore()
     }
+    private fun folderOwnsDrag(x:Float,y:Float):Boolean{
+        val open=folder?:return false
+        val f=model.get(open) as? Item.Folder?:return false
+        return FolderPaging.ownsDrag(f.apps.size,x>=folderRect.left&&x<folderRect.right,y>=folderRect.top&&y<folderRect.bottom)
+    }
     private fun folderDrop(x:Float,y:Float,f:Item.Folder):Pair<Int,FolderPaging.Target>?{
         for(j in 0 until FolderPaging.rows(f.apps.size)*3){
             if(folderCell(j).contains(x,y)){
@@ -573,7 +583,7 @@ internal class Deck(context:Context):View(context){
     private fun finishDrag(x:Float,y:Float){
         val src=drag?:return
         val open=folder
-        if(src.child>=0&&open!=null&&src.page==open.page&&src.index==open.index&&folderRect.contains(x,y)){
+        if(src.child>=0&&open!=null&&src.page==open.page&&src.index==open.index&&folderOwnsDrag(x,y)){
             val f=model.get(open) as? Item.Folder
             val target=f?.let{folderDrop(x,y,it)}?.second
             handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0;dragTurn.reset();folderDragTurn.reset();drag=null;pending=null
@@ -583,7 +593,7 @@ internal class Deck(context:Context):View(context){
             return
         }
         // The animation is at its exact destination; hit-test only that page.
-        val dst=if(folder!=null&&folderRect.contains(x,y))null else hit(x,y,false)
+        val dst=if(folderOwnsDrag(x,y))null else hit(x,y,false)
         handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0;dragTurn.reset();folderDragTurn.reset();drag=null;pending=null
         if(dst!=null){model.active=current;model.move(src,dst)}
         if(temporaryPage)model.prune()
@@ -626,7 +636,7 @@ internal class Deck(context:Context):View(context){
             MotionEvent.ACTION_MOVE->{lastX=x;lastY=y;val dx=x-downX;val dy=y-downY
                 if(abs(dx)>slop||abs(dy)>slop){moved=true;handler.removeCallbacks(hold);gestureAxis=GestureIntent.choose(gestureAxis,dx,dy,slop.toFloat())}
                 if(drag!=null){
-                    if(folder!=null&&!folderRect.contains(x,y))closeFolder()
+                    if(folder!=null&&!folderOwnsDrag(x,y))closeFolder()
                     if(folder==null)trackEdge(x,y) else {handler.removeCallbacks(edgeTurn);edge=0;trackFolderEdge(x,y)}
                     invalidate();return true
                 }

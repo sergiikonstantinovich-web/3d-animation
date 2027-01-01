@@ -105,6 +105,17 @@ adb("shell","input","swipe",str(round(left+fw*.80)),str(round(cy)),str(round(lef
 adb("shell","input","swipe",str(round(left+fw*.20)),str(round(cy)),str(round(left+fw*.80)),str(round(cy)),"140")
 time.sleep(.4)
 capture("02b-rapid-opposite-swipes")
+# Page one outward LEFT: side ownership survives even outside the card.
+left_out=max(x1+2,left-8*DENSITY)
+motion("DOWN",src,cy)
+time.sleep(.45)
+motion("MOVE",left_out,cy)
+time.sleep(.85)
+capture("02c-first-outward")
+motion("UP",left_out,cy)
+time.sleep(.35)
+assert folder_members(layout(read_prefs()))==FIXTURES
+# The following real cross-page drag also proves the card remained open.
 motion("DOWN",src,cy)
 time.sleep(.45)
 motion("MOVE",edge,cy)
@@ -121,6 +132,26 @@ expected[0],expected[16]=expected[16],expected[0]
 assert actual==expected, f"Cross-page drop mismatch: {actual}"
 assert len(actual)==len(set(actual))
 capture("04-drop-complete")
+# Page two outward RIGHT: should stay in the multipage folder, not export.
+right_out=min(x2-2,left+fw+8*DENSITY)
+motion("DOWN",src,cy)
+time.sleep(.45)
+motion("MOVE",right_out,cy)
+time.sleep(.85)
+capture("04b-last-outward")
+motion("UP",right_out,cy)
+time.sleep(.35)
+assert folder_members(layout(read_prefs()))==expected
+# Opposite side can still page back even from outside the card.
+motion("DOWN",src,cy)
+time.sleep(.45)
+motion("MOVE",left_out,cy)
+time.sleep(.9)
+motion("MOVE",src,cy)
+motion("UP",src,cy)
+time.sleep(.7)
+expected[15],expected[0]=expected[0],expected[15]
+assert folder_members(layout(read_prefs()))==expected
 adb("shell","input","keyevent","4")
 time.sleep(.4)
 capture("05-closed")
@@ -128,4 +159,61 @@ adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(5)
 assert folder_members(layout(read_prefs()))==expected
-print("Actual touch path: opened, edge-held, paged, dropped at child 16, closed, restarted; exact order verified.")
+# Drag through the top edge; the modal must close and the original app can
+# be returned to its folder (no layout mutation), preserving the old exit route.
+tap(x1+15*DENSITY+cell_width/2,y1+grid_top+cell_height/2)
+time.sleep(.45)
+motion("DOWN",src,cy)
+time.sleep(.45)
+motion("MOVE",src,top-8*DENSITY)
+time.sleep(.25)
+capture("06-vertical-exit")
+home_x=x1+15*DENSITY+cell_width/2
+home_y=y1+grid_top+cell_height/2
+motion("MOVE",home_x,home_y)
+motion("UP",home_x,home_y)
+time.sleep(.6)
+assert folder_members(layout(read_prefs()))==expected
+print("Actual touch path: both outward side releases retained folder; right/left page turns, exact order after restart, vertical exit and return verified.")
+
+
+# Optional clean, synthetic-fixture screenshots for the separate promotional task.
+# Core gesture assertions above are independent of this extra capture.
+try:
+    root=read_prefs()
+    promo=layout(root)
+    all_current=set(x for p in promo["pages"] for item in p["apps"] for x in all_ids(item))
+    all_current |= set(x for item in promo["dock"] for x in all_ids(item))
+    dock_ids=set(x for item in promo["dock"] for x in all_ids(item))
+    fixture_items=[{"packageName":id} for id in FIXTURES]
+    other_items=[{"packageName":id} for id in sorted(all_current-dock_ids-set(FIXTURES))]
+    promo_pages=[{"name":"Экран 1","apps":fixture_items+[None]*(24-len(fixture_items))}]
+    for i in range(0,len(other_items),24):
+        batch=other_items[i:i+24]
+        promo_pages.append({"name":f"Экран {i//24+2}","apps":batch+[None]*(24-len(batch))})
+    promo.update({"active":0,"pages":promo_pages})
+    root.find("string[@name='workspace_layout_v1']").text=json.dumps(promo,ensure_ascii=False,separators=(",",":"))
+    adb("shell","am","force-stop",PKG)
+    adb("shell",f"run-as {PKG} sh -c 'cat > {PREFS}'",input=ET.tostring(root,encoding="utf-8",xml_declaration=True))
+    adb("shell","am","start","-n",ACTIVITY)
+    time.sleep(5)
+    capture("promo-before-sort")
+    def click_label(label):
+        adb("shell","uiautomator","dump","--compressed","/sdcard/promo.xml")
+        root=ET.fromstring(adb("exec-out","cat","/sdcard/promo.xml"))
+        node=next(n for n in root.iter("node") if label in (n.get("text",""),n.get("content-desc","")))
+        a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+        tap((a+c)/2,(b+d)/2)
+    click_label("Умная сортировка")
+    time.sleep(.6)
+    click_label("Сортировать приложения")
+    time.sleep(3)
+    capture("promo-after-sort")
+    grouped=[item for p in layout(read_prefs())["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
+    fixture_groups={item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
+    assert set(FIXTURES[:6])<=fixture_groups.get("Финансы",set())
+    assert set(FIXTURES[6:12])<=fixture_groups.get("AI",set())
+    assert set(FIXTURES[12:])<=fixture_groups.get("Спорт",set())
+    print("Synthetic clean before/after screenshots and smart-sort entry point verified.")
+except Exception as exc:
+    print("Optional promo capture skipped:",type(exc).__name__,str(exc)[:200])

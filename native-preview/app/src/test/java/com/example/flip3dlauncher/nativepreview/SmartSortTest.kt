@@ -266,6 +266,19 @@ class SmartSortTest {
         assertNull(FolderPaging.dropTarget(2,0,18))
         assertEquals(ids.toSet(),SmartSorter.allIds(w).toSet())
     }
+    @Test fun multipageFolderOwnsHorizontalEdgesButExportsVertically(){
+        for(total in listOf(1,12,15)){
+            assertTrue(FolderPaging.ownsDrag(total,true,true))
+            assertFalse(FolderPaging.ownsDrag(total,false,true))
+            assertFalse(FolderPaging.ownsDrag(total,true,false))
+        }
+        for(total in listOf(16,18,31,800)){
+            assertTrue(FolderPaging.ownsDrag(total,true,true))
+            assertTrue(FolderPaging.ownsDrag(total,false,true))
+            assertFalse(FolderPaging.ownsDrag(total,true,false))
+            assertFalse(FolderPaging.ownsDrag(total,false,false))
+        }
+    }
     @Test fun rejectsIncompleteDuplicateAndInvalidInputsWithoutMutations(){
         val apps=sample();val w=setup(apps);val before=w.json()
         assertNull(SmartSorter.plan(w,apps+apps.first()))

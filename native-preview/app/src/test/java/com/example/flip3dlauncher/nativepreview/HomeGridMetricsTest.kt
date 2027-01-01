@@ -26,6 +26,16 @@ class HomeGridMetricsTest {
         assertEquals(15f,HomeGridMetrics.side(1f),0f)
         assertEquals(65f,HomeGridMetrics.top(1f),0f)
     }
+    @Test fun dockAndDesktopUseSameRenderedIconSize(){
+        for((width,height,density) in listOf(Triple(360f,640f,1f),Triple(720f,1280f,2f),Triple(480f,900f,1.5f))){
+            val gridW=(width-30f*density)/4f
+            val gridH=(height-HomeGridMetrics.bottomPadding(height,density)-65f*density)/6f
+            val dockW=(min(width-24f*density,368f*density)-12f*density)/5f
+            val dockH=min(82f*density,height*.2f)-8f*density
+            val desktop=HomeGridMetrics.iconSize(gridW,gridH,density)
+            assertEquals(desktop,HomeGridMetrics.dockIconSize(gridW,gridH,dockW,dockH,density),.01f)
+        }
+    }
     @Test fun equalGapsAndAdaptiveButtonWidthsFitExactly(){
         for(width in listOf(190,220,280,310,450,620)){
             val widths=HomeGridMetrics.buttonWidths(width,5,44,listOf(106,72,75))
