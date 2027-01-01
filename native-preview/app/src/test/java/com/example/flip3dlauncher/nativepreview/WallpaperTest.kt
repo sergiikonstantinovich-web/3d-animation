@@ -4,9 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WallpaperTest{
-    @Test fun allEightLiveWallsAndThemeRoundTrip(){
-        assertEquals(8,Wall.entries.count{it!=Wall.NONE&&!it.swipeOnly})
-        assertEquals(15,Wall.entries.count{it!=Wall.NONE})
+    @Test fun allLiveWallsAndThemeRoundTrip(){
+        assertEquals(11,Wall.entries.count{it!=Wall.NONE&&!it.swipeOnly})
+        assertEquals(18,Wall.entries.count{it!=Wall.NONE})
         assertEquals(7,Wall.entries.count{it.swipeOnly})
         for(w in Wall.entries)assertEquals(w,Wall.from(w.name))
         assertEquals(Wall.NONE,Wall.from("unknown"))

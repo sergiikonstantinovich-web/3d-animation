@@ -24,7 +24,13 @@ internal enum class Wall(val title:String,val description:String){
     NEON_RODS_OUT("Неон · из глубины","Многоцветные стержни, отдаление"),
     LIGHT_ELEVATOR("Световой лифт","Вертикальный параллакс · холодный неон"),
     HOLO_RIBBONS("Голографические ленты","Диагональное движение · световые волны"),
-    ASTRAL_DISC("Астральный диск","Вращающийся послойный световой узор");
+    ASTRAL_DISC("Астральный диск","Вращающийся послойный световой узор"),
+    ASTRAL_SENTINEL("Астральный страж","Рыцарь и сияющий кристалл · параллакс"),
+    EMBER_SOVEREIGN("Владыка пламени","Огненный клинок, лава и затмение · параллакс"),
+    DAWN_HERALD("Вестница рассвета","Крылатая героиня · послойный параллакс");
+    val fantasyArt:Boolean get()=this==MOON_MAIDEN||this==ASTRAL_SENTINEL||this==EMBER_SOVEREIGN||this==DAWN_HERALD
+    val layeredFantasy:Boolean get()=fantasyArt&&this!=MOON_MAIDEN
+    val liveFantasyEffects:Boolean get()=this==EMBER_SOVEREIGN
     val pixelPanorama:Boolean get()=this==SKY_ISLANDS||this==CRYSTAL_CAVERN
     val swipeOnly:Boolean get()=pixelPanorama||this==NEON_RODS||this==NEON_RODS_OUT||this==LIGHT_ELEVATOR||this==HOLO_RIBBONS||this==ASTRAL_DISC
     companion object{fun from(value:String?)=entries.firstOrNull{it.name==value}?:NONE}
@@ -75,6 +81,8 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private val layers=ArrayList<Bitmap>(3)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val target=RectF()
+    private val fantasyBackgroundTarget=RectF()
+    private var fantasyEffects:FantasyEffects?=null
     private val depths=floatArrayOf(.012f,.033f,.061f)
     private val width=if(wall.swipeOnly&&wall!=Wall.LIGHT_ELEVATOR&&wall!=Wall.ASTRAL_DISC)960f else 480f;private val height=if(wall==Wall.LIGHT_ELEVATOR)1800f else 900f
     private fun color(s:String)=Color.parseColor(s)
@@ -132,11 +140,23 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             }
         }
     }
+    private fun fantasyArtwork(background:Int,hero:Int){
+        // All approved portraits share their registered full canvas; cover without distortion.
+        val artWidth=height*941f/1672f
+        val art=RectF((width-artWidth)/2f,0f,(width+artWidth)/2f,height)
+        layer{c->illustration(c,background,art)}
+        layer{c->illustration(c,hero,art)}
+        layer{c->FantasyEffects.foreground(c,wall,width,height)}
+        fantasyEffects=FantasyEffects(resources,wall)
+    }
     private fun build(){
         if(layers.isNotEmpty())return
         if(buildExtraWall(wall.name,::layer))return
         when(wall){
             Wall.MOON_MAIDEN->moonMaiden()
+            Wall.ASTRAL_SENTINEL->fantasyArtwork(R.drawable.fantasy_knight_bg,R.drawable.fantasy_knight_hero)
+            Wall.EMBER_SOVEREIGN->fantasyArtwork(R.drawable.fantasy_demon_bg,R.drawable.fantasy_demon_hero)
+            Wall.DAWN_HERALD->fantasyArtwork(R.drawable.fantasy_angel_bg,R.drawable.fantasy_angel_hero)
             Wall.ABYSS,Wall.DUNES,Wall.FOREST->Unit // rendered by buildExtraWall above
             Wall.SKY_ISLANDS->{
                 paint.isAntiAlias=false
@@ -323,7 +343,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
         }
         paint.shader=null
     }
-    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f,mode:WallMotionMode=WallMotionMode.defaultFor(wall)){
+    fun draw(c:Canvas,w:Float,h:Float,x:Float,y:Float,shade:Boolean,swipe:Float=0f,mode:WallMotionMode=WallMotionMode.defaultFor(wall),animationTime:Long=0L){
         if(w<=0||h<=0||wall==Wall.NONE)return
         build()
         layers.forEachIndexed{i,b->
@@ -331,7 +351,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             val maxAngle=abs(layerRotation(mode,1f,i))*PI/180
             val coverW=if(mode==WallMotionMode.ROTATE)(w*cos(maxAngle)+h*sin(maxAngle)).toFloat() else w
             val coverH=if(mode==WallMotionMode.ROTATE)(h*cos(maxAngle)+w*sin(maxAngle)).toFloat() else h
-            val scale=max(coverW/b.width,coverH/b.height)*1.20f*layerZoom(mode,swipe,i)
+            val scale=max(coverW/b.width,coverH/b.height)*(if(wall.layeredFantasy)1.14f else 1.20f)*layerZoom(mode,swipe,i)
             val bw=b.width*scale;val bh=b.height*scale
             val depth=depths[i]
             val dx=when(mode){
@@ -345,11 +365,16 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
                 WallMotionMode.DIAGONAL->layerPan(-swipe,bh-h,i)
                 else->0f
             }
-            target.set((w-bw)/2+dx,(h-bh)/2+dy,(w+bw)/2+dx,(h+bh)/2+dy)
+            val framing=if(wall==Wall.EMBER_SOVEREIGN)h*.04f else 0f // keep the eclipse visible near the top
+            target.set((w-bw)/2+dx,(h-bh)/2+dy+framing,(w+bw)/2+dx,(h+bh)/2+dy+framing)
             paint.shader=null;paint.alpha=255;paint.isFilterBitmap=!wall.pixelPanorama
             if(angle!=0f){c.save();c.rotate(angle,w/2f,h/2f)}
             c.drawBitmap(b,null,target,paint)
             if(angle!=0f)c.restore()
+            fantasyEffects?.let{fx->
+                if(i==0){fantasyBackgroundTarget.set(target);fx.drawBackground(c,target,x,y,animationTime)}
+                else if(i==1){fx.drawHero(c,target,x,y,animationTime);fx.drawOcclusion(c,fantasyBackgroundTarget)}
+            }
             paint.isFilterBitmap=true
         }
         if(shade){solid("#58000000");c.drawRect(0f,0f,w,h,paint)}

@@ -8,7 +8,10 @@ class WallpaperCollectionTest {
         val grouped=WallpaperCollection.entries.flatMap{it.walls()}
         assertEquals(Wall.entries.toSet(),grouped.toSet())
         assertEquals(Wall.entries.size,grouped.size)
-        assertEquals(listOf(Wall.MOON_MAIDEN),WallpaperCollection.ART.walls())
+        assertEquals(listOf(Wall.MOON_MAIDEN,Wall.ASTRAL_SENTINEL,Wall.EMBER_SOVEREIGN,Wall.DAWN_HERALD),WallpaperCollection.ART.walls())
+        assertEquals("Фэнтези",WallpaperCollection.ART.title)
+        assertEquals("Фотореализм",WallpaperCollection.PHOTOREALISM.title)
+        assertTrue(WallpaperCollection.PHOTOREALISM.walls().isEmpty())
         assertEquals(7,WallpaperCollection.GRAPHICS.walls().count{it!=Wall.NONE})
         assertTrue(WallpaperCollection.GRAPHICS.walls().contains(Wall.NONE))
         assertEquals(listOf(Wall.SKY_ISLANDS,Wall.CRYSTAL_CAVERN,Wall.NEON_RODS,Wall.NEON_RODS_OUT,Wall.LIGHT_ELEVATOR,Wall.HOLO_RIBBONS,Wall.ASTRAL_DISC),WallpaperCollection.SWIPE.walls())

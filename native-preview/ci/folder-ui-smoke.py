@@ -278,3 +278,51 @@ try:
     print("Synthetic clean before/after screenshots and smart-sort entry point verified.")
 except Exception as exc:
     print("Optional promo capture skipped:",type(exc).__name__,str(exc)[:200])
+
+
+# Required new-gallery smoke: actual header entry, four categories, explicit
+# empty state, old artwork retained, all three new portrait previews.
+def node_click(label,contains=False):
+    for _ in range(3):
+        root=ui_tree()
+        for node in root.iter("node"):
+            values=(node.get("text",""),node.get("content-desc",""))
+            if any((label in v if contains else label==v) for v in values):
+                a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+                if c>a and d>b:
+                    tap((a+c)/2,(b+d)/2);time.sleep(.35);return True
+        time.sleep(.25)
+    return False
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(5)
+assert node_click("Обои",True), "Wallpaper header missing"
+assert node_click("Фотореализм"), "Fourth collection missing"
+empty=ui_tree()
+assert any(n.get("text","")=="Пока здесь нет обоев" for n in empty.iter("node"))
+assert any(n.get("text","")=="Применить на рабочий стол и блокировку" and n.get("enabled")=="false" for n in empty.iter("node"))
+capture("10-photorealism-empty")
+assert node_click("Фэнтези"), "Fantasy collection missing"
+capture("11-moon-heroine-retained")
+def select_wall(name):
+    for _ in range(5):
+        if node_click(name):return True
+        if not node_click("Следующие обои"):break
+    return False
+assert select_wall("Астральный страж"), "Knight missing"
+capture("12-astral-sentinel")
+assert select_wall("Владыка пламени"), "Demon missing"
+# Gravity sensor is a real emulator input. Capture both poses; if this specific
+# emulator lacks sensor injection the hardware-only part remains explicit.
+capture("13-ember-neutral")
+try:
+    print("Emulated acceleration neutral:",adb("emu","sensor","set","acceleration","0:0:9.8").decode().strip())
+    time.sleep(.5)
+    print("Emulated acceleration tilt:",adb("emu","sensor","set","acceleration","0:9.8:0").decode().strip())
+    time.sleep(2)
+    capture("14-ember-tilt")
+except Exception as exc:
+    print("Sensor injection unsupported:",type(exc).__name__)
+assert select_wall("Вестница рассвета"), "Angel missing"
+capture("15-dawn-herald")
+print("Actual gallery smoke: four categories, disabled empty photo apply, old Moon retained, all three new art previews opened.")

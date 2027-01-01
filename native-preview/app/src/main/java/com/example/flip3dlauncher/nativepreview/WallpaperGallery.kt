@@ -23,6 +23,8 @@ internal class WallpaperGallery(
     private lateinit var description:TextView
     private lateinit var title:TextView
     private lateinit var subtitle:TextView
+    private lateinit var applyButton:TextView
+    private fun emptyCollection()=collection.walls().isEmpty()
     private val chips=linkedMapOf<Wall,TextView>()
     private val motion=WallpaperMotion(host){x,y->if(::preview.isInitialized&&mode==WallMotionMode.TILT){preview.xTilt=x;preview.yTilt=y;preview.postInvalidateOnAnimation()}}
     private fun dp(v:Float)=(v*host.resources.displayMetrics.density).roundToInt()
@@ -36,13 +38,16 @@ internal class WallpaperGallery(
         init{contentDescription="Живой предпросмотр обоев";background=shape(0xff15263a.toInt(),22f);clipToOutline=true}
         override fun onDraw(canvas:Canvas){
             super.onDraw(canvas)
-            if(selected==Wall.MOON_MAIDEN){
+            if(emptyCollection())return
+            if(selected.fantasyArt){
                 // Preserve phone-shaped framing in the shorter gallery preview.
                 val w=minOf(width.toFloat(),height*.56f)
                 canvas.save();canvas.translate((width-w)/2f,0f);canvas.clipRect(0f,0f,w,height.toFloat())
-                art?.draw(canvas,w,height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode);canvas.restore()
-            }else art?.draw(canvas,width.toFloat(),height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode)
+                art?.draw(canvas,w,height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode,animationTime=effectTime());canvas.restore()
+            }else art?.draw(canvas,width.toFloat(),height.toFloat(),if(reduced)0f else xTilt,if(reduced)0f else yTilt,false,swipe=if(reduced)0f else pan,mode=if(reduced)WallMotionMode.TILT else mode,animationTime=effectTime())
+            if(selected.liveFantasyEffects&&!reduced&&isShown&&hasWindowFocus())postInvalidateDelayed(66L)
         }
+        private fun effectTime()=if(selected.liveFantasyEffects&&!reduced&&isShown&&hasWindowFocus())android.os.SystemClock.uptimeMillis() else 0L
         override fun onTouchEvent(event:MotionEvent):Boolean{
             if(selected==Wall.NONE||mode==WallMotionMode.TILT||reduced)return super.onTouchEvent(event)
             when(event.actionMasked){
@@ -63,14 +68,14 @@ internal class WallpaperGallery(
         val row=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         row.addView(text("Живые обои",25f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)},LinearLayout.LayoutParams(0,dp(44f),1f))
         row.addView(action("×"){dismiss()},LinearLayout.LayoutParams(dp(42f),dp(42f)));root.addView(row)
-        subtitle=text("10 ЖИВЫХ ОБОЕВ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
+        subtitle=text("ЖИВЫЕ ОБОИ  ·  НАКЛОНИТЕ ТЕЛЕФОН",11f,0xffaebcd1.toInt()).apply{gravity=Gravity.START}
         root.addView(subtitle,LinearLayout.LayoutParams(-1,dp(28f)))
         val collections=LinearLayout(host).apply{gravity=Gravity.CENTER_VERTICAL}
         lateinit var switchCollection:(WallpaperCollection)->Unit
-        WallpaperCollection.entries.forEach{group->
-            val tab=action(group.title){switchCollection(group)}.apply{textSize=12f;setPadding(dp(4f),dp(10f),dp(4f),dp(10f))}
+        WallpaperCollection.entries.forEachIndexed{index,group->
+            val tab=action(group.title){switchCollection(group)}.apply{textSize=11f;isSingleLine=true;setPadding(dp(2f),dp(10f),dp(2f),dp(10f));if(android.os.Build.VERSION.SDK_INT>=26)setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP)}
             tabs[group]=tab
-            collections.addView(tab,LinearLayout.LayoutParams(0,dp(40f),1f).apply{marginEnd=if(group!=WallpaperCollection.SWIPE)dp(6f) else 0})
+            collections.addView(tab,LinearLayout.LayoutParams(0,dp(40f),if(group==WallpaperCollection.PHOTOREALISM)1.16f else 1f).apply{marginEnd=if(index!=WallpaperCollection.entries.lastIndex)dp(4f) else 0})
         }
         root.addView(collections,LinearLayout.LayoutParams(-1,dp(47f)))
         preview=Preview();root.addView(preview,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10f)})
@@ -129,9 +134,9 @@ internal class WallpaperGallery(
         }
         switchCollection={group->
             if(group!=collection){
-                lastSelection[collection]=selected
+                if(!emptyCollection())lastSelection[collection]=selected
                 collection=group
-                selected=lastSelection[group]?:group.walls().first{it!=Wall.NONE}
+                selected=lastSelection[group]?:group.walls().firstOrNull{it!=Wall.NONE}?:Wall.NONE
                 mode=WallMotionMode.defaultFor(selected)
                 rebuildOptions();preview.select(selected);update()
             }
@@ -139,22 +144,25 @@ internal class WallpaperGallery(
         title=text("",19f).apply{gravity=Gravity.START;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
         description=text("",12f,0xffacb9ce.toInt()).apply{gravity=Gravity.START}
         root.addView(title,LinearLayout.LayoutParams(-1,dp(30f)));root.addView(description,LinearLayout.LayoutParams(-1,dp(30f)))
-        val apply=action("Применить на рабочий стол и блокировку"){applyWall(selected);dismiss()}.apply{
-            background=shape(0xff3d637e.toInt())
-        }
-        root.addView(apply,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})
+        applyButton=action("Применить на рабочий стол и блокировку"){
+            if(!emptyCollection()){applyWall(selected);dismiss()}
+        }.apply{background=shape(0xff3d637e.toInt())}
+        root.addView(applyButton,LinearLayout.LayoutParams(-1,dp(47f)).apply{topMargin=dp(8f)})
         setContentView(root)
         window?.setLayout(-1,-1);window?.statusBarColor=0xff10141c.toInt();window?.navigationBarColor=0xff10141c.toInt()
         rebuildOptions();preview.select(selected);update()
     }
     private fun update(){
-        subtitle.text=if(mode!=WallMotionMode.TILT)"СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ  ·  "+mode.title.uppercase() else "НАКЛОНИТЕ ТЕЛЕФОН  ·  ЖИВЫЕ ОБОИ"
+        val empty=emptyCollection()
+        subtitle.text=if(empty)"КОЛЛЕКЦИЯ ПОКА ПУСТА" else if(mode!=WallMotionMode.TILT)"СВАЙПНИТЕ ПО ПРЕДПРОСМОТРУ  ·  "+mode.title.uppercase() else "НАКЛОНИТЕ ТЕЛЕФОН  ·  ЖИВЫЕ ОБОИ"
         tabs.forEach{(group,tab)->
             tab.background=shape(if(group==collection)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(group==collection)0xff91b7d9.toInt() else 0)
             tab.isSelected=group==collection
         }
-        title.text=selected.title
-        description.text=selected.description
+        title.text=if(empty)"Фотореализм" else selected.title
+        description.text=if(empty)"Пока здесь нет обоев" else selected.description
+        applyButton.isEnabled=!empty;applyButton.alpha=if(empty).42f else 1f
+        preview.contentDescription=if(empty)"В этой коллекции пока нет обоев" else "Живой предпросмотр обоев"
         chips.forEach{(w,t)->t.background=shape(if(w==selected)0xff45617e.toInt() else 0xff26344d.toInt(),18f,if(w==selected)0xff91b7d9.toInt() else 0)}
     }
     override fun onStart(){super.onStart();if(!reduced)motion.start()}
