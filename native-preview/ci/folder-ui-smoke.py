@@ -441,7 +441,14 @@ click_label("Применить")
 time.sleep(.6)
 assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
 adb("shell","input","keyevent","4")
-time.sleep(1)
+time.sleep(2)
+# The preceding flatten/undo can leave Deck between pages; normalize through
+# a real right swipe and wait for the settled first page before sampling.
+def first_page():
+    adb("shell","input","swipe","250","1250","850","1250","350")
+    time.sleep(1.6)
+    assert layout(read_prefs())["active"] == 0, "First page not settled"
+first_page()
 selected_colors=rendered_edge_colors()
 assert old_colors!=selected_colors, (old_colors,selected_colors)
 capture("effect-zoom-before-restart")
@@ -452,20 +459,25 @@ time.sleep(.3)
 capture("effect-zoom-held-before")
 held_zoom=render_sample()
 assert mean_difference(static_zoom,held_zoom)>1.0, "Swipe did not change renderer"
-motion("UP",800,1250)
-time.sleep(.7)
+motion("UP",500,1250)
+time.sleep(1.6)
+assert layout(read_prefs())["active"] == 1, "Swipe did not advance to second page"
+first_page()
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(8)
 assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+assert layout(read_prefs())["active"] == 0, "Restart did not restore first page"
 restarted_colors=rendered_edge_colors()
 assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
 capture("effect-zoom-after-restart")
+assert mean_difference(static_zoom,render_sample())<2.0, "First-page render changed after restart"
 motion("DOWN",800,1250)
 motion("MOVE",500,1250)
 time.sleep(.3)
 capture("effect-zoom-held-after")
 restored_hold=render_sample()
+assert mean_difference(render_sample(),static_zoom)>1.0, "Restored swipe did not change renderer"
 assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed after cold restart"
 motion("UP",800,1250)
 time.sleep(.7)
