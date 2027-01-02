@@ -9,7 +9,7 @@
         <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>
         <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA"/></intent>
     </queries>
-    <application android:label="3D Flip Launcher TEST NEXT" android:icon="@drawable/launcher_icon"
+    <application android:label="3D Flip Launcher" android:icon="@drawable/launcher_icon"
         android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true"
         android:allowBackup="true" android:supportsRtl="true">
         <activity android:name="com.example.flip3dlauncher.nativepreview.MainActivity"
