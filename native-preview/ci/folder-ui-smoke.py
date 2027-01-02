@@ -620,11 +620,11 @@ except Exception as exc:
     print("Sensor injection unsupported:",type(exc).__name__)
 assert select_wall("Вестница рассвета"), "Angel missing"
 capture("15-dawn-herald")
-def select_exact_art(name):
+def select_exact_art(name,direction="Следующие обои"):
     for _ in range(10):
         if any(n.get("text","")==name and n.get("clickable")=="false" for n in ui_tree().iter("node")):return True
         if node_click(name) and any(n.get("text","")==name and n.get("clickable")=="false" for n in ui_tree().iter("node")):return True
-        if not node_click("Следующие обои"):break
+        if not node_click(direction):break
     return False
 for label,shot in [("Изумрудная чародейка","16-emerald-sorceress"),("Звёздная ученица","17-star-mage"),("Хитрый алхимик","18-alchemist")]:
     assert select_exact_art(label), "Missing exact new art title: "+label
@@ -633,7 +633,7 @@ print("Actual gallery smoke: four categories, both static photo portraits and al
 
 # Apply the real live Ember wallpaper, then relaunch without applying it again.
 # Confirm sensor callbacks reach the visible Deck after saved wallpaper restore.
-assert select_exact_art("Владыка пламени"), "Ember wallpaper not found for restore test"
+assert select_exact_art("Владыка пламени","Предыдущие обои"), "Ember wallpaper not found for restore test"
 click_label("Применить на рабочий стол и блокировку")
 time.sleep(3)
 assert read_prefs().find("string[@name='native_wallpaper']").text=="EMBER_SOVEREIGN"
