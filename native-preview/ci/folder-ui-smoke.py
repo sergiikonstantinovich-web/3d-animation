@@ -266,17 +266,30 @@ def click_label(label):
     node=next(n for n in root.iter("node") if label in (n.get("text",""),n.get("content-desc","")) and n.get("clickable")=="true")
     a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
     tap((a+c)/2,(b+d)/2)
-click_label("Умная сортировка")
-time.sleep(.6)
-click_label("Сортировать приложения")
-# Allow slower catalog/renderer scheduling on loaded CI hosts; wait for
-# the actual durable result, not a fixed animation delay.
-for _ in range(15):
-    time.sleep(1)
-    sorted_layout=layout(read_prefs())
-    grouped=[item for p in sorted_layout["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
-    fixture_groups={item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
+def sparse_groups():
+    saved=layout(read_prefs())
+    grouped=[item for p in saved["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
+    return saved,{item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
+for attempt in range(3):
+    # A cold catalog can defer the menu until its first refresh is complete.
+    # Only trigger sorting from the actual visible action; never blind-tap.
+    for _ in range(5):
+        if any(n.get("text","")=="Сортировать приложения" and n.get("clickable")=="true" for n in ui_tree().iter("node")):break
+        click_label("Умная сортировка")
+        time.sleep(1.5)
+    else:
+        raise AssertionError("Cold sort menu action never became available")
+    click_label("Сортировать приложения")
+    for _ in range(15):
+        time.sleep(1)
+        sorted_layout,fixture_groups=sparse_groups()
+        if set(FIXTURES[:6])<=fixture_groups.get("Финансы",set()):break
     if set(FIXTURES[:6])<=fixture_groups.get("Финансы",set()):break
+    # Retry only if no operation remains in flight and no layout was changed.
+    # Partial/misclassified results stay a failure, never masked by retries.
+    if sorted_layout!=promo or any("Подбираем категории" in n.get("text","") for n in ui_tree().iter("node")):break
+    print("Cold sort action deferred; retrying only unchanged workspace",attempt+1)
+
 capture("promo-after-sort")
 print("Sparse sort fixture groups:",fixture_groups)
 assert set(FIXTURES[:6])<=fixture_groups.get("Финансы",set())
