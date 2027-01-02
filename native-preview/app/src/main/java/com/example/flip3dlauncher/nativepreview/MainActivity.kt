@@ -610,7 +610,7 @@ class MainActivity:Activity(){
     private fun showSmartActions(){
         if(!smartSortReady())return
         val canUndo=prefs.contains(sortUndoKey)
-        showLauncherCard("Умная сортировка","Приложения Google, Яндекса и Microsoft объединятся в свои папки, штатные инструменты — в «Штатные», остальные — по назначению. Ваши папки, ручные исправления и док сохранятся. Неопределённые приложения останутся на столе."){card,box->
+        showLauncherCard("Умная сортировка","Приложения Google, Яндекса и Microsoft объединятся в свои папки, штатные инструменты — в «Штатные», остальные — по назначению. Ваши папки, ручные исправления и нижняя панель сохранятся. Неопределённые приложения останутся на столе."){card,box->
             cardAction(box,"Сортировать приложения",primary=true){card.dismiss();openSmartSort()}
             cardAction(box,"Разобрать папки"){card.dismiss();openSmartFlatten()}
             cardAction(box,"Отменить сортировку",available=canUndo){card.dismiss();openSmartUndo()}
@@ -661,7 +661,7 @@ class MainActivity:Activity(){
     }
     private fun openSmartFlatten(){
         if(!smartSortReady())return
-        showLauncherCard("Разобрать папки?","Все папки на рабочих столах, включая созданные вручную, будут разобраны. Приложения расположатся по ближайшим экранам слева направо. Док, обои и настройки останутся как есть. Действие можно отменить."){card,box->
+        showLauncherCard("Разобрать папки?","Все папки на рабочих столах, включая созданные вручную, будут разобраны. Приложения расположатся по ближайшим экранам слева направо. Нижняя панель, обои и настройки останутся как есть. Действие можно отменить."){card,box->
             cardAction(box,"Разобрать папки",primary=true){
                 // A package refresh may begin while the confirmation is open.
                 // Accept the user's decision once, wait for the authoritative
@@ -715,7 +715,7 @@ class MainActivity:Activity(){
         val atPrompt=workspace.json()
         val applied=prefs.getString(sortUndoAppliedKey,null)
         val changed=applied==null||!SmartSorter.sameSnapshotPlacement(applied,atPrompt)
-        val message=if(changed)"После сортировки или разбора папок раскладка могла измениться. Если вернуть предыдущую раскладку, более поздние ручные перемещения будут заменены. Новые приложения не исчезнут." else "Вернётся раскладка до последней сортировки или разбора папок. Док восстановится вместе с раскладкой, обои и настройки не изменятся."
+        val message=if(changed)"После сортировки или разбора папок раскладка могла измениться. Если вернуть предыдущую раскладку, более поздние ручные перемещения будут заменены. Новые приложения не исчезнут." else "Вернётся раскладка до последней сортировки или разбора папок. Нижняя панель восстановится вместе с раскладкой, обои и настройки не изменятся."
         showLauncherCard("Отменить сортировку?",message){card,box->
             cardAction(box,"Вернуть раскладку",primary=true){
                 if(!smartSortReady())return@cardAction
