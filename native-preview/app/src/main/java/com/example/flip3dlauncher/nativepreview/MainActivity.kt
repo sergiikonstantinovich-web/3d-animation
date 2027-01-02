@@ -41,8 +41,21 @@ class MainActivity:Activity(){
     private val loader=Executors.newSingleThreadExecutor()
     private val wallpaperWriter=Executors.newSingleThreadExecutor()
     private val wallpaperRequest=java.util.concurrent.atomic.AtomicInteger(0)
-    private var waitingForUnlock=false;private var recreatingAfterUnlock=false;private var unlockReceiverRegistered=false
-    private val unlockReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){if(intent.action==Intent.ACTION_USER_UNLOCKED)resumeAfterUnlock()}}
+    private var waitingForUnlock=false;private var unlockReceiverRegistered=false
+    private var homeNeedsRedraw=false
+    private val unlockRetry=object:Runnable{override fun run(){
+        if(!waitingForUnlock||!resumed||isDestroyed||isFinishing)return
+        resumeAfterUnlock()
+        if(waitingForUnlock)main.postDelayed(this,350L)
+    }}
+    private val unlockReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
+        when(intent.action){
+            Intent.ACTION_SCREEN_OFF->homeNeedsRedraw=true
+            Intent.ACTION_USER_UNLOCKED,Intent.ACTION_USER_PRESENT,Intent.ACTION_SCREEN_ON->{
+                resumeAfterUnlock();if(resumed&&hasWindowFocus())restoreVisibleHome()
+            }
+        }
+    }}
     private var catalog=emptyMap<String,AppInfo>()
     private var effect=8;private var palette=0;private var reduced=false
     private lateinit var wallpaperMotion:WallpaperMotion
@@ -72,9 +85,13 @@ class MainActivity:Activity(){
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
     private fun userUnlocked()=getSystemService(UserManager::class.java)?.isUserUnlocked==true
     private fun resumeAfterUnlock(){
-        if(waitingForUnlock&&userUnlocked()&&!recreatingAfterUnlock&&!isFinishing&&!isDestroyed){
-            recreatingAfterUnlock=true
-            recreate()
+        if(waitingForUnlock&&userUnlocked()&&!isFinishing&&!isDestroyed){
+            // Do not wait on Activity.recreate() while the window is behind keyguard.
+            // Switch the existing content in-place, exactly once, after storage unlock.
+            waitingForUnlock=false
+            main.removeCallbacks(unlockRetry)
+            initializeHome()
+            updateWallpaperMotion()
         }
     }
     private fun showBeforeUnlock(){
@@ -84,14 +101,18 @@ class MainActivity:Activity(){
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT
         setContentView(FrameLayout(this))
-        val filter=IntentFilter(Intent.ACTION_USER_UNLOCKED)
-        unlockReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(unlockReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(unlockReceiver,filter)}.isSuccess
         resumeAfterUnlock()
     }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        val filter=IntentFilter().apply{addAction(Intent.ACTION_USER_UNLOCKED);addAction(Intent.ACTION_USER_PRESENT);addAction(Intent.ACTION_SCREEN_ON);addAction(Intent.ACTION_SCREEN_OFF)}
+        unlockReceiverRegistered=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(unlockReceiver,filter,Context.RECEIVER_NOT_EXPORTED)else @Suppress("DEPRECATION") registerReceiver(unlockReceiver,filter)}.isSuccess
         if(!userUnlocked()){showBeforeUnlock();return}
+        initializeHome()
+    }
+    private fun initializeHome(){
         window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(0xff101218.toInt()))
         prefs=getSharedPreferences("launcher_prefs",MODE_PRIVATE)
         wallpaper=Wall.from(prefs.getString("native_wallpaper",null))
         wallMode=WallMotionMode.defaultFor(wallpaper)
@@ -871,17 +892,29 @@ class MainActivity:Activity(){
         dialog=WallpaperGallery(this,wallpaper,reduced,applyWall={wall,neutral->applyWallpaper(wall,neutral)})
         dialog?.show()
     }
-    override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);updateWallpaperMotion()}
+    private fun restoreVisibleHome(){
+        if(waitingForUnlock||!::deck.isInitialized||!resumed||!hasWindowFocus())return
+        if(homeNeedsRedraw){
+            homeNeedsRedraw=false
+            // Surface and render caches can be invalidated while the screen is off.
+            // Keep the model and catalog, rebuilding only drawing state on return.
+            deck.resetData();root.requestLayout();root.invalidate();deck.postInvalidateOnAnimation()
+        }
+        if(!ready&&!refreshPending)refreshApps()
+    }
+    override fun onWindowFocusChanged(focus:Boolean){super.onWindowFocusChanged(focus);if(focus){resumeAfterUnlock();restoreVisibleHome()};updateWallpaperMotion()}
     override fun onNewIntent(intent:Intent){
         super.onNewIntent(intent);setIntent(intent)
         if(waitingForUnlock){resumeAfterUnlock();return}
         finishFolderRename(false);dialog?.dismiss();if(::deck.isInitialized)deck.home()
     }
     override fun onResume(){
-        super.onResume();if(waitingForUnlock){resumeAfterUnlock();return};resumed=true;updateWallpaperMotion()
+        super.onResume();resumed=true
+        if(waitingForUnlock){main.removeCallbacks(unlockRetry);unlockRetry.run();if(waitingForUnlock)return}
+        restoreVisibleHome();updateWallpaperMotion()
         if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()
     }
-    override fun onPause(){if(waitingForUnlock){super.onPause();return};resumed=false;updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
+    override fun onPause(){resumed=false;homeNeedsRedraw=true;main.removeCallbacks(unlockRetry);if(waitingForUnlock){super.onPause();return};updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")
     override fun onBackPressed(){if(waitingForUnlock||!::deck.isInitialized)return;if(finishFolderRename(false)||deck.closeFolder(true))return;deck.home()}
     override fun onDestroy(){if(unlockReceiverRegistered)unregisterReceiver(unlockReceiver);wallpaperWriter.shutdown();if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}

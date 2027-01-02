@@ -482,6 +482,46 @@ assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed af
 motion("UP",800,1250)
 time.sleep(.7)
 print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered colors and swipe capture.")
+# Real screen-off -> wake -> system lock-screen dismissal, without manually
+# launching the app afterward. Verify the default HOME remains usable and no
+# layout data is lost. Exercise repeated transitions with the same renderer.
+adb("shell","cmd","package","set-home-activity",ACTIVITY)
+first_page()
+time.sleep(1)
+lock_layout=layout(read_prefs())
+lock_sample=render_sample()
+capture("unlock-before")
+adb("shell","locksettings","set-pin","2468")
+try:
+    adb("shell","settings","put","secure","lock_screen_lock_after_timeout","0")
+    for cycle in range(2):
+        adb("shell","input","keyevent","223")
+        time.sleep(2)
+        adb("shell","input","keyevent","224")
+        time.sleep(1.5)
+        adb("shell","input","swipe","540","1650","540","500","350")
+        time.sleep(.8)
+        adb("shell","input","text","2468")
+        adb("shell","input","keyevent","66")
+        for _ in range(10):
+            time.sleep(1)
+            tree=ui_tree()
+            if any(n.get("content-desc","")=="Умная сортировка" for n in tree.iter("node")):break
+        else:
+            capture("unlock-failure-"+str(cycle))
+            raise AssertionError("Home header missing after secure screen unlock")
+        assert any("Приложения" in n.get("text","") for n in tree.iter("node"))
+        assert layout(read_prefs())==lock_layout, "Unlock changed saved layout"
+        capture("unlock-after-"+str(cycle))
+        assert mean_difference(lock_sample,render_sample())<3.0, "Home icons render changed after unlock"
+        assert node_click("Приложения",True), "Drawer button not usable after unlock"
+        time.sleep(.6)
+        adb("shell","input","keyevent","4")
+        time.sleep(.8)
+finally:
+    adb("shell","locksettings","clear","--old","2468")
+print("Actual secure screen lock/unlock twice: home header, render, exact layout, and drawer verified.")
+
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(5)
