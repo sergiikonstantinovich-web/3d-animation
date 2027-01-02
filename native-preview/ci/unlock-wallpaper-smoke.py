@@ -91,29 +91,10 @@ def render_sample():
 def mean_difference(a,b):
     assert len(a)==len(b)
     return sum(abs(x-y) for x,y in zip(a,b))/len(a)
-old_colors=rendered_edge_colors()
-assert node_click("Темы",True)
-for _ in range(7):
-    if node_click("Приближение, Плавное увеличение"):
-        break
-    adb("shell","input","swipe","540","1410","540","600","350")
-    time.sleep(.3)
-else:
-    raise AssertionError("Zoom theme card not found")
-click_label("Применить")
-time.sleep(.6)
-assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
-adb("shell","input","keyevent","4")
-time.sleep(2)
-# The preceding flatten/undo can leave Deck between pages; normalize through
-# a real right swipe and wait for the settled first page before sampling.
 def first_page():
     adb("shell","input","swipe","250","1250","850","1250","350")
     time.sleep(1.6)
     assert layout(read_prefs())["active"] == 0, "First page not settled"
-first_page()
-selected_colors=rendered_edge_colors()
-assert old_colors!=selected_colors, (old_colors,selected_colors)
 # Real screen-off -> wake -> system lock-screen dismissal, without manually
 # launching the app afterward. Verify the default HOME remains usable and no
 # layout data is lost. Exercise repeated transitions with the same renderer.
@@ -236,6 +217,26 @@ if "/" in original_home and not original_home.startswith(PKG+"/"):
     print("Default HOME switched to original launcher and back; exact layout and render verified.")
 
 
+# Primary interruption checks are complete before unrelated theme selection.
+old_colors=rendered_edge_colors()
+assert node_click("Темы",True)
+for _ in range(7):
+    if node_click("Приближение, Плавное увеличение"):
+        break
+    adb("shell","input","swipe","540","1410","540","600","350")
+    time.sleep(.3)
+else:
+    raise AssertionError("Zoom theme card not found")
+click_label("Применить")
+time.sleep(.6)
+assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+adb("shell","input","keyevent","4")
+time.sleep(2)
+# The preceding flatten/undo can leave Deck between pages; normalize through
+# a real right swipe and wait for the settled first page before sampling.
+first_page()
+selected_colors=rendered_edge_colors()
+assert old_colors!=selected_colors, (old_colors,selected_colors)
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(5)
