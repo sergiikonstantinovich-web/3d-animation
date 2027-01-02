@@ -533,16 +533,27 @@ if "/" in original_home and not original_home.startswith(PKG+"/"):
 capture("effect-zoom-before-restart")
 static_zoom=render_sample()
 def held_pose():
-    adb("logcat","-c")
-    adb("shell","input motionevent DOWN 800 1250; input motionevent MOVE 500 1250")
-    time.sleep(.5)
-    logs=adb("logcat","-d","-s","LauncherSwipePose:D","*:S").decode()
-    poses=re.findall(r"start=([-0-9.]+) progress=([-0-9.]+) dx=([-0-9.]+) width=([0-9]+)",logs)
-    assert poses, "Gesture did not enter horizontal render path"
-    pose=tuple(map(float,poses[-1]))
-    print("Held gesture pose",pose)
-    assert abs(pose[0])<.001 and abs(pose[1]-300/(pose[3]*.78))<.001, "Held gesture was not on the intended page and offset"
-    return pose
+    # The emulator can apply different input-coordinate scaling after HOME
+    # changes and process restart. Calibrate using the actual Deck trace;
+    # never compare images taken at different animation progress.
+    requested_dx=300
+    for _ in range(5):
+        adb("logcat","-c")
+        adb("shell",f"input motionevent DOWN 800 1250; input motionevent MOVE {800-requested_dx} 1250")
+        time.sleep(.5)
+        logs=adb("logcat","-d","-s","LauncherSwipePose:D","*:S").decode()
+        poses=re.findall(r"start=([-0-9.]+) progress=([-0-9.]+) dx=([-0-9.]+) width=([0-9]+)",logs)
+        assert poses, "Gesture did not enter horizontal render path"
+        pose=tuple(map(float,poses[-1]))
+        print("Held gesture pose",pose,"requested_dx",requested_dx)
+        if abs(pose[0])<.001 and abs(pose[2]+300)<.001 and abs(pose[1]-300/(pose[3]*.78))<.001:
+            return pose
+        motion("UP",800,1250)
+        time.sleep(1.6)
+        first_page()
+        assert pose[2]<0, "Held gesture moved in wrong direction"
+        requested_dx=max(20,min(700,round(requested_dx*300/abs(pose[2]))))
+    raise AssertionError("Could not calibrate actual held gesture to target pose")
 before_pose=held_pose()
 capture("effect-zoom-held-before")
 held_zoom=render_sample()
