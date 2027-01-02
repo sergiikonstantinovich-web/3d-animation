@@ -530,58 +530,6 @@ if "/" in original_home and not original_home.startswith(PKG+"/"):
     print("Default HOME switched to original launcher and back; exact layout and render verified.")
 
 
-capture("effect-zoom-before-restart")
-static_zoom=render_sample()
-def held_pose():
-    # The emulator can apply different input-coordinate scaling after HOME
-    # changes and process restart. Calibrate using the actual Deck trace;
-    # never compare images taken at different animation progress.
-    requested_dx=300
-    for _ in range(5):
-        adb("logcat","-c")
-        adb("shell",f"input motionevent DOWN 800 1250; input motionevent MOVE {800-requested_dx} 1250")
-        time.sleep(.5)
-        logs=adb("logcat","-d","-s","LauncherSwipePose:D","*:S").decode()
-        poses=re.findall(r"start=([-0-9.]+) progress=([-0-9.]+) dx=([-0-9.]+) width=([0-9]+)",logs)
-        assert poses, "Gesture did not enter horizontal render path"
-        pose=tuple(map(float,poses[-1]))
-        print("Held gesture pose",pose,"requested_dx",requested_dx)
-        if abs(pose[0])<.001 and abs(pose[2]+300)<.001 and abs(pose[1]-300/(pose[3]*.78))<.001:
-            return pose
-        motion("UP",800,1250)
-        time.sleep(1.6)
-        first_page()
-        assert pose[2]<0, "Held gesture moved in wrong direction"
-        requested_dx=max(20,min(700,round(requested_dx*300/abs(pose[2]))))
-    raise AssertionError("Could not calibrate actual held gesture to target pose")
-before_pose=held_pose()
-capture("effect-zoom-held-before")
-held_zoom=render_sample()
-print("Held-before difference",mean_difference(static_zoom,held_zoom))
-assert mean_difference(static_zoom,held_zoom)>1.0, "Swipe did not change renderer"
-motion("UP",500,1250)
-time.sleep(1.6)
-assert layout(read_prefs())["active"] == 1, "Swipe did not advance to second page"
-first_page()
-adb("shell","am","force-stop",PKG)
-adb("shell","am","start","-n",ACTIVITY)
-time.sleep(8)
-assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
-assert layout(read_prefs())["active"] == 0, "Restart did not restore first page"
-restarted_colors=rendered_edge_colors()
-assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
-capture("effect-zoom-after-restart")
-assert mean_difference(static_zoom,render_sample())<2.0, "First-page render changed after restart"
-after_pose=held_pose()
-assert before_pose==after_pose, "Held gesture poses differed"
-capture("effect-zoom-held-after")
-restored_hold=render_sample()
-assert mean_difference(render_sample(),static_zoom)>1.0, "Restored swipe did not change renderer"
-print("Held comparison difference",mean_difference(held_zoom,restored_hold))
-assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed after cold restart"
-motion("UP",800,1250)
-time.sleep(.7)
-print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered colors and swipe capture.")
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(5)
@@ -674,3 +622,68 @@ assert node_click("Обои",True), "Wallpaper header missing after static wallp
 assert select_exact_art("Вес тишины"), "Applied photo not selected after restart"
 assert any(n.get("text","")=="СТАТИЧНЫЕ ОБОИ" for n in ui_tree().iter("node"))
 print("Actual four additional static photos opened, all apply actions enabled, last applied persisted after cold launch.")
+
+# Run the precise held-swipe legacy regression after all primary galleries
+# and wallpaper restoration checks, using the final saved static wallpaper.
+adb("shell","input","keyevent","4")
+time.sleep(1)
+first_page()
+selected_colors=rendered_edge_colors()
+assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+adb("shell","setprop","log.tag.LauncherSwipePose","DEBUG")
+capture("effect-zoom-before-restart")
+static_zoom=render_sample()
+def held_pose():
+    # The emulator can apply different input-coordinate scaling after HOME
+    # changes and process restart. Calibrate using the actual Deck trace;
+    # never compare images taken at different animation progress.
+    requested_dx=300
+    for _ in range(8):
+        adb("logcat","-c")
+        target_x=800-requested_dx
+        # Identical samples prevent Android's input resampler from extrapolating
+        # a single sparse MOVE event to a different position.
+        move=f"input motionevent MOVE {target_x} 1250"
+        adb("shell","input motionevent DOWN 800 1250; "+("; sleep 0.1; ".join([move]*4)))
+        time.sleep(.5)
+        logs=adb("logcat","-d","-s","LauncherSwipePose:D","*:S").decode()
+        poses=re.findall(r"start=([-0-9.]+) progress=([-0-9.]+) dx=([-0-9.]+) width=([0-9]+)",logs)
+        assert poses, "Gesture did not enter horizontal render path"
+        pose=tuple(map(float,poses[-1]))
+        print("Held gesture pose",pose,"requested_dx",requested_dx)
+        if abs(pose[0])<.001 and abs(pose[2]+300)<.001 and abs(pose[1]-300/(pose[3]*.78))<.001:
+            return pose
+        motion("UP",800,1250)
+        time.sleep(1.6)
+        first_page()
+        assert pose[2]<0, "Held gesture moved in wrong direction"
+        requested_dx=max(20,min(700,round(requested_dx*300/abs(pose[2]))))
+    raise AssertionError("Could not calibrate actual held gesture to target pose")
+before_pose=held_pose()
+capture("effect-zoom-held-before")
+held_zoom=render_sample()
+print("Held-before difference",mean_difference(static_zoom,held_zoom))
+assert mean_difference(static_zoom,held_zoom)>1.0, "Swipe did not change renderer"
+motion("UP",500,1250)
+time.sleep(1.6)
+assert layout(read_prefs())["active"] == 1, "Swipe did not advance to second page"
+first_page()
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(8)
+assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+assert layout(read_prefs())["active"] == 0, "Restart did not restore first page"
+restarted_colors=rendered_edge_colors()
+assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
+capture("effect-zoom-after-restart")
+assert mean_difference(static_zoom,render_sample())<2.0, "First-page render changed after restart"
+after_pose=held_pose()
+assert before_pose==after_pose, "Held gesture poses differed"
+capture("effect-zoom-held-after")
+restored_hold=render_sample()
+assert mean_difference(render_sample(),static_zoom)>1.0, "Restored swipe did not change renderer"
+print("Held comparison difference",mean_difference(held_zoom,restored_hold))
+assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed after cold restart"
+motion("UP",800,1250)
+time.sleep(.7)
+print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered colors and swipe capture.")
