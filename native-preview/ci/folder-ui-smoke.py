@@ -307,6 +307,7 @@ catalog_rows=json.loads(adb("exec-out","run-as",PKG,"cat","cache/launcher-catalo
 catalog_flags={row["id"]:row.get("systemApp") for row in catalog_rows}
 assert catalog_flags.get("com.android.settings") is True, catalog_flags
 assert all(catalog_flags.get(id) is False for id in FIXTURES)
+grouped=[item for page in sorted_layout["pages"] for item in page["apps"] if item and item.get("type")=="folder"]
 assert any(item["title"]=="Google" for item in grouped)
 print("Actual Android PackageManager system flag persisted for stock Settings, not for installed fixtures; Google publisher folder preserved.")
 
