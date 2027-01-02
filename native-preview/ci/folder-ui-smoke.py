@@ -456,37 +456,6 @@ def first_page():
 first_page()
 selected_colors=rendered_edge_colors()
 assert old_colors!=selected_colors, (old_colors,selected_colors)
-capture("effect-zoom-before-restart")
-static_zoom=render_sample()
-motion("DOWN",800,1250)
-motion("MOVE",500,1250)
-time.sleep(.3)
-capture("effect-zoom-held-before")
-held_zoom=render_sample()
-assert mean_difference(static_zoom,held_zoom)>1.0, "Swipe did not change renderer"
-motion("UP",500,1250)
-time.sleep(1.6)
-assert layout(read_prefs())["active"] == 1, "Swipe did not advance to second page"
-first_page()
-adb("shell","am","force-stop",PKG)
-adb("shell","am","start","-n",ACTIVITY)
-time.sleep(8)
-assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
-assert layout(read_prefs())["active"] == 0, "Restart did not restore first page"
-restarted_colors=rendered_edge_colors()
-assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
-capture("effect-zoom-after-restart")
-assert mean_difference(static_zoom,render_sample())<2.0, "First-page render changed after restart"
-motion("DOWN",800,1250)
-motion("MOVE",500,1250)
-time.sleep(.3)
-capture("effect-zoom-held-after")
-restored_hold=render_sample()
-assert mean_difference(render_sample(),static_zoom)>1.0, "Restored swipe did not change renderer"
-assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed after cold restart"
-motion("UP",800,1250)
-time.sleep(.7)
-print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered colors and swipe capture.")
 # Real screen-off -> wake -> system lock-screen dismissal, without manually
 # launching the app afterward. Verify the default HOME remains usable and no
 # layout data is lost. Exercise repeated transitions with the same renderer.
@@ -511,6 +480,7 @@ try:
         time.sleep(1.5)
         adb("shell","input","swipe","540","1650","540","500","350")
         time.sleep(.8)
+        capture("unlock-keyguard-"+str(cycle))
         adb("shell","input","text","2468")
         adb("shell","input","keyevent","66")
         for _ in range(10):
@@ -544,6 +514,40 @@ if "/" in original_home and not original_home.startswith(PKG+"/"):
     capture("unlock-home-switch")
     print("Default HOME switched to original launcher and back; exact layout and render verified.")
 
+
+capture("effect-zoom-before-restart")
+static_zoom=render_sample()
+motion("DOWN",800,1250)
+motion("MOVE",500,1250)
+time.sleep(.3)
+capture("effect-zoom-held-before")
+held_zoom=render_sample()
+print("Held-before difference",mean_difference(static_zoom,held_zoom))
+assert mean_difference(static_zoom,held_zoom)>1.0, "Swipe did not change renderer"
+motion("UP",500,1250)
+time.sleep(1.6)
+assert layout(read_prefs())["active"] == 1, "Swipe did not advance to second page"
+first_page()
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(8)
+assert read_prefs().find("int[@name='native_effect']").get("value")=="6"
+assert layout(read_prefs())["active"] == 0, "Restart did not restore first page"
+restarted_colors=rendered_edge_colors()
+assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
+capture("effect-zoom-after-restart")
+assert mean_difference(static_zoom,render_sample())<2.0, "First-page render changed after restart"
+motion("DOWN",800,1250)
+motion("MOVE",500,1250)
+time.sleep(.3)
+capture("effect-zoom-held-after")
+restored_hold=render_sample()
+assert mean_difference(render_sample(),static_zoom)>1.0, "Restored swipe did not change renderer"
+print("Held comparison difference",mean_difference(held_zoom,restored_hold))
+assert mean_difference(held_zoom,restored_hold)<2.0, "Held swipe pose changed after cold restart"
+motion("UP",800,1250)
+time.sleep(.7)
+print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered colors and swipe capture.")
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)
 time.sleep(5)

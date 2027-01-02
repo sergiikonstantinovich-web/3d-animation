@@ -43,6 +43,7 @@ class MainActivity:Activity(){
     private val wallpaperRequest=java.util.concurrent.atomic.AtomicInteger(0)
     private var waitingForUnlock=false;private var unlockReceiverRegistered=false
     private var homeNeedsRedraw=false
+    private val redrawRetry=Runnable{restoreVisibleHome()}
     private val unlockRetry=object:Runnable{override fun run(){
         if(!waitingForUnlock||!resumed||isDestroyed||isFinishing)return
         resumeAfterUnlock()
@@ -895,6 +896,12 @@ class MainActivity:Activity(){
     private fun restoreVisibleHome(){
         if(waitingForUnlock||!::deck.isInitialized||!resumed||!hasWindowFocus())return
         if(homeNeedsRedraw){
+            // SCREEN_ON may precede the actual keyguard dismissal. Keep the
+            // refresh pending until the launcher is genuinely visible.
+            if(getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==true){
+                main.removeCallbacks(redrawRetry);main.postDelayed(redrawRetry,350L);return
+            }
+            main.removeCallbacks(redrawRetry)
             homeNeedsRedraw=false
             // Surface and render caches can be invalidated while the screen is off.
             // Keep the model and catalog, rebuilding only drawing state on return.
@@ -916,7 +923,7 @@ class MainActivity:Activity(){
         restoreVisibleHome();updateWallpaperMotion()
         if(!ready || lastCatalogRefresh==0L || SystemClock.elapsedRealtime()-lastCatalogRefresh>60000)refreshApps()
     }
-    override fun onPause(){resumed=false;homeNeedsRedraw=true;main.removeCallbacks(unlockRetry);if(waitingForUnlock){super.onPause();return};updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
+    override fun onPause(){resumed=false;homeNeedsRedraw=true;main.removeCallbacks(unlockRetry);main.removeCallbacks(redrawRetry);if(waitingForUnlock){super.onPause();return};updateWallpaperMotion();finishFolderRename(false);if(::deck.isInitialized)deck.settle();save(true);super.onPause()}
     @Deprecated("Native Back handling")
     override fun onBackPressed(){if(waitingForUnlock||!::deck.isInitialized)return;if(finishFolderRename(false)||deck.closeFolder(true))return;deck.home()}
     override fun onDestroy(){if(unlockReceiverRegistered)unregisterReceiver(unlockReceiver);wallpaperWriter.shutdown();if(::wallpaperMotion.isInitialized)wallpaperMotion.stop();dialog?.dismiss();if(catalogReceiverRegistered)unregisterReceiver(catalogReceiver);main.removeCallbacksAndMessages(null);loader.shutdownNow();super.onDestroy()}
