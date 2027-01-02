@@ -269,11 +269,16 @@ def click_label(label):
 click_label("Умная сортировка")
 time.sleep(.6)
 click_label("Сортировать приложения")
-time.sleep(4)
+# Allow slower catalog/renderer scheduling on loaded CI hosts; wait for
+# the actual durable result, not a fixed animation delay.
+for _ in range(15):
+    time.sleep(1)
+    sorted_layout=layout(read_prefs())
+    grouped=[item for p in sorted_layout["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
+    fixture_groups={item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
+    if set(FIXTURES[:6])<=fixture_groups.get("Финансы",set()):break
 capture("promo-after-sort")
-sorted_layout=layout(read_prefs())
-grouped=[item for p in sorted_layout["pages"] for item in p["apps"] if item and item.get("type")=="folder"]
-fixture_groups={item["title"]:set(all_ids(item))&set(FIXTURES) for item in grouped}
+print("Sparse sort fixture groups:",fixture_groups)
 assert set(FIXTURES[:6])<=fixture_groups.get("Финансы",set())
 assert set(FIXTURES[6:12])<=fixture_groups.get("AI",set())
 assert set(FIXTURES[12:])<=fixture_groups.get("Спорт",set())
@@ -485,6 +490,7 @@ print("Actual Themes UI applied Zoom and cold launch preserved Deck-rendered col
 # Real screen-off -> wake -> system lock-screen dismissal, without manually
 # launching the app afterward. Verify the default HOME remains usable and no
 # layout data is lost. Exercise repeated transitions with the same renderer.
+original_home=adb("shell","cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.HOME").decode().strip().splitlines()[-1]
 adb("shell","cmd","package","set-home-activity",ACTIVITY)
 first_page()
 time.sleep(1)
@@ -497,6 +503,10 @@ try:
     for cycle in range(2):
         adb("shell","input","keyevent","223")
         time.sleep(2)
+        if cycle==1:
+            adb("shell","cmd","deviceidle","force-idle")
+            time.sleep(2)
+            adb("shell","cmd","deviceidle","unforce")
         adb("shell","input","keyevent","224")
         time.sleep(1.5)
         adb("shell","input","swipe","540","1650","540","500","350")
@@ -521,6 +531,18 @@ try:
 finally:
     adb("shell","locksettings","clear","--old","2468")
 print("Actual secure screen lock/unlock twice: home header, render, exact layout, and drawer verified.")
+if "/" in original_home and not original_home.startswith(PKG+"/"):
+    adb("shell","cmd","package","set-home-activity",original_home)
+    adb("shell","input","keyevent","3")
+    time.sleep(2)
+    adb("shell","cmd","package","set-home-activity",ACTIVITY)
+    adb("shell","input","keyevent","3")
+    time.sleep(3)
+    assert layout(read_prefs())==lock_layout, "HOME switch changed saved layout"
+    assert mean_difference(lock_sample,render_sample())<3.0, "Home render changed after HOME switch"
+    assert any(n.get("content-desc","")=="Умная сортировка" for n in ui_tree().iter("node"))
+    capture("unlock-home-switch")
+    print("Default HOME switched to original launcher and back; exact layout and render verified.")
 
 adb("shell","am","force-stop",PKG)
 adb("shell","am","start","-n",ACTIVITY)

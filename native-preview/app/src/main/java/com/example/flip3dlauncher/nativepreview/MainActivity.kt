@@ -898,7 +898,9 @@ class MainActivity:Activity(){
             homeNeedsRedraw=false
             // Surface and render caches can be invalidated while the screen is off.
             // Keep the model and catalog, rebuilding only drawing state on return.
-            deck.resetData();root.requestLayout();root.invalidate();deck.postInvalidateOnAnimation()
+            deck.resetData();root.requestLayout()
+            fun redraw(view:View){view.invalidate();if(view is ViewGroup)for(i in 0 until view.childCount)redraw(view.getChildAt(i))}
+            redraw(root);deck.postInvalidateOnAnimation()
         }
         if(!ready&&!refreshPending)refreshApps()
     }
