@@ -124,11 +124,51 @@ time.sleep(1)
 lock_layout=layout(read_prefs())
 lock_sample=render_sample()
 capture("unlock-before")
+# Pick a genuine, occupied desktop slot on the actual device geometry, away
+# from screen edges. Compare its entire local region, not only a coarse grid.
+deck_node=next(n for n in ui_tree().iter("node") if n.get("content-desc","").startswith("Рабочий стол:"))
+x1,y1,x2,y2=map(int,re.findall(r"\d+",deck_node.get("bounds","")))
+w,h=x2-x1,y2-y1
+grid_top=65*DENSITY
+grid_bottom=h-(108 if h/DENSITY<580 else 130)*DENSITY
+cell_width=(w-30*DENSITY)/4
+cell_height=(grid_bottom-grid_top)/6
+source_index=next(i for i,item in enumerate(lock_layout["pages"][0]["apps"]) if item is not None)
+sx=round(x1+15*DENSITY+cell_width*((source_index%4)+.5))
+sy=round(y1+grid_top+cell_height*((source_index//4)+.5))
+mx=round(sx+cell_width*.35)
+my=round(sy+cell_height*.25)
+def drag_region_sample():
+    raw=adb("exec-out","screencap")
+    width,height,_=struct.unpack_from("<III",raw)
+    offset=len(raw)-width*height*4
+    assert offset in (12,16)
+    return bytes(raw[offset+(y*width+x)*4+c] for y in range(max(0,sy-120),min(height,my+120),3) for x in range(max(0,sx-120),min(width,mx+120),3) for c in range(3))
+drag_baseline=drag_region_sample()
+pending_interval=None
 adb("shell","locksettings","set-pin","2468")
 try:
     adb("shell","settings","put","secure","lock_screen_lock_after_timeout","0")
-    for cycle in range(2):
-        adb("shell","input","keyevent","223")
+    for cycle in range(4):
+        if cycle==2:
+            # Immediate sleep after DOWN, without any injected UP. Uptime
+            # bounds conservatively show whether it preceded the 300ms hold.
+            times=adb("shell",f"cat /proc/uptime; input motionevent DOWN {sx} {sy}; input keyevent 223; cat /proc/uptime").decode().splitlines()
+            pending_interval=float(times[-1].split()[0])-float(times[0].split()[0])
+            print("DOWN-to-screen-sleep device uptime bound",pending_interval,"seconds")
+        elif cycle==3:
+            # Enter an actual active long-press drag. No UP is injected
+            # before screen sleep; the real activity/keyguard must cancel it.
+            motion("DOWN",sx,sy)
+            time.sleep(.65)
+            motion("MOVE",mx,my)
+            time.sleep(.35)
+            capture("interrupted-drag-before")
+            assert mean_difference(drag_baseline,drag_region_sample())>2.0, "Active drag overlay was not established"
+            assert layout(read_prefs())==lock_layout, "In-progress drag prematurely changed saved layout"
+            adb("shell","input","keyevent","223")
+        else:
+            adb("shell","input","keyevent","223")
         time.sleep(2)
         if cycle==1:
             adb("shell","cmd","deviceidle","force-idle")
@@ -158,13 +198,21 @@ try:
         assert layout(read_prefs())==lock_layout, "Unlock changed saved layout"
         capture("unlock-after-"+str(cycle))
         assert mean_difference(lock_sample,render_sample())<3.0, "Home icons render changed after unlock"
+        if cycle>=2:
+            assert mean_difference(drag_baseline,drag_region_sample())<1.0, "Lingering drag overlay or changed icon region after unlock"
+            print("Interrupted press/drag restored original icon region",cycle)
         assert node_click("Приложения",True), "Drawer button not usable after unlock"
         time.sleep(.6)
         adb("shell","input","keyevent","4")
         time.sleep(.8)
 finally:
     adb("shell","locksettings","clear","--old","2468")
-print("Actual secure screen lock/unlock twice: home header, render, exact layout, and drawer verified.")
+print("Actual secure screen lock/unlock four times: home header, render, exact layout, and drawer verified.")
+if pending_interval is not None and pending_interval<.3:
+    print("Pending (pre-300ms long-press) screen interruption verified.")
+else:
+    print("Immediate DOWN/lock path verified; timing did not conclusively establish a pre-300ms pending hold.")
+print("Active drag interrupted by screen lock; original local region and exact layout restored.")
 if "/" in original_home and not original_home.startswith(PKG+"/"):
     adb("shell","cmd","package","set-home-activity",original_home)
     adb("shell","input","keyevent","3")
