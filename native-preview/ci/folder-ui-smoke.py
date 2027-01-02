@@ -513,6 +513,10 @@ if "/" in original_home and not original_home.startswith(PKG+"/"):
     else:
         capture("unlock-home-switch-missing")
         raise AssertionError("HOME switch did not foreground launcher")
+    # KEYCODE_HOME puts this emulator in keyboard/non-touch mode, adding
+    # Android's automatic white default focus-highlight overlay to the Deck.
+    # Return to normal touchscreen mode via an empty grid cell, as on phones.
+    tap(540,1400)
     time.sleep(2)
     capture("unlock-home-switch")
     assert layout(read_prefs())==lock_layout, "HOME switch changed saved layout"
