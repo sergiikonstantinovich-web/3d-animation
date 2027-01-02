@@ -477,9 +477,15 @@ try:
             time.sleep(2)
             adb("shell","cmd","deviceidle","unforce")
         adb("shell","input","keyevent","224")
-        time.sleep(1.5)
-        adb("shell","input","swipe","540","1650","540","500","350")
-        time.sleep(.8)
+        time.sleep(2)
+        def pin_prompt():
+            return any("Enter your PIN" in n.get("text","") or n.get("resource-id","").endswith((":id/pinEntry",":id/key1",":id/keyguard_pin_view")) for n in ui_tree().iter("node"))
+        for _ in range(5):
+            if pin_prompt():break
+            adb("shell","input","swipe","540","1750","540","350","500")
+            time.sleep(1.5)
+        else:
+            assert pin_prompt(), "Secure keyguard did not show PIN keypad"
         capture("unlock-keyguard-"+str(cycle))
         adb("shell","input","text","2468")
         adb("shell","input","keyevent","66")
