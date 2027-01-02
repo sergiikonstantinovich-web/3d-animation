@@ -792,7 +792,7 @@ internal class Deck(context:Context):View(context){
                     }
                     return true
                 }
-                if(gestureAxis==GestureAxis.HORIZONTAL){swiping=true;progress=(startProgress-dx/(width*.78f).coerceAtLeast(1f)).coerceIn(0f,(count-1).toFloat());if(reduced)progress=progress.roundToInt().toFloat();invalidate()}
+                if(gestureAxis==GestureAxis.HORIZONTAL){val firstSwipeMove=!swiping;swiping=true;progress=(startProgress-dx/(width*.78f).coerceAtLeast(1f)).coerceIn(0f,(count-1).toFloat());if(reduced)progress=progress.roundToInt().toFloat();if(firstSwipeMove&&(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)android.util.Log.d("LauncherSwipePose","start=$startProgress progress=$progress dx=$dx width=$width");invalidate()}
                 return true}
             MotionEvent.ACTION_UP->{gestureActive=false;schedulePrewarm();handler.removeCallbacks(hold);handler.removeCallbacks(edgeTurn);handler.removeCallbacks(folderEdgeTurn);edge=0;folderEdge=0
                 if(drag!=null){

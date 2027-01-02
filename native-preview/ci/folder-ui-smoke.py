@@ -507,19 +507,33 @@ if "/" in original_home and not original_home.startswith(PKG+"/"):
     time.sleep(2)
     adb("shell","cmd","package","set-home-activity",ACTIVITY)
     adb("shell","input","keyevent","3")
-    time.sleep(3)
+    for _ in range(10):
+        time.sleep(1)
+        if any(n.get("content-desc","")=="Умная сортировка" for n in ui_tree().iter("node")):break
+    else:
+        capture("unlock-home-switch-missing")
+        raise AssertionError("HOME switch did not foreground launcher")
+    time.sleep(2)
+    capture("unlock-home-switch")
     assert layout(read_prefs())==lock_layout, "HOME switch changed saved layout"
     assert mean_difference(lock_sample,render_sample())<3.0, "Home render changed after HOME switch"
-    assert any(n.get("content-desc","")=="Умная сортировка" for n in ui_tree().iter("node"))
-    capture("unlock-home-switch")
     print("Default HOME switched to original launcher and back; exact layout and render verified.")
 
 
 capture("effect-zoom-before-restart")
 static_zoom=render_sample()
-motion("DOWN",800,1250)
-motion("MOVE",500,1250)
-time.sleep(.3)
+def held_pose():
+    adb("logcat","-c")
+    adb("shell","input motionevent DOWN 800 1250; input motionevent MOVE 500 1250")
+    time.sleep(.5)
+    logs=adb("logcat","-d","-s","LauncherSwipePose:D","*:S").decode()
+    poses=re.findall(r"start=([-0-9.]+) progress=([-0-9.]+) dx=([-0-9.]+) width=([0-9]+)",logs)
+    assert poses, "Gesture did not enter horizontal render path"
+    pose=tuple(map(float,poses[-1]))
+    print("Held gesture pose",pose)
+    assert abs(pose[0])<.001 and abs(pose[1]-300/(pose[3]*.78))<.001, "Held gesture was not on the intended page and offset"
+    return pose
+before_pose=held_pose()
 capture("effect-zoom-held-before")
 held_zoom=render_sample()
 print("Held-before difference",mean_difference(static_zoom,held_zoom))
@@ -537,9 +551,8 @@ restarted_colors=rendered_edge_colors()
 assert selected_colors==restarted_colors, (selected_colors,restarted_colors)
 capture("effect-zoom-after-restart")
 assert mean_difference(static_zoom,render_sample())<2.0, "First-page render changed after restart"
-motion("DOWN",800,1250)
-motion("MOVE",500,1250)
-time.sleep(.3)
+after_pose=held_pose()
+assert before_pose==after_pose, "Held gesture poses differed"
 capture("effect-zoom-held-after")
 restored_hold=render_sample()
 assert mean_difference(render_sample(),static_zoom)>1.0, "Restored swipe did not change renderer"
@@ -596,3 +609,21 @@ for label,shot in [("Изумрудная чародейка","16-emerald-sorcer
     assert select_exact_art(label), "Missing exact new art title: "+label
     capture(shot)
 print("Actual gallery smoke: four categories, both static photo portraits and all six fantasy additions opened.")
+
+# Apply the real live Ember wallpaper, then relaunch without applying it again.
+# Confirm sensor callbacks reach the visible Deck after saved wallpaper restore.
+assert select_exact_art("Владыка пламени"), "Ember wallpaper not found for restore test"
+click_label("Применить на рабочий стол и блокировку")
+time.sleep(3)
+assert read_prefs().find("string[@name='native_wallpaper']").text=="EMBER_SOVEREIGN"
+adb("shell","am","force-stop",PKG)
+adb("emu","sensor","set","acceleration","0:0:9.8")
+adb("logcat","-c")
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(8)
+capture("wall-motion-restored-neutral")
+adb("emu","sensor","set","acceleration","0:9.8:0")
+time.sleep(3)
+capture("wall-motion-restored-tilt")
+assert "visible tilt wall=EMBER_SOVEREIGN" in adb("logcat","-d","-s","LauncherWallMotion:D","*:S").decode(), "Saved wallpaper sensor motion not restored after cold launch"
+print("Actual Ember applied then cold-restarted: saved wallpaper and visible sensor motion verified.")

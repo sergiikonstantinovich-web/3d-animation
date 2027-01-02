@@ -51,7 +51,7 @@ class MainActivity:Activity(){
     }}
     private val unlockReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){
         when(intent.action){
-            Intent.ACTION_SCREEN_OFF->homeNeedsRedraw=true
+            Intent.ACTION_SCREEN_OFF->{homeNeedsRedraw=true;if(::wallpaperMotion.isInitialized)wallpaperMotion.stop()}
             Intent.ACTION_USER_UNLOCKED,Intent.ACTION_USER_PRESENT,Intent.ACTION_SCREEN_ON->{
                 resumeAfterUnlock();if(resumed&&hasWindowFocus())restoreVisibleHome()
             }
@@ -63,6 +63,8 @@ class MainActivity:Activity(){
     private var wallpaper=Wall.NONE
     private var wallMode=WallMotionMode.TILT
     private var resumed=false
+    private var wallpaperReady=false
+    private var wallMotionReported=false
     private var ready=false;private var refreshPending=false;private var refreshAgain=false
     private var drawerRefresh:(()->Unit)?=null
     private var dialog:android.app.Dialog?=null
@@ -123,8 +125,13 @@ class MainActivity:Activity(){
         root=FrameLayout(this);setContentView(root)
         deck=Deck(this).apply{model=workspace;onOpen={launch(it)};onChanged={if(ready)save()};onLayoutChanged={if(ready)save(true)};onManualEdit={apps,folders->recordManualSortEdit(apps,folders)};onRename={rename(it)};onAdd={addToFolder(it)};setAppearance(this@MainActivity.effect,this@MainActivity.palette,this@MainActivity.reduced)}
         root.addView(deck,FrameLayout.LayoutParams(-1,-1))
-        wallpaperMotion=WallpaperMotion(this){x,y,moon->deck.setWallpaperTilt(x,y,moon)}.apply{configureAngular(wallpaper.angularArt,moonEnabled=wallpaper==Wall.EMBER_SOVEREIGN)}
-        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed)deck.setWallpaper(wallpaper,wallMode)}
+        wallpaperMotion=WallpaperMotion(this){x,y,moon->
+            deck.setWallpaperTilt(x,y,moon)
+            if(wallpaperReady&&!wallMotionReported&&abs(x)+abs(y)+abs(moon)>.03f&&(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0){
+                wallMotionReported=true;android.util.Log.d("LauncherWallMotion","visible tilt wall=${wallpaper.name}")
+            }
+        }.apply{configureAngular(wallpaper.angularArt,moonEnabled=wallpaper==Wall.EMBER_SOVEREIGN)}
+        if(wallpaper!=Wall.NONE)root.post{if(!isDestroyed){deck.setWallpaper(wallpaper,wallMode);wallpaperReady=true;updateWallpaperMotion()}} else wallpaperReady=true
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
         val sortButton=ImageView(this).apply{
             background=glass(18f);setImageDrawable(SortGlyph());scaleType=ImageView.ScaleType.CENTER_INSIDE
@@ -859,14 +866,14 @@ class MainActivity:Activity(){
     }
     private fun updateWallpaperMotion(){
         if(!::wallpaperMotion.isInitialized)return
-        if(resumed&&hasWindowFocus()&&wallpaper!=Wall.NONE&&!wallpaper.photorealArt&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
+        if(wallpaperReady&&resumed&&hasWindowFocus()&&getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked!=true&&wallpaper!=Wall.NONE&&!wallpaper.photorealArt&&wallMode==WallMotionMode.TILT&&!reduced)wallpaperMotion.start() else wallpaperMotion.stop()
     }
     private fun applyWallpaper(wall:Wall,neutral:FloatArray?=null){
         val mode=WallMotionMode.defaultFor(wall)
-        wallpaper=wall;wallMode=mode
+        wallpaper=wall;wallMode=mode;wallMotionReported=false
         prefs.edit().putString("native_wallpaper",wall.name).putBoolean("native_system_wallpaper_sync",true).apply()
         wallpaperMotion.configureAngular(wall.angularArt,neutral,wall==Wall.EMBER_SOVEREIGN)
-        deck.setWallpaper(wall,mode);updateWallpaperMotion()
+        deck.setWallpaper(wall,mode);wallpaperReady=true;updateWallpaperMotion()
         syncSystemWallpaper(wall,includeLock=true)
     }
     private fun syncSystemWallpaper(wall:Wall,includeLock:Boolean=false){
@@ -908,6 +915,7 @@ class MainActivity:Activity(){
             deck.resetData();root.requestLayout()
             fun redraw(view:View){view.invalidate();if(view is ViewGroup)for(i in 0 until view.childCount)redraw(view.getChildAt(i))}
             redraw(root);deck.postInvalidateOnAnimation()
+            if(::wallpaperMotion.isInitialized){wallMotionReported=false;wallpaperMotion.stop();updateWallpaperMotion()}
         }
         if(!ready&&!refreshPending)refreshApps()
     }
