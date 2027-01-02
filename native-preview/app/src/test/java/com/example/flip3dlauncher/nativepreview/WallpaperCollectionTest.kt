@@ -11,7 +11,7 @@ class WallpaperCollectionTest {
         assertEquals(listOf(Wall.MOON_MAIDEN,Wall.ASTRAL_SENTINEL,Wall.EMBER_SOVEREIGN,Wall.DAWN_HERALD,Wall.EMERALD_SORCERESS,Wall.STAR_MAGE,Wall.MISCHIEVOUS_ALCHEMIST),WallpaperCollection.ART.walls())
         assertEquals("Фэнтези",WallpaperCollection.ART.title)
         assertEquals("Фотореализм",WallpaperCollection.PHOTOREALISM.title)
-        assertEquals(listOf(Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES),WallpaperCollection.PHOTOREALISM.walls())
+        assertEquals(listOf(Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES,Wall.CITY_SKETCH,Wall.AFTER_ROUND,Wall.NIGHT_TRAIN,Wall.WEIGHT_OF_SILENCE),WallpaperCollection.PHOTOREALISM.walls())
         for(photo in WallpaperCollection.PHOTOREALISM.walls()){
             assertFalse(photo.angularArt);assertFalse(photo.fantasyArt);assertFalse(photo.liveFantasyEffects)
             assertTrue(photo.photorealArt)

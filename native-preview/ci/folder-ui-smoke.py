@@ -637,3 +637,29 @@ time.sleep(3)
 capture("wall-motion-restored-tilt")
 assert "visible tilt wall=EMBER_SOVEREIGN" in adb("logcat","-d","-s","LauncherWallMotion:D","*:S").decode(), "Saved wallpaper sensor motion not restored after cold launch"
 print("Actual Ember applied then cold-restarted: saved wallpaper and visible sensor motion verified.")
+
+
+# New approved static photographs: visit each actual gallery card, apply the
+# last photo, confirm choice survives cold restart and remains static.
+assert node_click("Обои",True), "Wallpaper header missing after live wallpaper restore"
+assert node_click("Фотореализм"), "Photorealism collection missing"
+for label,shot in [("Город карандашом","19-city-sketch"),("После раунда","20-after-round"),("Ночной поезд","21-night-train"),("Вес тишины","22-weight-of-silence")]:
+    assert select_exact_art(label), "Missing exact new photo title: "+label
+    root=ui_tree()
+    assert any(n.get("text","")==label and n.get("clickable")=="false" for n in root.iter("node"))
+    assert any(n.get("text","")=="СТАТИЧНЫЕ ОБОИ" for n in root.iter("node"))
+    assert any(n.get("text","")=="Применить на рабочий стол и блокировку" and n.get("enabled")=="true" for n in root.iter("node"))
+    capture(shot)
+click_label("Применить на рабочий стол и блокировку")
+time.sleep(3)
+assert read_prefs().find("string[@name='native_wallpaper']").text=="WEIGHT_OF_SILENCE"
+adb("shell","am","force-stop",PKG)
+adb("logcat","-c")
+adb("shell","am","start","-n",ACTIVITY)
+time.sleep(8)
+assert read_prefs().find("string[@name='native_wallpaper']").text=="WEIGHT_OF_SILENCE"
+capture("23-photo-applied-restarted")
+assert node_click("Обои",True), "Wallpaper header missing after static wallpaper restart"
+assert select_exact_art("Вес тишины"), "Applied photo not selected after restart"
+assert any(n.get("text","")=="СТАТИЧНЫЕ ОБОИ" for n in ui_tree().iter("node"))
+print("Actual four additional static photos opened, all apply actions enabled, last applied persisted after cold launch.")

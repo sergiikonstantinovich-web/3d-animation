@@ -32,10 +32,14 @@ internal enum class Wall(val title:String,val description:String){
     CITY_HURRIES("Пока город спешит","Уличный музыкант · фотореалистичный портрет"),
     EMERALD_SORCERESS("Изумрудная чародейка","Сфера света, золотое сияние крыльев и тихие водопады"),
     STAR_MAGE("Звёздная ученица","Магия и мерцающие звёзды над раскрытой книгой"),
-    MISCHIEVOUS_ALCHEMIST("Хитрый алхимик","Светящееся зелье, пузырьки и волшебный дым");
+    MISCHIEVOUS_ALCHEMIST("Хитрый алхимик","Светящееся зелье, пузырьки и волшебный дым"),
+    CITY_SKETCH("Город карандашом","Художница на крыше · статичный портрет"),
+    AFTER_ROUND("После раунда","Боксёр и красные перчатки · статичный портрет"),
+    NIGHT_TRAIN("Ночной поезд","Пассажирка у окна · статичный портрет"),
+    WEIGHT_OF_SILENCE("Вес тишины","Становая тяга · статичный портрет");
     val fantasyArt:Boolean get()=this==MOON_MAIDEN||this==ASTRAL_SENTINEL||this==EMBER_SOVEREIGN||this==DAWN_HERALD||this==EMERALD_SORCERESS||this==STAR_MAGE||this==MISCHIEVOUS_ALCHEMIST
     val layeredFantasy:Boolean get()=fantasyArt&&this!=MOON_MAIDEN
-    val photorealArt:Boolean get()=this==BETWEEN_STATIONS||this==CITY_HURRIES
+    val photorealArt:Boolean get()=this==BETWEEN_STATIONS||this==CITY_HURRIES||this==CITY_SKETCH||this==AFTER_ROUND||this==NIGHT_TRAIN||this==WEIGHT_OF_SILENCE
     val angularArt:Boolean get()=layeredFantasy
     val liveFantasyEffects:Boolean get()=this==EMBER_SOVEREIGN||this==EMERALD_SORCERESS||this==STAR_MAGE||this==MISCHIEVOUS_ALCHEMIST
     val pixelPanorama:Boolean get()=this==SKY_ISLANDS||this==CRYSTAL_CAVERN
@@ -109,7 +113,7 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
     private val depths=when(wall){
         Wall.ASTRAL_SENTINEL,Wall.EMBER_SOVEREIGN->floatArrayOf(.012f,0f,.006f) // far scenery only; grounded near plane stays fixed
         Wall.DAWN_HERALD->floatArrayOf(.006f,.018f,.010f)
-        Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES,Wall.EMERALD_SORCERESS,Wall.STAR_MAGE,Wall.MISCHIEVOUS_ALCHEMIST->floatArrayOf(0f)
+        Wall.BETWEEN_STATIONS,Wall.CITY_HURRIES,Wall.CITY_SKETCH,Wall.AFTER_ROUND,Wall.NIGHT_TRAIN,Wall.WEIGHT_OF_SILENCE,Wall.EMERALD_SORCERESS,Wall.STAR_MAGE,Wall.MISCHIEVOUS_ALCHEMIST->floatArrayOf(0f)
         else->floatArrayOf(.012f,.033f,.061f)
     }
     private val width=if(wall.swipeOnly&&wall!=Wall.LIGHT_ELEVATOR&&wall!=Wall.ASTRAL_DISC)960f else 480f;private val height=when{wall.angularArt||wall.photorealArt->480f*1672f/941f;wall==Wall.LIGHT_ELEVATOR->1800f;else->900f}
@@ -192,6 +196,10 @@ internal class WallArt(private val resources:Resources,private val wall:Wall,pri
             // Photorealism is intentionally a single, original still plane.
             Wall.BETWEEN_STATIONS->layer{c->illustration(c,R.drawable.photo_subway_still,RectF(0f,0f,width,height))}
             Wall.CITY_HURRIES->layer{c->illustration(c,R.drawable.photo_nevsky_musician,RectF(0f,0f,width,height))}
+            Wall.CITY_SKETCH->layer{c->illustration(c,R.drawable.photo_city_sketch,RectF(0f,0f,width,height))}
+            Wall.AFTER_ROUND->layer{c->illustration(c,R.drawable.photo_after_round,RectF(0f,0f,width,height))}
+            Wall.NIGHT_TRAIN->layer{c->illustration(c,R.drawable.photo_night_train,RectF(0f,0f,width,height))}
+            Wall.WEIGHT_OF_SILENCE->layer{c->illustration(c,R.drawable.photo_weight_of_silence,RectF(0f,0f,width,height))}
             Wall.STAR_MAGE,Wall.MISCHIEVOUS_ALCHEMIST->{
                 val id=if(wall==Wall.STAR_MAGE)R.drawable.fantasy_starmage else R.drawable.fantasy_alchemist
                 layer{c->illustration(c,id,RectF(0f,0f,width,height))}
